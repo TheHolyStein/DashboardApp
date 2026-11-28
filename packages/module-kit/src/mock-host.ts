@@ -309,19 +309,8 @@ export function createMockRouter(server: ModuleServer, host: MockHost, mockOpts:
       if (route.level === 'edit' && req.level === 'view') {
         return { status: 403, body: errorBody('forbidden', 'edit level required') };
       }
-      let body = req.body;
-      let query = req.query;
-      if (route.opts.body) {
-        const parsed = route.opts.body.safeParse(body);
-        if (!parsed.success) return { status: 422, body: errorBody('invalid', 'invalid body', parsed.error.issues) };
-        body = parsed.data;
-      }
-      if (route.opts.query) {
-        const parsed = route.opts.query.safeParse(query ?? {});
-        if (!parsed.success) return { status: 422, body: errorBody('invalid', 'invalid query', parsed.error.issues) };
-        query = parsed.data;
-      }
       const user = { id: 'u1', name: 'Test', role: 'member' as const, ...req.user };
+      // Like the server: the instance is resolved before body/query validation (a 404 never turns into a 422).
       let instance: ModuleInstance | null = null;
       if (route.opts.instance) {
         const sent = req.instance === undefined ? undefined : typeof req.instance === 'string' ? req.instance : req.instance.id;
@@ -333,6 +322,18 @@ export function createMockRouter(server: ModuleServer, host: MockHost, mockOpts:
           if (!found || !canView(found, user)) return { status: 404, body: errorBody('not_found', 'Not found') };
           instance = found;
         }
+      }
+      let body = req.body;
+      let query = req.query;
+      if (route.opts.body) {
+        const parsed = route.opts.body.safeParse(body);
+        if (!parsed.success) return { status: 422, body: errorBody('invalid', 'invalid body', parsed.error.issues) };
+        body = parsed.data;
+      }
+      if (route.opts.query) {
+        const parsed = route.opts.query.safeParse(query ?? {});
+        if (!parsed.success) return { status: 422, body: errorBody('invalid', 'invalid query', parsed.error.issues) };
+        query = parsed.data;
       }
       const request: RouteRequest<unknown, unknown> = {
         user,
