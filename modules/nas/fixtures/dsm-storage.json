@@ -1,0 +1,23 @@
+{
+  "success": true,
+  "data": {
+    "disks": [
+      { "id": "sata1", "name": "Drive 1", "model": "WD40EFRX-68N32N0", "status": "normal", "smart_status": "normal", "temp": 34, "unc": 0 },
+      { "id": "sata2", "name": "Drive 2", "model": "WD40EFRX-68N32N0", "status": "warning", "smart_status": "warning", "temp": 41, "unc": 3 }
+    ],
+    "storagePools": [
+      { "id": "reuse_1", "num_id": 1, "status": "normal", "raidType": "raid_1", "device_type": "raid_1" }
+    ],
+    "volumes": [
+      {
+        "id": "volume_1",
+        "num_id": 1,
+        "vol_path": "/volume1",
+        "pool_path": "reuse_1",
+        "status": "normal",
+        "fs_type": "btrfs",
+        "size": { "total": "3830000000000", "used": "1915000000000" }
+      }
+    ]
+  }
+}

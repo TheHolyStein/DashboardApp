@@ -1,0 +1,8 @@
+{
+  "success": true,
+  "data": {
+    "cpu": { "user_load": 4, "system_load": 2, "other_load": 0 },
+    "memory": { "real_usage": 38, "total_real": 4028000, "avail_real": 1900000 },
+    "disk": { "total": { "utilization": 3 } }
+  }
+}

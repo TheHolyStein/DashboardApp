@@ -1,0 +1,9 @@
+{
+  "success": true,
+  "data": {
+    "SYNO.API.Auth": { "path": "auth.cgi", "minVersion": 1, "maxVersion": 7 },
+    "SYNO.Storage.CGI.Storage": { "path": "entry.cgi", "minVersion": 1, "maxVersion": 1 },
+    "SYNO.Core.System": { "path": "entry.cgi", "minVersion": 1, "maxVersion": 3 },
+    "SYNO.Core.System.Utilization": { "path": "entry.cgi", "minVersion": 1, "maxVersion": 1 }
+  }
+}
