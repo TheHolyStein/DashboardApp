@@ -457,7 +457,7 @@
  {
   "text": "Doubt is not a pleasant condition, but certainty is absurd.",
   "author": "Voltaire",
-  "source": "Letter to Frederick II, 1767"
+  "source": "Letter to Frederick II, 1770"
  },
  {
   "text": "The best is the enemy of the good.",
@@ -562,7 +562,7 @@
  {
   "text": "Hope is the thing with feathers that perches in the soul.",
   "author": "Emily Dickinson",
-  "source": "Poem 314"
+  "source": "Poem 254"
  },
  {
   "text": "The brain is wider than the sky.",
@@ -803,11 +803,6 @@
   "text": "I can resist everything except temptation.",
   "author": "Oscar Wilde",
   "source": "Lady Windermere's Fan"
- },
- {
-  "text": "The weak can never forgive. Forgiveness is the attribute of the strong.",
-  "author": "Mahatma Gandhi",
-  "source": "Young India, 1931"
  },
  {
   "text": "Fall seven times, stand up eight.",
@@ -1085,7 +1080,7 @@
   "source": "King James Bible"
  },
  {
-  "text": "The beginning of wisdom is: get wisdom.",
+  "text": "Wisdom is the principal thing; therefore get wisdom.",
   "author": "Proverbs 4:7",
   "source": "King James Bible"
  },
@@ -1248,11 +1243,6 @@
   "text": "Wonders are many, and none is more wonderful than man.",
   "author": "Sophocles",
   "source": "Antigone"
- },
- {
-  "text": "There is nothing permanent except change.",
-  "author": "Heraclitus",
-  "source": "Fragments"
  },
  {
   "text": "No man ever steps in the same river twice.",
@@ -1465,7 +1455,7 @@
   "source": "King James Bible"
  },
  {
-  "text": "A house divided against itself cannot stand.",
+  "text": "If a house be divided against itself, that house cannot stand.",
   "author": "Mark 3:25",
   "source": "King James Bible"
  },
@@ -1497,6 +1487,16 @@
  {
   "text": "Charity suffereth long, and is kind.",
   "author": "1 Corinthians 13:4",
+  "source": "King James Bible"
+ },
+ {
+  "text": "A man's heart deviseth his way: but the Lord directeth his steps.",
+  "author": "Proverbs 16:9",
+  "source": "King James Bible"
+ },
+ {
+  "text": "Hatred stirreth up strifes: but love covereth all sins.",
+  "author": "Proverbs 10:12",
   "source": "King James Bible"
  }
 ]
