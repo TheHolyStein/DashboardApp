@@ -1,1 +1,9 @@
-{ "value": 42, "label": "Example" }
+{
+  "epoch": "boot-1",
+  "rev": 7,
+  "phase": "work",
+  "endsAt": "2026-01-01T12:25:00.000Z",
+  "pausedRemainingSec": null,
+  "completedToday": 2,
+  "round": 2
+}

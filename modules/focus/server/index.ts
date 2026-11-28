@@ -1,80 +1,243 @@
 import { z } from 'zod';
-import { DashError } from '@dash/contract';
-import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest from '../manifest.js';
+import type { HostServices, ModuleInstance, UserId } from '@dash/contract';
+import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
+import manifest, { settings, type Snapshot, type Stats } from '../manifest.js';
+import { IDLE, step, type Action, type PhaseEvent, type State } from './machine.js';
+import { minutesByDay, logSession, sessionsSince } from './sessions.js';
+import { lastDays, localDay, sinceDay } from './time.js';
 
-// Typed route body: with `body: NewItem`, `req.body` is z.infer<typeof NewItem> (the server answers 422 first).
-const NewItem = z.object({ label: z.string().trim().min(1).max(80) });
+const ActionInput = z.object({ type: z.enum(['start', 'pause', 'resume', 'skip', 'reset']) });
+const StatsQuery = z.object({ days: z.coerce.number().int().min(1).max(90).default(14) });
 
-interface Row {
-  id: string;
-  label: string;
+const STATE_PREFIX = 'state:';
+const REV_PREFIX = 'rev:';
+const MINUTE_MS = 60_000;
+
+/** Persisted per user: the machine state plus the local day that `completedToday` counts. */
+interface Stored extends State {
+  day: string;
 }
 
-// Per-host state (the snapshot pusher, caches) lives in this closure and is created in `setup`, never at module scope.
-function createServer() {
-  let pusher: SnapshotPusher | undefined;
-  const pusherOf = (): SnapshotPusher => {
-    if (!pusher) throw new Error('setup has not run');
-    return pusher;
+/** Instances and time zones, read once per operation. */
+interface Context {
+  instances: ModuleInstance[];
+  zones: Map<UserId, string>;
+}
+
+/** Working state of one set-up host. Created in `setup`, never at module scope. */
+interface Runtime {
+  pusher: SnapshotPusher;
+  /** False until the first tick has pushed every instance once. */
+  started: boolean;
+  /** Names this boot; clients apply data from a new epoch even if its rev is lower. */
+  epoch: string;
+  /** Per-owner revision, persisted as `rev:<userId>` (best effort) so it never goes backwards across a restart. */
+  revs: Map<UserId, number>;
+}
+
+function sameStored(a: Stored, b: Stored): boolean {
+  return (
+    a.phase === b.phase &&
+    a.endsAt === b.endsAt &&
+    a.pausedRemainingSec === b.pausedRemainingSec &&
+    a.completedToday === b.completedToday &&
+    a.round === b.round &&
+    a.day === b.day
+  );
+}
+
+function createFocusServer() {
+  let runtime: Runtime | undefined;
+  const need = (): Runtime => {
+    if (!runtime) throw new Error('focus: setup has not run');
+    return runtime;
+  };
+
+  // Every read-modify-write of a user's state (routes and the tick job) runs one after another, so no update is lost.
+  let chain: Promise<unknown> = Promise.resolve();
+  const exclusive = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = chain.then(fn);
+    chain = run.catch(() => undefined);
+    return run;
+  };
+
+  const stamp = (owner: UserId): { epoch: string; rev: number } => ({
+    epoch: need().epoch,
+    rev: need().revs.get(owner) ?? 0,
+  });
+
+  const snapshotOf = (owner: UserId, s: Stored): Snapshot => ({
+    ...stamp(owner),
+    phase: s.phase,
+    endsAt: s.endsAt,
+    pausedRemainingSec: s.pausedRemainingSec,
+    completedToday: s.completedToday,
+    round: s.round,
+  });
+
+  /** Synchronous: called right after the write it stands for resolved (the revision rule). */
+  const bump = (owner: UserId): number => {
+    const rev = (need().revs.get(owner) ?? 0) + 1;
+    need().revs.set(owner, rev);
+    return rev;
+  };
+  /** Best effort: the in-memory value is already right; a failed write is logged and the next bump rewrites it. */
+  const persistRev = async (host: HostServices, owner: UserId, rev: number): Promise<void> => {
+    try {
+      await host.store.set(REV_PREFIX + owner, rev);
+    } catch (err) {
+      host.log.error('focus: saving the revision failed', { user: owner, err: String(err) });
+    }
+  };
+
+  const context = async (host: HostServices, signal?: AbortSignal): Promise<Context> => {
+    const wait = <T>(p: Promise<T>): Promise<T> => (signal ? abortable(signal, p) : p);
+    const instances = await wait(host.instances());
+    const users = await wait(host.users());
+    return { instances, zones: new Map(users.map((u) => [u.id, u.timeZone])) };
+  };
+  const zoneOf = (ctx: Context, owner: UserId): string => ctx.zones.get(owner) ?? 'UTC';
+
+  /** The owner's first instance settings; defaults when the owner has no placed instance. */
+  const settingsOf = (ctx: Context, owner: UserId) => {
+    const parsed = settings.safeParse(ctx.instances.find((i) => i.ownerId === owner)?.settings ?? {});
+    return parsed.success ? parsed.data : settings.parse({});
+  };
+
+  /** The stored state as it reads now: a new local day resets `completedToday` (the stored value is not yet changed). */
+  const normalise = (raw: Stored | undefined, now: Date, timeZone: string): Stored => {
+    const today = localDay(now, timeZone);
+    if (!raw) return { ...IDLE, day: today };
+    return raw.day === today ? raw : { ...raw, day: today, completedToday: 0 };
+  };
+
+  /** Pushes to every instance of the owner that is still placed (re-read right before the pushes, no await in between). */
+  const pushOwner = async (host: HostServices, owner: UserId, snapshot: Snapshot): Promise<void> => {
+    const live = await host.instances();
+    for (const instance of live) if (instance.ownerId === owner) need().pusher.push(instance.id, snapshot);
+  };
+
+  /**
+   * Applies one action (or the tick) to the owner's timer. Writes, bumps the revision and pushes only when the
+   * state changed. Events: a finished work round logs a session, notifies and publishes `timer.finished`; any
+   * phase change publishes `focus.phase`. Runs under `exclusive`.
+   */
+  const transition = async (host: HostServices, owner: UserId, action: Action, ctx: Context): Promise<Snapshot> => {
+    const now = host.now();
+    const s = settingsOf(ctx, owner);
+    const raw = await host.store.get<Stored>(STATE_PREFIX + owner);
+    const before = normalise(raw, now, zoneOf(ctx, owner));
+    const { day, ...core } = before;
+    const result = step(core, action, now, s);
+    const next: Stored = { ...result.state, day };
+    if (raw !== undefined && sameStored(raw, next)) return snapshotOf(owner, next);
+
+    await host.store.set(STATE_PREFIX + owner, next);
+    // Right after the awaited write resolved: the change is visible, so the revision may move (THE RULE).
+    const rev = bump(owner);
+    await persistRev(host, owner, rev);
+    const snapshot = snapshotOf(owner, next);
+
+    for (const event of result.events) announce(host, owner, event, now, s.workMin);
+    if (before.phase !== next.phase) host.bus.publish('focus.phase', { phase: next.phase });
+    await pushOwner(host, owner, snapshot);
+    return snapshot;
+  };
+
+  const announce = (host: HostServices, owner: UserId, event: PhaseEvent, now: Date, workMin: number): void => {
+    const id = newId(now);
+    const label = event === 'work-ended' ? 'Focus' : 'Break';
+    if (event === 'work-ended') {
+      // The round started one work length before it ended; a tick may be up to one interval late.
+      logSession(host.store.db, id, owner, new Date(now.getTime() - workMin * MINUTE_MS).toISOString(), workMin);
+    }
+    host.bus.publish('timer.finished', { id, label });
+    host.notify({
+      level: 'info',
+      title: event === 'work-ended' ? 'Focus round finished' : 'Break finished',
+      titleKey: event === 'work-ended' ? 'm.focus.notify.workEnded' : 'm.focus.notify.breakEnded',
+      userIds: [owner],
+      dedupeKey: `focus:${id}`,
+    });
+  };
+
+  /** The owner's current snapshot without writing anything (used for first pushes and new instances). */
+  const currentSnapshot = async (host: HostServices, owner: UserId, ctx: Context): Promise<Snapshot> => {
+    const raw = await host.store.get<Stored>(STATE_PREFIX + owner);
+    return snapshotOf(owner, normalise(raw, host.now(), zoneOf(ctx, owner)));
   };
 
   return defineServer({
     manifest,
-    // One migration may hold several statements (the table and its index). Ids ascend from 1; never edit a shipped one.
     migrations: [
       {
         id: 1,
-        up: `CREATE TABLE m_focus_items (
-        id TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX m_focus_items_created ON m_focus_items (created_at);`,
+        up: `CREATE TABLE m_focus_sessions (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          started_at TEXT NOT NULL,
+          minutes INTEGER NOT NULL
+        );
+        CREATE INDEX m_focus_sessions_user ON m_focus_sessions (user_id, started_at);`,
       },
     ],
-    // jobs: { refresh: async ({ host, signal }) => { await abortable(signal, host.http.fetch(...)); } },   // keys must match manifest.jobs
-    // Runs once after migrations, before the first job, route or event handler. A throw marks the module failed.
-    setup(host) {
-      pusher = createSnapshotPusher(host);
-    },
-    // teardown(host) { ... },   // optional: runs on shutdown before the database closes
-    routes(r, host) {
-      const snapshot = (): { value: number; label: string } => {
-        const rows = host.store.db.all<Row>(
-          'SELECT id, label FROM m_focus_items ORDER BY created_at DESC, id DESC',
-        );
-        return { value: rows.length, label: rows[0]?.label ?? 'Example' };
-      };
 
-      r.get('/items', { level: 'view' }, () =>
-        host.store.db.all<Row>(
-          'SELECT id, label FROM m_focus_items ORDER BY created_at DESC, id DESC LIMIT 100',
-        ),
+    async setup(host) {
+      const revs = new Map<UserId, number>();
+      for (const key of await host.store.keys(REV_PREFIX)) {
+        const rev = await host.store.get<number>(key);
+        if (typeof rev === 'number') revs.set(key.slice(REV_PREFIX.length), rev);
+      }
+      runtime = { pusher: createSnapshotPusher(host), started: false, epoch: newId(host.now()), revs };
+    },
+
+    jobs: {
+      // Every 5 s: end the phases whose time has passed, and push the owners whose state changed (midnight included).
+      tick: ({ host, signal }) =>
+        exclusive(async () => {
+          const s = need();
+          const ctx = await context(host, signal);
+          if (!s.started) {
+            for (const instance of ctx.instances) {
+              need().pusher.push(instance.id, await currentSnapshot(host, instance.ownerId, ctx));
+            }
+            s.started = true;
+          }
+          const keys = await abortable(signal, host.store.keys(STATE_PREFIX));
+          for (const key of keys) {
+            await abortable(signal, transition(host, key.slice(STATE_PREFIX.length), { type: 'tick' }, ctx));
+          }
+        }),
+    },
+
+    onInstanceChange: (kind, instance, host) =>
+      exclusive(async () => {
+        if (kind === 'removed') {
+          need().pusher.forget(instance.id);
+          return;
+        }
+        if (kind === 'added') {
+          const ctx = await context(host);
+          need().pusher.push(instance.id, await currentSnapshot(host, instance.ownerId, ctx));
+        }
+      }),
+
+    routes(r, host) {
+      r.post('/action', { level: 'edit', body: ActionInput }, (req) =>
+        exclusive(async () => transition(host, req.user.id, { type: req.body.type }, await context(host))),
       );
-      // Instance-scoped: the shell sends the tile's instance id as `x-dash-instance`; the server checks the caller may see that
-      // instance's page and answers 404 otherwise. Never take an instance id from the query or body. `req.instance` is typed
-      // nullable (null only without the option), so guard it; its `settings` are the stored value: parse them with the manifest schema.
-      r.get('/instance', { level: 'view', instance: 'required' }, (req) => {
-        if (!req.instance) throw new DashError('not_found', 'Not found');
-        return { instanceId: req.instance.id, settings: manifest.settings.parse(req.instance.settings) };
-      });
-      r.post('/items', { level: 'edit', body: NewItem }, (req) => {
-        const id = newId(host.now()); // uuid v7, time-ordered; time comes from host.now()
-        host.store.db.run(
-          'INSERT INTO m_focus_items (id, label, created_at) VALUES (?, ?, ?)',
-          [id, req.body.label, host.now().toISOString()],
-        );
-        pusherOf().push(null, snapshot()); // false (nothing sent) when the snapshot did not change
-        return { id };
-      });
-      r.delete('/items/:id', { level: 'edit' }, (req) => {
-        host.store.db.run('DELETE FROM m_focus_items WHERE id = ?', [req.params['id']]);
-        pusherOf().push(null, snapshot());
-        return undefined; // 204, no body
+
+      r.get('/stats', { level: 'view', query: StatsQuery }, async (req) => {
+        const ctx = await context(host);
+        const timeZone = zoneOf(ctx, req.user.id);
+        const today = localDay(host.now(), timeZone);
+        const dates = lastDays(today, req.query.days);
+        const rows = sessionsSince(host.store.db, req.user.id, sinceDay(dates[0] ?? today));
+        const body: Stats = { ...stamp(req.user.id), days: minutesByDay(rows, dates, timeZone) };
+        return body;
       });
     },
   });
 }
 
-export default createServer();
+export default createFocusServer();

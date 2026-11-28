@@ -1,39 +1,152 @@
 import { describe, expect, it } from 'vitest';
 import { createMockHostWithSetup, createMockRouter } from '@dash/module-kit/testing';
 import server from '../server/index.js';
+import type { Snapshot, Stats } from '../manifest.js';
 
-async function setup() {
-  const host = await createMockHostWithSetup(server); // applies the migrations, then runs setup (creates the pusher)
-  return { host, router: createMockRouter(server, host) };
+const START = new Date('2026-01-01T12:00:00.000Z');
+const MIN = 60_000;
+
+async function setup(opts: { timeZone?: string; now?: Date } = {}) {
+  const host = await createMockHostWithSetup(server, {
+    now: opts.now ?? START,
+    prepare: (h) => {
+      h.setInstances([
+        { id: 'i1', ownerId: 'u1', pageId: 'p1', settings: {} },
+        { id: 'i2', ownerId: 'u2', pageId: 'p2', settings: {} },
+      ]);
+      h.setUsers([
+        { id: 'u1', name: 'One', handle: 'one', timeZone: opts.timeZone ?? 'UTC' },
+        { id: 'u2', name: 'Two', handle: 'two' },
+      ]);
+    },
+  });
+  const router = createMockRouter(server, host);
+  const tick = () => server.jobs!['tick']!({ host, instance: null, signal: new AbortController().signal });
+  return { host, router, tick };
 }
 
-describe('items routes', () => {
-  it('creates an item with a time-ordered id and pushes one snapshot', async () => {
+const act = (router: ReturnType<typeof createMockRouter>, type: string, user = 'u1') =>
+  router.call('POST', '/action', { level: 'edit', body: { type }, user: { id: user } });
+
+describe('POST /action', () => {
+  it('start -> work with endsAt now + 25 min, publishes focus.phase and pushes one snapshot', async () => {
     const { host, router } = await setup();
-    const res = await router.call('POST', '/items', { level: 'edit', body: { label: 'First' } });
+    const res = await act(router, 'start');
     expect(res.status).toBe(200);
-    expect((res.body as { id: string }).id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-    expect(host.pushed).toEqual([{ instanceId: null, data: { value: 1, label: 'First' } }]);
+    const body = res.body as Snapshot;
+    expect(body).toMatchObject({ phase: 'work', endsAt: new Date(START.getTime() + 25 * MIN).toISOString(), completedToday: 0, round: 0 });
+    expect(host.published).toEqual([{ name: 'focus.phase', payload: { phase: 'work' } }]);
+    expect(host.pushed.filter((p) => p.instanceId === 'i1')).toEqual([{ instanceId: 'i1', data: body }]);
+    expect(host.pushed.some((p) => p.instanceId === 'i2')).toBe(false);
   });
 
-  it('the instance route needs an instance the caller may see', async () => {
+  it('a no-op action answers the current state and pushes nothing', async () => {
     const { host, router } = await setup();
-    host.setInstances([{ id: 'i1', ownerId: 'u1', pageId: 'p1', settings: {} }, { id: 'i2', ownerId: 'u2', pageId: 'p2', settings: {} }]);
-    expect((await router.call('GET', '/instance', { level: 'view', instance: 'i1' })).body).toEqual({ instanceId: 'i1', settings: {} });
-    expect((await router.call('GET', '/instance', { level: 'view', instance: 'i2' })).status).toBe(404);
-    expect((await router.call('GET', '/instance', { level: 'view' })).status).toBe(404);
+    await act(router, 'start');
+    host.pushed.length = 0;
+    host.published.length = 0;
+    const res = await act(router, 'resume'); // not paused
+    expect(res.status).toBe(200);
+    expect(host.pushed).toEqual([]);
+    expect(host.published).toEqual([]);
   });
 
-  it('rejects an invalid body with 422 and a viewer with 403', async () => {
+  it('two devices of one user share the same state', async () => {
     const { router } = await setup();
-    expect((await router.call('POST', '/items', { level: 'edit', body: { label: '' } })).status).toBe(422);
-    expect((await router.call('POST', '/items', { level: 'view', body: { label: 'x' } })).status).toBe(403);
+    await act(router, 'start');
+    const paused = (await act(router, 'pause')).body as Snapshot; // "phone"
+    const resumed = (await act(router, 'resume')).body as Snapshot; // "PC" sees the phone's pause and resumes it
+    expect(paused.pausedRemainingSec).toBe(25 * 60);
+    expect(resumed).toMatchObject({ pausedRemainingSec: null, endsAt: new Date(START.getTime() + 25 * MIN).toISOString() });
   });
 
-  it('delete answers 204 and an unchanged snapshot is not pushed twice', async () => {
-    const { host, router } = await setup();
-    expect((await router.call('DELETE', '/items/none', { level: 'edit' })).status).toBe(204);
-    expect((await router.call('DELETE', '/items/none', { level: 'edit' })).status).toBe(204);
-    expect(host.pushed).toHaveLength(1);
+  it('another user has a separate timer', async () => {
+    const { router } = await setup();
+    await act(router, 'start', 'u1');
+    expect((await act(router, 'skip', 'u2')).body).toMatchObject({ phase: 'idle' });
+  });
+
+  it('rejects an unknown action with 422 and a viewer with 403', async () => {
+    const { router } = await setup();
+    expect((await router.call('POST', '/action', { level: 'edit', body: { type: 'tick' } })).status).toBe(422);
+    expect((await router.call('POST', '/action', { level: 'view', body: { type: 'start' } })).status).toBe(403);
+  });
+});
+
+describe('tick job', () => {
+  it('first tick pushes every instance once, a quiet tick pushes nothing', async () => {
+    const { host, tick } = await setup();
+    await tick();
+    expect(host.pushed.map((p) => p.instanceId).sort()).toEqual(['i1', 'i2']);
+    host.pushed.length = 0;
+    host.advance(5_000);
+    await tick();
+    expect(host.pushed).toEqual([]);
+  });
+
+  it('a finished round publishes work-ended as timer.finished Focus, notifies the owner, starts the break and logs the session', async () => {
+    const { host, router, tick } = await setup();
+    await act(router, 'start');
+    host.advance(25 * MIN);
+    await tick();
+    expect(host.published.map((p) => p.name)).toEqual(['focus.phase', 'timer.finished', 'focus.phase']);
+    expect(host.published[1]).toMatchObject({ payload: { label: 'Focus' } });
+    expect(host.published[2]).toMatchObject({ payload: { phase: 'break' } });
+    expect(host.notified).toEqual([
+      expect.objectContaining({ level: 'info', titleKey: 'm.focus.notify.workEnded', userIds: ['u1'] }),
+    ]);
+    const pushed = host.pushed.filter((p) => p.instanceId === 'i1').at(-1)!.data as Snapshot;
+    expect(pushed).toMatchObject({ phase: 'break', round: 1, completedToday: 1 });
+    const stats = (await router.call('GET', '/stats', { level: 'view', query: { days: 1 }, user: { id: 'u1' } })).body as Stats;
+    expect(stats.days).toEqual([{ date: '2026-01-01', minutes: 25 }]);
+  });
+
+  it('break end publishes timer.finished Break and goes idle when autoStartNext is off', async () => {
+    const { host, router, tick } = await setup();
+    await act(router, 'start');
+    host.advance(25 * MIN);
+    await tick();
+    host.advance(5 * MIN);
+    host.published.length = 0;
+    await tick();
+    expect(host.published.map((p) => p.name)).toEqual(['timer.finished', 'focus.phase']);
+    expect(host.published[0]).toMatchObject({ payload: { label: 'Break' } });
+    expect(host.published[1]).toMatchObject({ payload: { phase: 'idle' } });
+  });
+
+  it('completedToday resets at local midnight of the user time zone', async () => {
+    // Asia/Kolkata is UTC+5:30: the round starts 22:30 local on 1 Jan and ends 22:55; local midnight is 18:30 UTC.
+    const { host, router, tick } = await setup({ timeZone: 'Asia/Kolkata', now: new Date('2026-01-01T17:00:00.000Z') });
+    await act(router, 'start');
+    host.advance(25 * MIN); // 17:25 UTC
+    await tick();
+    host.pushed.length = 0;
+    host.setNow(new Date('2026-01-01T18:31:00.000Z')); // 00:01 on 2 Jan local
+    await tick();
+    const pushed = host.pushed.filter((p) => p.instanceId === 'i1').at(-1)!.data as Snapshot;
+    expect(pushed).toMatchObject({ completedToday: 0, round: 1 });
+  });
+
+  it('tick on a store with no state publishes and notifies nothing', async () => {
+    const { host, tick } = await setup();
+    host.published.length = 0;
+    await tick();
+    expect(host.published).toEqual([]);
+    expect(host.notified).toEqual([]);
+  });
+});
+
+describe('GET /stats', () => {
+  it('answers 14 days by default, oldest first, with zero days', async () => {
+    const { router } = await setup();
+    const stats = (await router.call('GET', '/stats', { level: 'view', user: { id: 'u1' } })).body as Stats;
+    expect(stats.days).toHaveLength(14);
+    expect(stats.days.at(-1)).toEqual({ date: '2026-01-01', minutes: 0 });
+    expect(stats.days[0]!.date).toBe('2025-12-19');
+  });
+
+  it('rejects a view of more than 90 days', async () => {
+    const { router } = await setup();
+    expect((await router.call('GET', '/stats', { level: 'view', query: { days: 91 }, user: { id: 'u1' } })).status).toBe(422);
   });
 });
