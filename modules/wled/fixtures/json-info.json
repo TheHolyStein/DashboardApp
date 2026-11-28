@@ -1,0 +1,16 @@
+{
+  "ver": "0.14.4",
+  "vid": 2405180,
+  "leds": { "count": 30, "pwr": 0, "fps": 2, "maxpwr": 0, "maxseg": 32 },
+  "name": "WLED Desk",
+  "udpport": 21324,
+  "live": false,
+  "fxcount": 8,
+  "palcount": 4,
+  "arch": "esp32",
+  "core": "v3.3.6",
+  "freeheap": 160000,
+  "uptime": 86400,
+  "mac": "aabbccddeeff",
+  "ip": "192.168.1.40"
+}
