@@ -32,6 +32,11 @@ export async function storeRemoteImage(host: HostServices, signal: AbortSignal, 
   const bytes = res.data;
   if (!sniffImage(bytes)) throw new DashError('upstream', 'not a supported image');
   const hash = createHash('sha256').update(bytes).digest('hex');
+  // Tracked before the writes, so an abort between them can never leave an untracked blob: housekeeping owns it.
+  host.store.db.run(
+    'INSERT INTO m_rss_img (hash, used_at) VALUES (?, ?) ON CONFLICT (hash) DO UPDATE SET used_at = excluded.used_at',
+    [hash, host.now().toISOString()],
+  );
   if ((await abortable(signal, host.store.blob.get(imgKey(hash)))) && (await abortable(signal, host.store.blob.get(thumbKey(hash))))) return hash;
   try {
     const base = (): Sharp => sharp(bytes, { limitInputPixels: 40_000_000, animated: false, failOn: 'error' }).rotate();

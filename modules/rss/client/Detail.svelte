@@ -21,7 +21,9 @@
   let actionFailed = $state(false);
   let queued = $state.raw<ReadonlySet<string>>(new Set());
 
+  // Caller-scoped: on a shared page (not the owner) the snapshot is all there is.
   $effect(() => {
+    if (!isOwner) return;
     let live = true;
     api
       .get<ItemsData>('/items')

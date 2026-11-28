@@ -231,6 +231,7 @@ describe('Detail', () => {
     const shared = render(client.Detail, detailProps({ isOwner: false, api: fakeApi(calls, { 'GET /items': full }) }));
     await settle();
     expect(shared.querySelector('[data-edit]')).toBeNull();
+    expect(calls).toEqual([]); // not the owner: the snapshot is all there is, no caller-scoped route
     expect([...shared.querySelectorAll('button')].some((b) => b.textContent?.includes('Mark read'))).toBe(false);
   });
 

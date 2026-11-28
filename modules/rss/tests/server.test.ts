@@ -186,6 +186,21 @@ describe('images', () => {
     expect((await router.call('GET', '/img/NOTAHASH', { level: 'view' })).status).toBe(404);
   });
 
+  it('the image is tracked before its blobs are written, so a failed write leaves no orphan', async () => {
+    const t = new Map<string, Reply>([[FEED_A, feedWithImage('https://img.example.com/1.png')], ['https://img.example.com/1.png', await png()]]);
+    const { run, host } = await setup({ feeds: [{ url: FEED_A, title: '' }], showImages: true }, t);
+    const put = host.store.blob.put.bind(host.store.blob);
+    let writes = 0;
+    host.store.blob.put = async (key, data, type) => {
+      await put(key, data, type);
+      if (++writes === 1) throw new Error('aborted between the two blobs');
+    };
+    await run();
+    const tracked = host.store.db.all<{ hash: string }>('SELECT hash FROM m_rss_img');
+    expect(tracked).toHaveLength(1);
+    expect(await host.store.blob.get(`img:${tracked[0]!.hash}`)).toBeDefined(); // the blob that was written is tracked
+  });
+
   it('blobs not referenced for 60 days are deleted by the job, referenced ones are kept', async () => {
     const t = new Map<string, Reply>([[FEED_A, feedWithImage('https://img.example.com/1.png')], ['https://img.example.com/1.png', await png()]]);
     const { run, host } = await setup({ feeds: [{ url: FEED_A, title: '' }], showImages: true }, t);

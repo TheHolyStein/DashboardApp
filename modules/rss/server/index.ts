@@ -192,7 +192,7 @@ function createServer() {
     );
   };
 
-  const fetchImages = async (host: HostServices, signal: AbortSignal, instanceId: string, nowIso: string): Promise<void> => {
+  const fetchImages = async (host: HostServices, signal: AbortSignal, instanceId: string): Promise<void> => {
     const todo = host.store.db
       .all<{ id: string; image_url: string }>(
         `SELECT id, image_url FROM (
@@ -205,10 +205,6 @@ function createServer() {
     for (const row of todo) {
       try {
         const hash = await storeRemoteImage(host, signal, row.image_url);
-        host.store.db.run(
-          'INSERT INTO m_rss_img (hash, used_at) VALUES (?, ?) ON CONFLICT (hash) DO UPDATE SET used_at = excluded.used_at',
-          [hash, nowIso],
-        );
         host.store.db.run('UPDATE m_rss_items SET image_hash = ?, image_tried = 1 WHERE instance_id = ? AND id = ?', [hash, instanceId, row.id]);
       } catch (err) {
         if (signal.aborted) throw err;
@@ -340,7 +336,7 @@ function createServer() {
         dropOtherFeeds(host, instance.id, settings.feeds.map((f) => f.url));
         // Every feed failed: keep the last snapshot (the error flags are stored for the detail view).
         if (ok === 0) throw failure ?? new DashError('upstream', 'no feed could be read');
-        if (settings.showImages) await fetchImages(host, signal, instance.id, nowIso);
+        if (settings.showImages) await fetchImages(host, signal, instance.id);
         await housekeeping(host, signal);
         pushFor(host, instance);
       },
@@ -353,12 +349,10 @@ function createServer() {
       });
 
       // Own state only (the caller's read marks), so it is a view-level write. Only ids of items that exist are stored.
-      r.post('/read', { level: 'view', instance: 'required' }, async (req) => {
+      r.post('/read', { level: 'view', instance: 'required', body: ReadBody }, async (req) => {
         if (!req.instance) throw new DashError('not_found', 'Not found');
-        const parsed = ReadBody.safeParse(req.body);
-        if (!parsed.success) throw new DashError('invalid', 'invalid body', parsed.error.issues);
         const at = host.now().toISOString();
-        const ids = [...new Set(parsed.data.ids)];
+        const ids = [...new Set(req.body.ids)];
         // Only items of the (visible) instance named by the header.
         host.store.db.run(
           `INSERT OR IGNORE INTO m_rss_read (user_id, item_id, at)
@@ -373,12 +367,9 @@ function createServer() {
         return answer;
       });
 
-      // The body is parsed after the instance check, so a caller who may not see the instance gets 404, not 422.
-      r.post('/later', { level: 'edit', instance: 'required' }, (req) => {
+      r.post('/later', { level: 'edit', instance: 'required', body: LaterBody }, (req) => {
         if (!req.instance) throw new DashError('not_found', 'Not found');
-        const parsed = LaterBody.safeParse(req.body);
-        if (!parsed.success) throw new DashError('invalid', 'invalid body', parsed.error.issues);
-        const { id } = parsed.data;
+        const { id } = req.body;
         const row = host.store.db.get<{ title: string; link: string | null; feed_title: string }>(
           'SELECT title, link, feed_title FROM m_rss_items WHERE instance_id = ? AND id = ?',
           [req.instance.id, id],
