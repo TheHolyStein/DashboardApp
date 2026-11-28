@@ -1,27 +1,42 @@
 # Notes (`notes`)
 
-TODO: what this module shows, where its data comes from, which settings it has.
+Shared notes on a board. The tile shows the pinned notes first, then the newest (`max` of them). The detail pane lists
+the whole board and lets the owner add, edit, pin and delete notes.
 
-- `manifest.ts`: id, tile sizes, jobs, events, outbound hosts. Imported by server and client.
-- `server/index.ts`: migrations, jobs, routes, event handlers.
-- `client/`: `Tile.svelte` (dashboard tile) and `Detail.svelte` (opened view).
-- `fixtures/`: recorded API responses and tile data used by tests (no live network).
-- `tests/`: contract suites from `@dash/module-kit/testing` and `@dash/module-kit/client` (production files import only the light `@dash/module-kit`). Run `pnpm --filter @dash/module-notes test`.
+## Settings (per instance)
 
-Rules: import only `@dash/contract`, `@dash/module-kit`, `@dash/ui` and your own files; every visible string goes
-through `t(key, fallback)`; every mutating element carries `data-edit`; time comes from `host.now()`.
+- `boardId`: `shared` (default, everybody sees and edits the notes) or `private` (the instance owner's own board).
+- `max`: notes on the tile, 1 to 10 (default 3).
 
-## Conventions this template follows (contract v2)
+## Data
 
-- i18n keys are `m.<id>.*`; formatted numbers, times and dates go in `<span data-value>` instead of a `t()` placeholder.
-- `newId(host.now())` for ids, `createSnapshotPusher(host)` to push a snapshot only when it changed.
-- Route bodies and queries are typed: `body: Schema` gives `req.body` as `z.infer<typeof Schema>`; handlers may return a value, a promise, or `undefined` (204).
-- One migration may create a table and its index. The table prefix is `m_<id with - as _>_`.
-- The shell makes the whole tile (and its title button) open `Detail.svelte`; set `detail: false` in `client/index.ts` to opt out.
+- Table `m_notes_notes`: one row per note with a board id (`shared` or `user:<owner id>`), author, plain text (at most
+  2000 characters), colour (`default`, `accent`, `ok`, `warn`), pinned flag, version and timestamps.
+- Snapshot per instance: `{ epoch, rev, board, hidden, total, notes }`. Texts are cut to 280 characters.
 
-## Shared pages show the owner's data
+## Routes
 
-A page can be shared. Everyone who may view a shared page sees the snapshots of the instances on it, and those snapshots are
-produced from the owner's settings and secrets. Put only what the owner is willing to show every viewer into a snapshot, never
-tokens or private details, and do not return the owner's data from a `view` route for someone who is not allowed to see the page.
+- `GET /notes` (view), `POST /notes`, `PATCH /notes/:id`, `DELETE /notes/:id?version=` (edit). All need the instance header.
+- Every change carries the note's `version`. A stale version answers 409 with the current note.
 
+## Rules
+
+- Note text is plain text. The browser renders it as text nodes and `http(s)` links only, never as HTML.
+- `@handle` in a new note on the shared board notifies each mentioned user once (not the author). The notification text
+  names no note, so it reveals nothing about the board. Edits and private boards do not notify.
+- A private board is visible only to its owner. Its snapshot carries no notes (`hidden: true`), so a shared page never
+  shows it. Its notes are read in the detail pane by the owner only.
+- A shared page (`isOwner` false) shows the snapshot read-only and calls no route.
+
+## Limits
+
+- Snapshots carry only the first notes and cut text; the detail pane loads the rest.
+
+## Files
+
+- `manifest.ts`: settings, types, tile sizes.
+- `server/index.ts`: migration, setup, routes, mention notifications. `server/notes.ts`: table access and snapshots.
+  `server/text.ts`: text checks, mentions, excerpts.
+- `client/`: `Tile.svelte`, `Detail.svelte`, `NoteCard.svelte`, `model.ts` (revision order, link splitting).
+- `fixtures/tile.json`: the snapshot used by the contract suites.
+- `tests/`: contract suites and route and component tests. Run `pnpm --filter @dash/module-notes test`.

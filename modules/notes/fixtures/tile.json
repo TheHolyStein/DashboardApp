@@ -1,1 +1,30 @@
-{ "value": 42, "label": "Example" }
+{
+  "epoch": "00000000-0000-7000-8000-000000000001",
+  "rev": 7,
+  "board": "shared",
+  "hidden": false,
+  "total": 4,
+  "notes": [
+    {
+      "id": "n1",
+      "text": "Bins go out Thursday night. Rota: https://example.org/rota",
+      "color": "warn",
+      "pinned": true,
+      "authorName": "Dana"
+    },
+    {
+      "id": "n2",
+      "text": "Plumber booked for the 18th, call before noon.",
+      "color": "accent",
+      "pinned": false,
+      "authorName": "Eli"
+    },
+    {
+      "id": "n3",
+      "text": "Wi-Fi password changed, see the drawer.",
+      "color": "default",
+      "pinned": false,
+      "authorName": "Dana"
+    }
+  ]
+}
