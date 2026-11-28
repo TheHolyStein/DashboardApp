@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BinaryResponse, DashError, type HostServices, type ModuleInstance } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { settings as settingsSchema, type FeedItem, type ItemsData, type Settings, type Snapshot, type Stamp, type TileItem } from '../manifest.js';
+import manifest, { settings as settingsSchema, type FeedItem, type ItemsData, type Settings, type Stamp, type TileItem } from '../manifest.js';
 import { storeRemoteImage, imgKey, thumbKey } from './images.js';
 import { decodeFeedBytes, parseFeed, type ParsedItem } from './parse.js';
 
