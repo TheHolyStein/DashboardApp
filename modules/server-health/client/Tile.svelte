@@ -1,30 +1,77 @@
 <script lang="ts">
+  // Server health tile. At 2x1 only the four headline figures show; from two rows up come uptime, load and the backup age.
+  // Nothing in the tile is interactive: the shell's tile frame opens the detail pane.
   import type { TileProps } from '@dash/contract';
+  import type { Snapshot } from '../manifest.js';
+  import { formatDateTime, formatNumber, formatPct, formatTemp, formatUptime } from './format.js';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
-
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
-  const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  let { data, size, t, locale, timeZone, stale }: TileProps<Snapshot> = $props();
+  const roomy = $derived(size.h >= 2);
 </script>
 
-<section class:stale>
-  <h3>{t('m.server-health.title', 'Server Health')}</h3>
+<div class="sh" class:stale>
   {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
+    <dl class="main">
+      <div><dt>{t('m.server-health.cpu', 'CPU')}</dt><dd data-value>{formatPct(data.cpuPct, locale)}</dd></div>
+      <div><dt>{t('m.server-health.mem', 'Memory')}</dt><dd data-value>{formatPct(data.memPct, locale)}</dd></div>
+      <div><dt>{t('m.server-health.temp', 'Temp')}</dt><dd data-value>{formatTemp(data.tempC, locale)}</dd></div>
+      <div><dt>{t('m.server-health.disk', 'Disk')}</dt><dd data-value>{formatPct(data.diskPct, locale)}</dd></div>
+    </dl>
+    {#if roomy}
+      <p class="muted">
+        {t('m.server-health.uptime', 'Up')} <span data-value>{formatUptime(data.uptimeSec)}</span>
+        / {t('m.server-health.load', 'Load')} <span data-value>{formatNumber(data.load1, locale, 2)}</span>
+      </p>
+      <p class="muted">
+        {t('m.server-health.backup', 'Backup')}
+        {#if data.lastBackupAt}
+          <span data-value>{formatDateTime(data.lastBackupAt, locale, timeZone)}</span>
+        {:else}
+          {t('m.server-health.noBackup', 'none yet')}
+        {/if}
+      </p>
+    {/if}
   {:else}
     <p>{t('m.server-health.loading', 'Loading')}</p>
   {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.server-health.edit', 'Edit')}</button>
-  {/if}
-</section>
+</div>
+
+<style>
+  .sh {
+    container-type: inline-size;
+    display: grid;
+    gap: 0.25rem;
+    align-content: center;
+    width: 100%;
+    height: 100%;
+    color: var(--db-fg);
+  }
+  p {
+    margin: 0;
+  }
+  .muted {
+    color: var(--db-fg-muted, var(--db-fg));
+    font-size: 0.85em;
+  }
+  .stale {
+    opacity: 0.7;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+    gap: 0.25rem 0.75rem;
+    margin: 0;
+  }
+  dl div {
+    display: grid;
+  }
+  dt {
+    font-size: 0.8em;
+    color: var(--db-fg-muted, var(--db-fg));
+  }
+  dd {
+    margin: 0;
+    font-size: 1.25em;
+    font-weight: 600;
+  }
+</style>
