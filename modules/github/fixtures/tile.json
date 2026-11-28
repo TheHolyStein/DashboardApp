@@ -1,1 +1,9 @@
-{ "value": 42, "label": "Example" }
+{
+  "fullName": "acme/hot-cli",
+  "description": "A blazing fast CLI",
+  "stars": 900,
+  "language": "Rust",
+  "topics": ["cli", "rust"],
+  "url": "https://github.com/acme/hot-cli",
+  "date": "2026-11-12"
+}
