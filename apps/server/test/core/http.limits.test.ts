@@ -61,6 +61,46 @@ describe('host.http limits', () => {
     expect(srv.sockets.size).toBe(0);
   });
 
+  it('HEAD with a huge Content-Length returns the status and an empty body', async () => {
+    srv = await startServer((_q, res) => {
+      res.writeHead(200, { 'content-length': '50000000', 'content-type': 'video/mp4' });
+      res.end();
+    });
+    const r = await env(srv.port).http.fetch(URL_, { rule: 'publicUrl', method: 'HEAD', as: 'text', maxBytes: 1000 });
+    expect(r.status).toBe(200);
+    expect(r.data).toBe('');
+    expect(r.headers['content-length']).toBe('50000000');
+  });
+
+  it('HEAD with Content-Encoding gzip and no body is ok (as json gives null)', async () => {
+    srv = await startServer((_q, res) => {
+      res.writeHead(200, { 'content-encoding': 'gzip' });
+      res.end();
+    });
+    const r = await env(srv.port).http.fetch(URL_, { rule: 'publicUrl', method: 'HEAD' });
+    expect(r.status).toBe(200);
+    expect(r.data).toBeNull();
+  });
+
+  it('GET with an oversize Content-Length still throws', async () => {
+    srv = await startServer((_q, res) => {
+      res.writeHead(200, { 'content-length': '5000' });
+      res.end(Buffer.alloc(5000, 97));
+    });
+    await expect(
+      env(srv.port).http.fetch(URL_, { rule: 'publicUrl', as: 'buffer', maxBytes: 1000 }),
+    ).rejects.toMatchObject({ code: 'upstream' });
+  });
+
+  it('204 with a stray gzip header returns an empty body', async () => {
+    srv = await startServer((_q, res) => {
+      res.writeHead(204, { 'content-encoding': 'gzip' });
+      res.end();
+    });
+    const r = await env(srv.port).http.fetch(URL_, { rule: 'publicUrl', as: 'text' });
+    expect(r).toMatchObject({ status: 204, data: '' });
+  });
+
   it('decodes gzip within limits and sends Accept-Encoding', async () => {
     srv = await startServer((_q, res) => {
       res.writeHead(200, { 'content-encoding': 'gzip' });

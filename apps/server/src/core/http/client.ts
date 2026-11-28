@@ -257,7 +257,9 @@ export function createHttp(moduleId: ModuleId, manifest: ModuleManifest, deps: H
       }
       let buf: Buffer;
       try {
-        buf = await readBody(res, maxBytes);
+        // HEAD, 204 and 304 carry no body: never read, length-check or decompress one (a HEAD reply keeps the
+        // Content-Length/Content-Encoding of the GET it stands for).
+        buf = hopMethod === 'HEAD' || status === 204 || status === 304 ? Buffer.alloc(0) : await readBody(res, maxBytes);
       } finally {
         res.destroy();
         st.req?.destroy();

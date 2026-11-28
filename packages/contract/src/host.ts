@@ -2,7 +2,7 @@ import type { InstanceId, ModuleId, UserId } from './ids.js';
 import type { EventName, EventPayload } from './events.js';
 
 export interface HttpOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'DELETE';
   headers?: Record<string, string>;
   body?: string | Uint8Array;
   as?: 'json' | 'text' | 'buffer';          // default 'json'
