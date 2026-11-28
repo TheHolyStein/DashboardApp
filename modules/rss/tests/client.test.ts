@@ -166,7 +166,7 @@ describe('Tile', () => {
 
   it('shows a thumbnail only from the module route, and only when images are on', () => {
     const hash = 'ab'.repeat(32);
-    const data: Snapshot = { items: [{ id: FIRST, feedTitle: 'F', title: 'T', publishedAt: null, imageHash: hash, summary: '', read: false }] };
+    const data: Snapshot = { epoch: 'e1', rev: 1, items: [{ id: FIRST, feedTitle: 'F', title: 'T', publishedAt: null, imageHash: hash, summary: '', read: false }] };
     const off = render(client.Tile, tileProps({ data }));
     expect(off.querySelector('img')).toBeNull();
     const on = render(client.Tile, tileProps({ data, settings: { ...defaults, showImages: true } }));
