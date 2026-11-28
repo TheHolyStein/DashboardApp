@@ -101,7 +101,8 @@ export async function applyScan(host: HostServices, config: Config, scan: ArpDev
     }
   });
   if (!baselined) {
-    await host.store.set(BASELINE_KEY, true);
+    // An empty first answer (scan not warmed up yet) must not count, or every device would alert next time.
+    if (scan.length > 0) await host.store.set(BASELINE_KEY, true);
     return [];
   }
   const alerted: string[] = [];
@@ -138,4 +139,8 @@ export function nameDevice(db: ModuleDb, mac: string, name: string, icon: string
   if (!db.get('SELECT mac FROM m_network_devices WHERE mac = ?', [mac])) return false;
   db.run('INSERT INTO m_network_known (mac, name, icon) VALUES (?, ?, ?) ON CONFLICT(mac) DO UPDATE SET name = excluded.name, icon = excluded.icon', [mac, name, icon]);
   return true;
+}
+
+export function unnameDevice(db: ModuleDb, mac: string): void {
+  db.run('DELETE FROM m_network_known WHERE mac = ?', [mac]);
 }

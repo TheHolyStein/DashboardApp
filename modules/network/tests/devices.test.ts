@@ -46,6 +46,17 @@ describe('devices job', () => {
     expect(host.pushed.at(-1)?.data).toMatchObject({ devices: { known: 0, unknown: 2 } });
   });
 
+  it('an empty first scan does not baseline', async () => {
+    const { host, sys, job } = await setup();
+    sys.scan = [];
+    await job('devices');
+    sys.scan = [PI];
+    await job('devices');
+    sys.scan = [PI, STRANGER];
+    await job('devices');
+    expect(host.published.map((p) => (p.payload as { mac: string }).mac)).toEqual([STRANGER.mac]);
+  });
+
   it('known MAC never alerts', async () => {
     const { host, sys, job } = await setup({ config: { knownDevices: [{ mac: 'B8:27:EB:11:22:33', name: 'Pi', icon: 'server' }] } });
     sys.scan = [STRANGER];
@@ -107,6 +118,17 @@ describe('device routes', () => {
     const after = (await router.call('GET', '/devices', { level: 'view' })).body as { devices: Array<{ mac: string; name: string | null; known: boolean }> };
     expect(after.devices.find((d) => d.mac === STRANGER.mac)).toMatchObject({ known: true, name: 'NAS' });
     expect(host.pushed.at(-1)?.data).toMatchObject({ devices: { known: 1, unknown: 1 } });
+  });
+
+  it('DELETE un-names a device', async () => {
+    const { sys, job, router } = await setup();
+    sys.scan = [STRANGER];
+    await job('devices');
+    await router.call('PUT', `/devices/${STRANGER.mac}`, { level: 'edit', body: { name: 'NAS', icon: '' } });
+    expect((await router.call('DELETE', `/devices/${STRANGER.mac}`, { level: 'view' })).status).toBe(403);
+    expect((await router.call('DELETE', `/devices/${STRANGER.mac}`, { level: 'edit' })).status).toBe(204);
+    const list = (await router.call('GET', '/devices', { level: 'view' })).body as { devices: Array<{ known: boolean }> };
+    expect(list.devices[0]?.known).toBe(false);
   });
 
   it('PUT needs edit, a valid body and a device we have seen', async () => {

@@ -1,4 +1,4 @@
-import type { HostServices } from '@dash/contract';
+import { DashError, type HostServices } from '@dash/contract';
 import { PROBE_HOSTS } from '../manifest.js';
 import type { Sys } from './sys.js';
 
@@ -63,13 +63,15 @@ export function allowedTargets(targets: string[]): string[] {
   return targets.filter((t) => allowed.includes(t));
 }
 
-/** One HTTPS round trip through `host.http`; any answer (whatever the status) proves the path. null = no answer. */
+/** One HTTPS HEAD round trip through `host.http`; any answer (whatever the status) proves the path. null = no answer. */
 export async function probeTarget(host: HostServices, target: string): Promise<number | null> {
   const started = host.now().getTime();
   try {
-    await host.http.fetch(`https://${target}/`, { as: 'text', timeoutMs: 3000, maxBytes: 65_536 });
-  } catch {
-    return null;
+    // TODO: drop the cast once the contract's HttpOptions.method allows 'HEAD' (core task in progress).
+    await host.http.fetch(`https://${target}/`, { method: 'HEAD' as 'GET', as: 'text', timeoutMs: 3000 });
+  } catch (e) {
+    // The server answered but the body was over the host's limit: the path works.
+    if (!(e instanceof DashError && e.code === 'upstream' && /too large/i.test(e.message))) return null;
   }
   return Math.max(0, host.now().getTime() - started);
 }

@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  buildMdnsQuery, handleLine, parseArpTable, parseMdnsResponse, parseRequest, sweepTargets, type Backend,
+  buildMdnsQuery, createBackend, handleLine, MAX_MDNS, type UdpSocket, parseArpTable, parseMdnsResponse, parseRequest, sweepTargets, type Backend,
 } from '../helper/netscan.js';
 
 const backend = (): Backend & { calls: string[] } => {
@@ -90,5 +90,65 @@ describe('netscan protocol', () => {
     ]);
     expect(parseMdnsResponse(msg, '_wled._tcp', '192.168.0.99')).toEqual([{ name: 'wled-1', ip: '192.168.0.50' }]);
     expect(parseMdnsResponse(Buffer.from([1, 2, 3]), '_wled._tcp', '192.168.0.99')).toEqual([]);
+  });
+});
+
+describe('mdns backend socket lifecycle', () => {
+  function fakeSocket() {
+    const handlers: Record<string, (...a: never[]) => void> = {};
+    const sock = {
+      closes: 0,
+      on: (e: string, cb: (...a: never[]) => void) => void (handlers[e] = cb),
+      bind: (_p: number, cb: () => void) => cb(),
+      send: () => undefined,
+      close() {
+        this.closes++;
+        if (this.closes > 1) throw new Error('ERR_SOCKET_DGRAM_NOT_RUNNING');
+      },
+    };
+    return { sock, handlers, asSocket: sock as unknown as UdpSocket };
+  }
+
+  it('closes once when an error is followed by the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fakeSocket();
+      const backend = createBackend({ socket: () => f.asSocket });
+      const p = backend.mdns('_wled._tcp', 3000);
+      (f.handlers['error'] as () => void)();
+      await expect(p).resolves.toEqual([]);
+      expect(() => vi.advanceTimersByTime(5000)).not.toThrow();
+      expect(f.sock.closes).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('survives a close that throws and resolves on timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fakeSocket();
+      f.sock.closes = 1; // the next close throws
+      const backend = createBackend({ socket: () => f.asSocket });
+      const p = backend.mdns('_wled._tcp', 100);
+      vi.advanceTimersByTime(200);
+      await expect(p).resolves.toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses more than the allowed concurrent scans', async () => {
+    vi.useFakeTimers();
+    try {
+      const backend = createBackend({ socket: () => fakeSocket().asSocket });
+      const running = Array.from({ length: MAX_MDNS }, () => backend.mdns('_wled._tcp', 1000));
+      await expect(backend.mdns('_wled._tcp', 1000)).rejects.toThrow('busy');
+      vi.advanceTimersByTime(1000);
+      await Promise.all(running);
+      await expect(Promise.race([backend.mdns('_wled._tcp', 100), Promise.resolve('pending')])).resolves.toBe('pending');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

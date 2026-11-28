@@ -11,7 +11,7 @@ for everything that changes state (naming devices, running a speed test).
 
 ## Data sources
 
-- Latency and loss: an HTTPS GET to each probe target through `host.http` (3 s timeout), every 10 s. Any answer counts.
+- Latency and loss: an HTTPS HEAD to each probe target through `host.http` (3 s timeout), every 10 s. Any answer counts.
   Targets must be `1.1.1.1` or `9.9.9.9` (the manifest's outbound rules); others are ignored.
 - Online/offline: `decideOnline` over the last outcomes: 3 consecutive failures flip offline, 2 consecutive successes flip
   online. Only a flip publishes `net.connectivity.changed`; outages go to `m_network_outages(start, end)`.
@@ -19,7 +19,7 @@ for everything that changes state (naming devices, running a speed test).
   refusal also counts as up). DNS time: `dns.resolve(dnsName)`. Throughput: `/sys/class/net/<if>/statistics/{rx,tx}_bytes`
   between two probe runs (32-bit and 64-bit wrap handled). No raw sockets in the server process.
 - Speed test: downloads at most `maxMb` (capped at 20 MB, the host limit) from `speed.cloudflare.com`; the 6-hourly job runs only
-  when `speedtest.enabled`; "Run now" works regardless, at most once per 30 s.
+  when `speedtest.enabled`; "Run now" needs `speedtest.enabled` too, at most once per 30 s.
 - Devices: see below.
 
 ## Config keys (admin)
@@ -33,7 +33,7 @@ for everything that changes state (naming devices, running a speed test).
 | `knownDevices` | `[]` | `{mac,name,icon}`; names given in the detail pane are stored in the module's own table and win over these |
 | `alertUnknown` | `true` | publish `net.device.unknown` and notify (`warn`, dedupe per MAC) |
 | `router` | `{kind:'none',host:''}` | `fritzbox` is reserved: the adapter is not implemented (no SNMP dependency); it reports unsupported |
-| `lanHosts` | `[]` | what `host.http` `lanDevice` allows. Keep it equal to `router.host`; the settings UI must write both (`lanHostsFor` in `server/config.ts` is the union the module trusts) |
+| `lanHosts` | `[]` | what `host.http` `lanDevice` allows; derived from `router.host` when the config is parsed (do not edit) |
 
 ## Storage
 

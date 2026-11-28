@@ -71,9 +71,17 @@ describe('speed test', () => {
   });
 
   it('POST /speedtest is edit-only, runs, and is throttled', async () => {
-    const { router } = await setup();
+    const { router } = await setup({ config: { speedtest: { enabled: true, maxMb: 1 } } });
     expect((await router.call('POST', '/speedtest', { level: 'view' })).status).toBe(403);
     expect((await router.call('POST', '/speedtest', { level: 'edit' })).status).toBe(200);
     expect((await router.call('POST', '/speedtest', { level: 'edit' })).status).toBe(429);
+  });
+});
+
+describe('speed test when disabled', () => {
+  it('POST /speedtest answers 409 and downloads nothing', async () => {
+    const { host, router } = await setup();
+    expect((await router.call('POST', '/speedtest', { level: 'edit' })).status).toBe(409);
+    expect(host.requests.filter((r) => r.url.includes('speed.cloudflare.com'))).toHaveLength(0);
   });
 });

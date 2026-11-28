@@ -3,13 +3,13 @@ import { DashError, type HostServices } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
 import manifest, { SERIES, type Config, type DevicesResponse, type HistoryResponse, type Outage, type Snapshot } from '../manifest.js';
 import { readConfig } from './config.js';
-import { applyScan, countPresent, listDevices, MIGRATION_DEVICES, nameDevice, pruneDevices } from './devices.js';
+import { applyScan, countPresent, listDevices, MIGRATION_DEVICES, nameDevice, pruneDevices, unnameDevice } from './devices.js';
 import { normalizeMac } from './oui.js';
 import { step, type ConnState, type Tracker } from './connectivity.js';
 import { allowedTargets, parseDefaultRoute, probeAll, readCounters, throughput, type CounterReading } from './probe.js';
 import { compact, history, insertSamples, MIGRATION_SAMPLES, type Sample } from './samples.js';
 import { runSpeedtest } from './speedtest.js';
-import { nullSys, realSys, type Sys } from './sys.js';
+import { realSys, type Sys } from './sys.js';
 
 const HistoryQuery = z.object({
   series: z.enum(SERIES),
@@ -208,13 +208,23 @@ export function createServer(sys: Sys = realSys) {
         return { mac, name: req.body.name, icon: req.body.icon };
       });
 
+      r.delete('/devices/:mac', { level: 'edit' }, async (req) => {
+        const mac = normalizeMac(req.params['mac'] ?? '');
+        if (!mac) throw new DashError('not_found', 'Unknown device');
+        unnameDevice(host.store.db, mac);
+        const config = await readConfig(host, new AbortController().signal);
+        need().pusher.push(null, buildSnapshot(host, config));
+        return undefined;
+      });
+
       r.post('/speedtest', { level: 'edit' }, async () => {
         const s = need();
         const nowMs = host.now().getTime();
+        const config = await readConfig(host, new AbortController().signal);
+        if (!config.speedtest.enabled) throw new DashError('conflict', 'Speed tests are disabled');
         if (s.speedtestRunning) throw new DashError('conflict', 'A speed test is already running');
         if (nowMs - s.lastManualSpeedtest < SPEEDTEST_COOLDOWN_MS) throw new DashError('rate_limited', 'Wait a moment before running it again');
         s.lastManualSpeedtest = nowMs;
-        const config = await readConfig(host, new AbortController().signal);
         const mbit = await startSpeedtest(host, new AbortController().signal, config);
         return { down: mbit, at: host.now().toISOString() };
       });
@@ -222,5 +232,4 @@ export function createServer(sys: Sys = realSys) {
   });
 }
 
-// The contract suites run the default export: keep it off the real system and network.
-export default createServer(process.env['VITEST'] ? nullSys : realSys);
+export default createServer(realSys);

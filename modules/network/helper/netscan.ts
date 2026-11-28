@@ -183,9 +183,27 @@ function localAddress(): string | undefined {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-export function createBackend(arpPath = '/proc/net/arp'): Backend {
-  let lastSweep = 0;
+export interface UdpSocket {
+  on(event: 'error', cb: () => void): unknown;
+  on(event: 'message', cb: (msg: Buffer, rinfo: { address: string }) => void): unknown;
+  bind(port: number, cb: () => void): unknown;
+  send(msg: Buffer, port: number, address: string, cb?: () => void): unknown;
+  close(): unknown;
+}
+export interface BackendDeps {
+  arpPath?: string;
+  socket?: () => UdpSocket;
+  now?: () => number;
+}
+export const MAX_MDNS = 4;
+
+export function createBackend(deps: BackendDeps = {}): Backend {
+  const arpPath = deps.arpPath ?? '/proc/net/arp';
+  const makeSocket = deps.socket ?? ((): UdpSocket => dgram.createSocket({ type: 'udp4', reuseAddr: true }));
+  const now = deps.now ?? Date.now;
+  let lastSweep = -Infinity;
   let sweeping: Promise<void> | undefined;
+  let activeMdns = 0;
   const sweep = (): Promise<void> => {
     const own = localAddress();
     if (!own) return Promise.resolve();
@@ -195,15 +213,19 @@ export function createBackend(arpPath = '/proc/net/arp'): Backend {
       sock.on('error', () => undefined);
       for (const ip of sweepTargets(own)) sock.send(Buffer.alloc(1), 9, ip, () => undefined);
       void sleep(1500).then(() => {
-        sock.close();
+        try {
+          sock.close();
+        } catch {
+          // already closed
+        }
         done();
       });
     });
   };
   return {
     async arp() {
-      if (!sweeping && Date.now() - lastSweep >= SWEEP_INTERVAL_MS) {
-        lastSweep = Date.now();
+      if (!sweeping && now() - lastSweep >= SWEEP_INTERVAL_MS) {
+        lastSweep = now();
         sweeping = sweep().finally(() => {
           sweeping = undefined;
         });
@@ -212,25 +234,44 @@ export function createBackend(arpPath = '/proc/net/arp'): Backend {
       return parseArpTable(fs.readFileSync(arpPath, 'utf8'));
     },
     mdns(service, timeoutMs) {
+      if (activeMdns >= MAX_MDNS) return Promise.reject(new Error('busy'));
+      activeMdns++;
       return new Promise((resolve) => {
         const found = new Map<string, MdnsHost>();
-        const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-        const finish = (): void => {
-          sock.close();
+        let finished = false;
+        let sock: UdpSocket | undefined;
+        const timer = setTimeout(() => finish(), timeoutMs);
+        // Runs from the error handler and the timer; the first call wins, so the socket is closed exactly once.
+        function finish(): void {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          activeMdns--;
+          try {
+            sock?.close();
+          } catch {
+            // already closed: nothing to do
+          }
           resolve([...found.values()]);
-        };
-        sock.on('error', finish);
-        sock.on('message', (msg, rinfo) => {
-          for (const h of parseMdnsResponse(msg, service, rinfo.address)) found.set(`${h.name}|${h.ip}`, h);
-        });
-        sock.bind(0, () => {
-          sock.send(buildMdnsQuery(service), 5353, '224.0.0.251');
-        });
-        setTimeout(finish, timeoutMs);
+        }
+        try {
+          sock = makeSocket();
+          sock.on('error', finish);
+          sock.on('message', (msg, rinfo) => {
+            for (const h of parseMdnsResponse(msg, service, rinfo.address)) found.set(`${h.name}|${h.ip}`, h);
+          });
+          sock.bind(0, () => {
+            sock?.send(buildMdnsQuery(service), 5353, '224.0.0.251');
+          });
+        } catch {
+          finish();
+        }
       });
     },
   };
 }
+
+export const MAX_CONNECTIONS = 8;
 
 export function serve(socketPath: string, backend: Backend): net.Server {
   const server = net.createServer((conn) => {
@@ -250,12 +291,17 @@ export function serve(socketPath: string, backend: Backend): net.Server {
       }
     });
   });
+  server.maxConnections = MAX_CONNECTIONS;
   try {
     fs.unlinkSync(socketPath);
   } catch {
     // no stale socket
   }
-  server.listen(socketPath, () => fs.chmodSync(socketPath, 0o660));
+  // The socket is created with the group-only mode directly (no window where it is wider), then umask is restored.
+  const previous = process.umask(0o007);
+  server.listen(socketPath, () => {
+    process.umask(previous);
+  });
   return server;
 }
 

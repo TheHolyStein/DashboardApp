@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { counterDelta, decideOnline, parseDefaultRoute, throughput, allowedTargets } from '../server/probe.js';
+import { DashError } from '@dash/contract';
 import { setup } from './helpers.js';
+import { config } from '../manifest.js';
 
 describe('decideOnline', () => {
   it('single failure does not flip', () => {
@@ -42,9 +44,9 @@ describe('probe job', () => {
   it('probes each target with a 3 s timeout and pushes the snapshot', async () => {
     const { host, job } = await setup();
     await job('probe');
-    expect(host.requests.map((r) => [r.url, r.opts?.timeoutMs])).toEqual([
-      ['https://1.1.1.1/', 3000],
-      ['https://9.9.9.9/', 3000],
+    expect(host.requests.map((r) => [r.url, r.opts?.method, r.opts?.timeoutMs])).toEqual([
+      ['https://1.1.1.1/', 'HEAD', 3000],
+      ['https://9.9.9.9/', 'HEAD', 3000],
     ]);
     const snap = host.pushed.at(-1)?.data as { online: boolean; lossPct: number; latencyMs: number };
     expect(snap).toMatchObject({ online: true, lossPct: 0, latencyMs: 0, down: null, up: null });
@@ -62,5 +64,31 @@ describe('probe job', () => {
     expect(host.pushed.at(-1)?.data).toMatchObject({ down: 1, up: 0.1 });
     const series = host.store.db.all<{ series: string }>('SELECT DISTINCT series FROM m_network_samples ORDER BY series');
     expect(series.map((r) => r.series)).toEqual(['dns', 'gateway', 'latency', 'loss', 'rx', 'tx']);
+  });
+});
+
+describe('probe edge cases', () => {
+  it('a Response too large error still proves the path', async () => {
+    const { host, job } = await setup();
+    host.http.fetch = (() => Promise.reject(new DashError('upstream', 'Response too large')));
+    await job('probe');
+    expect(host.pushed.at(-1)?.data).toMatchObject({ lossPct: 0 });
+    const loss = host.store.db.get<{ v: number }>("SELECT v FROM m_network_samples WHERE series = 'loss'");
+    expect(loss?.v).toBe(0);
+  });
+
+  it('other upstream errors count as lost', async () => {
+    const { host, job } = await setup();
+    host.http.fetch = (() => Promise.reject(new DashError('upstream', 'timeout')));
+    await job('probe');
+    expect(host.pushed.at(-1)?.data).toMatchObject({ lossPct: 100, latencyMs: null });
+  });
+});
+
+describe('config', () => {
+  it('derives lanHosts from the router host', () => {
+    expect(config.parse({ router: { kind: 'fritzbox', host: '192.168.0.1' }, lanHosts: ['evil'] }).lanHosts).toEqual(['192.168.0.1']);
+    expect(config.parse({}).lanHosts).toEqual([]);
+    expect(config.parse({ router: { kind: 'none', host: '10.0.0.1' } }).lanHosts).toEqual([]);
   });
 });

@@ -7,10 +7,10 @@ export const PROBE_HOSTS = ['1.1.1.1', '9.9.9.9'] as const;
 const lanHost = z.string().trim().min(1).max(253);
 
 /**
- * Module-wide (admin) config. `lanHosts` is what `host.http` `lanDevice` allows: keep it equal to `router.host`
- * (the settings UI writes both; `lanHostsFor` in server/config.ts derives it when only `router.host` is set).
+ * Module-wide (admin) config. `lanHosts` is what `host.http` `lanDevice` allows; it is derived from `router.host` on parse.
  */
-export const config = z.object({
+export const config = z
+  .object({
   gateway: z.string().trim().max(64).default('').meta({ label: 'Gateway (empty = auto-detect)' }),
   probeTargets: z.array(z.string().trim().min(1).max(64)).max(4).default([...PROBE_HOSTS]).meta({ label: 'Probe targets' }),
   dnsName: z.string().trim().min(1).max(253).default('example.com').meta({ label: 'DNS test name' }),
@@ -28,8 +28,8 @@ export const config = z.object({
     .object({ kind: z.enum(['none', 'fritzbox']).default('none'), host: z.string().trim().max(253).default('') })
     .default({ kind: 'none', host: '' })
     .meta({ label: 'Router' }),
-  lanHosts: z.array(lanHost).max(8).default([]).meta({ label: 'LAN hosts (router address)' }),
-});
+  lanHosts: z.array(lanHost).max(8).default([]),
+}).check(z.overwrite((c) => ({ ...c, lanHosts: c.router.kind !== 'none' && c.router.host ? [c.router.host] : [] })));
 export type Config = z.infer<typeof config>;
 
 export type Snapshot = {
