@@ -143,6 +143,27 @@ describe('pick job', () => {
     expect(h.pushed.map((p) => p.instanceId)).toEqual(['i1', 'i2']);
   });
 
+  it('the item date is the owner’s local date, not UTC', async () => {
+    const late = new Date('2026-11-28T23:30:00.000Z'); // already the 29th in Berlin
+    const { host: h, job } = await setup({ now: late });
+    h.setUsers([{ id: 'u1', name: 'Dana', handle: 'dani', role: 'member', timeZone: 'Europe/Berlin' }]);
+    h.respond(/.*/, { status: 500, data: {} });
+    await job(instance('i1'));
+    expect((h.pushed.at(-1)?.data as { date: string }).date).toBe('2026-11-29');
+  });
+
+  it('an unknown owner falls back to the first admin’s zone, then to UTC', async () => {
+    const late = new Date('2026-11-28T23:30:00.000Z');
+    const { host: h, job } = await setup({ now: late });
+    h.respond(/.*/, { status: 500, data: {} });
+    h.setUsers([{ id: 'u9', name: 'Admin', handle: 'adm', role: 'admin', timeZone: 'Europe/Berlin' }]);
+    await job(instance('i1'));
+    expect((h.pushed.at(-1)?.data as { date: string }).date).toBe('2026-11-29');
+    h.setUsers([]);
+    await job(instance('i2', { kind: 'quote' }));
+    expect((h.pushed.at(-1)?.data as { date: string }).date).toBe('2026-11-28');
+  });
+
   it('a new date picks a new item and history keeps 30 per kind', async () => {
     const { host: h, job } = await setup();
     const inst = instance('i1');

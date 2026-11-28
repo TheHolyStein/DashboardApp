@@ -23,7 +23,19 @@ interface ItemRow {
 }
 
 const hashesOf = (s: Snapshot): string[] => (s.kind === 'quote' ? [] : [s.imageHash, s.thumbHash]);
-const localDate = (host: HostServices): string => host.now().toISOString().slice(0, 10); // server TZ is UTC
+/** The instance owner's calendar date; the first admin's zone when the owner is unknown, else UTC (the server runs in UTC). */
+async function localDate(host: HostServices, ownerId: string, signal?: AbortSignal): Promise<string> {
+  const now = host.now();
+  const all = signal ? await abortable(signal, host.users()) : await host.users();
+  const zone = (all.find((u) => u.id === ownerId) ?? all.find((u) => u.role === 'admin'))?.timeZone ?? 'UTC';
+  try {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+  } catch {
+    // unknown zone: fall through to UTC
+  }
+  return now.toISOString().slice(0, 10);
+}
 
 function createServer() {
   let pusher: SnapshotPusher | undefined;
@@ -99,15 +111,14 @@ function createServer() {
     },
 
     // A new or re-configured tile shows today's stored item at once instead of waiting for the next hourly run.
-    onInstanceChange(kind, instance, host) {
+    async onInstanceChange(kind, instance, host) {
       if (kind === 'removed') {
         pusherOf().forget(instance.id);
-        return Promise.resolve();
+        return;
       }
       const parsed = settingsSchema.safeParse(instance.settings ?? {});
-      const snap = stored(host, (parsed.success ? parsed.data : settingsSchema.parse({})).kind, localDate(host));
+      const snap = stored(host, (parsed.success ? parsed.data : settingsSchema.parse({})).kind, await localDate(host, instance.ownerId));
       if (snap) pusherOf().push(instance.id, snap);
-      return Promise.resolve();
     },
 
     jobs: {
@@ -115,7 +126,7 @@ function createServer() {
         if (!instance) return;
         const parsed = settingsSchema.safeParse(instance.settings ?? {});
         const settings: Settings = parsed.success ? parsed.data : settingsSchema.parse({});
-        const date = localDate(host);
+        const date = await localDate(host, instance.ownerId, signal);
         let snap = stored(host, settings.kind, date);
         if (!snap) {
           snap = await abortable(signal, sources[settings.kind].pick(host, date, signal));
