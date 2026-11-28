@@ -8,7 +8,7 @@ const MIN = 60_000;
 const s = settings.parse({}); // workMin 25, breakMin 5, longBreakMin 15, longEvery 4, autoStartNext false
 
 describe('focus machine', () => {
-  it('start -> work with endsAt now + 25 min', () => {
+  it('start → work with endsAt now+25 min', () => {
     const { state, events } = step(IDLE, { type: 'start' }, T0, s);
     expect(state).toMatchObject({ phase: 'work', endsAt: new Date(T0.getTime() + 25 * MIN).toISOString(), pausedRemainingSec: null });
     expect(events).toEqual([]);
@@ -19,16 +19,20 @@ describe('focus machine', () => {
     expect(step(running, { type: 'start' }, at(MIN), s).state).toBe(running);
   });
 
-  it('tick past endsAt -> break and events work-ended; round and completedToday advance', () => {
+  it('tick past endsAt → break and events work-ended', () => {
     const running = step(IDLE, { type: 'start' }, T0, s).state;
     const { state, events } = step(running, { type: 'tick' }, at(25 * MIN), s);
-    expect(events).toEqual(['work-ended']);
+    expect(events).toEqual([{ type: 'work-ended', atMs: T0.getTime() + 25 * MIN }]);
     expect(state).toMatchObject({
       phase: 'break',
-      round: 1,
-      completedToday: 1,
       endsAt: new Date(T0.getTime() + 30 * MIN).toISOString(), // break starts at the previous end, not at the tick
     });
+  });
+
+  it('a finished work round advances round and completedToday', () => {
+    const running = step(IDLE, { type: 'start' }, T0, s).state;
+    const { state } = step(running, { type: 'tick' }, at(25 * MIN), s);
+    expect(state).toMatchObject({ round: 1, completedToday: 1 });
   });
 
   it('tick before endsAt changes nothing', () => {
@@ -38,7 +42,7 @@ describe('focus machine', () => {
     expect(r.events).toEqual([]);
   });
 
-  it('every 4th break is long', () => {
+  it('4th break is long', () => {
     let state: State = IDLE;
     let now = T0.getTime();
     const breakLengths: number[] = [];
@@ -76,7 +80,7 @@ describe('focus machine', () => {
     const running = step(IDLE, { type: 'start' }, T0, s).state;
     const onBreak = step(running, { type: 'tick' }, at(25 * MIN), s).state;
     const r = step(onBreak, { type: 'tick' }, at(30 * MIN), s);
-    expect(r.events).toEqual(['break-ended']);
+    expect(r.events.map((e) => e.type)).toEqual(['break-ended']);
     expect(r.state).toMatchObject({ phase: 'idle', endsAt: null, round: 1, completedToday: 1 });
   });
 
@@ -85,7 +89,7 @@ describe('focus machine', () => {
     const running = step(IDLE, { type: 'start' }, T0, auto).state;
     const onBreak = step(running, { type: 'tick' }, at(25 * MIN), auto).state;
     const r = step(onBreak, { type: 'tick' }, at(31 * MIN), auto);
-    expect(r.events).toEqual(['break-ended']);
+    expect(r.events.map((e) => e.type)).toEqual(['break-ended']);
     expect(r.state).toMatchObject({ phase: 'work', endsAt: new Date(T0.getTime() + 55 * MIN).toISOString() });
   });
 
@@ -93,7 +97,7 @@ describe('focus machine', () => {
     const auto = settings.parse({ autoStartNext: true });
     const running = step(IDLE, { type: 'start' }, T0, auto).state;
     const r = step(running, { type: 'tick' }, at(31 * MIN), auto);
-    expect(r.events).toEqual(['work-ended', 'break-ended']);
+    expect(r.events.map((e) => e.type)).toEqual(['work-ended', 'break-ended']);
     expect(r.state).toMatchObject({ phase: 'work', round: 1, completedToday: 1 });
   });
 

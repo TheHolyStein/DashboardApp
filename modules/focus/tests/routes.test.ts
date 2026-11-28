@@ -51,7 +51,7 @@ describe('POST /action', () => {
     expect(host.published).toEqual([]);
   });
 
-  it('two devices of one user share the same state', async () => {
+  it('two devices see the same state', async () => {
     const { router } = await setup();
     await act(router, 'start');
     const paused = (await act(router, 'pause')).body as Snapshot; // "phone"
@@ -148,5 +148,39 @@ describe('GET /stats', () => {
   it('rejects a view of more than 90 days', async () => {
     const { router } = await setup();
     expect((await router.call('GET', '/stats', { level: 'view', query: { days: 91 }, user: { id: 'u1' } })).status).toBe(422);
+  });
+});
+
+describe('catch-up and session times', () => {
+  it('an action first catches up the phases that ended while the server was not ticking', async () => {
+    const { host, router } = await setup();
+    await act(router, 'start');
+    host.advance(26 * MIN); // the work phase ended at 25 min; no tick ran
+    const res = await act(router, 'pause');
+    expect(res.body).toMatchObject({ phase: 'break', completedToday: 1, round: 1, pausedRemainingSec: 4 * 60, endsAt: null });
+    expect(host.published.map((p) => p.name)).toEqual(['focus.phase', 'timer.finished', 'focus.phase']);
+    expect(host.store.db.all('SELECT minutes FROM m_focus_sessions')).toEqual([{ minutes: 25 }]);
+  });
+
+  it('server down across two work phases logs two sessions on their own start times, bucketed by the owner zone', async () => {
+    // Europe/Berlin is UTC+1 in January: a round starting 22:50 UTC is 23:50 local on 1 Jan.
+    const { host, router, tick } = await setup({ timeZone: 'Europe/Berlin', now: new Date('2026-01-01T22:50:00.000Z') });
+    host.setInstances([{ id: 'i1', ownerId: 'u1', pageId: 'p1', settings: { autoStartNext: true } }]);
+    await act(router, 'start'); // work 22:50-23:15 UTC, break 23:15-23:20, work 23:20-23:45, break 23:45-23:50
+    host.setNow(new Date('2026-01-01T23:50:00.000Z'));
+    await tick(); // catch-up: four phase ends, then the next work phase starts at 23:50
+    const rows = host.store.db.all<{ started_at: string; minutes: number }>(
+      'SELECT started_at, minutes FROM m_focus_sessions ORDER BY started_at',
+    );
+    expect(rows).toEqual([
+      { started_at: '2026-01-01T22:50:00.000Z', minutes: 25 },
+      { started_at: '2026-01-01T23:20:00.000Z', minutes: 25 },
+    ]);
+    host.setNow(new Date('2026-01-01T23:51:00.000Z'));
+    const stats = (await router.call('GET', '/stats', { level: 'view', query: { days: 2 }, user: { id: 'u1' } })).body as Stats;
+    expect(stats.days).toEqual([
+      { date: '2026-01-01', minutes: 25 }, // 22:50 UTC is 23:50 local on 1 Jan
+      { date: '2026-01-02', minutes: 25 }, // 23:20 UTC is 00:20 local on 2 Jan
+    ]);
   });
 });

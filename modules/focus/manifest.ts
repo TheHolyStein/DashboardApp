@@ -15,7 +15,7 @@ export type Phase = 'idle' | 'work' | 'break';
 
 /**
  * What the server pushes to each placed instance of the owner. `rev` is the owner's revision (rises with every
- * change to their timer); `epoch` names the server boot. Clients keep the newest data by the rule in `client/state.ts`.
+ * change to their timer); `epoch` names the server boot. Clients keep the newest data by the rule in `client/timer.ts` (`accept`).
  * The client counts down locally from `endsAt`; `pausedRemainingSec` is set only while paused.
  */
 export type Snapshot = {

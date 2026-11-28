@@ -122,14 +122,21 @@ function createFocusServer() {
    * state changed. Events: a finished work round logs a session, notifies and publishes `timer.finished`; any
    * phase change publishes `focus.phase`. Runs under `exclusive`.
    */
-  const transition = async (host: HostServices, owner: UserId, action: Action, ctx: Context): Promise<Snapshot> => {
+  const transition = async (host: HostServices, owner: UserId, actions: Action[], ctx: Context): Promise<Snapshot> => {
     const now = host.now();
     const s = settingsOf(ctx, owner);
     const raw = await host.store.get<Stored>(STATE_PREFIX + owner);
     const before = normalise(raw, now, zoneOf(ctx, owner));
-    const { day, ...core } = before;
-    const result = step(core, action, now, s);
-    const next: Stored = { ...result.state, day };
+    const core: State = { phase: before.phase, endsAt: before.endsAt, pausedRemainingSec: before.pausedRemainingSec, completedToday: before.completedToday, round: before.round };
+    // Actions apply in order (a route passes a catch-up tick first), all at `now`; their events are collected in order.
+    let cur = core;
+    const events: PhaseEvent[] = [];
+    for (const action of actions) {
+      const result = step(cur, action, now, s);
+      cur = result.state;
+      events.push(...result.events);
+    }
+    const next: Stored = { ...cur, day: before.day };
     if (raw !== undefined && sameStored(raw, next)) return snapshotOf(owner, next);
 
     await host.store.set(STATE_PREFIX + owner, next);
@@ -138,24 +145,24 @@ function createFocusServer() {
     await persistRev(host, owner, rev);
     const snapshot = snapshotOf(owner, next);
 
-    for (const event of result.events) announce(host, owner, event, now, s.workMin);
+    for (const event of events) announce(host, owner, event, s.workMin);
     if (before.phase !== next.phase) host.bus.publish('focus.phase', { phase: next.phase });
     await pushOwner(host, owner, snapshot);
     return snapshot;
   };
 
-  const announce = (host: HostServices, owner: UserId, event: PhaseEvent, now: Date, workMin: number): void => {
-    const id = newId(now);
-    const label = event === 'work-ended' ? 'Focus' : 'Break';
-    if (event === 'work-ended') {
-      // The round started one work length before it ended; a tick may be up to one interval late.
-      logSession(host.store.db, id, owner, new Date(now.getTime() - workMin * MINUTE_MS).toISOString(), workMin);
+  const announce = (host: HostServices, owner: UserId, event: PhaseEvent, workMin: number): void => {
+    const id = newId(host.now());
+    const work = event.type === 'work-ended';
+    if (work) {
+      // The round started one work length before its scheduled end, not before the tick that noticed it.
+      logSession(host.store.db, id, owner, new Date(event.atMs - workMin * MINUTE_MS).toISOString(), workMin);
     }
-    host.bus.publish('timer.finished', { id, label });
+    host.bus.publish('timer.finished', { id, label: work ? 'Focus' : 'Break' });
     host.notify({
       level: 'info',
-      title: event === 'work-ended' ? 'Focus round finished' : 'Break finished',
-      titleKey: event === 'work-ended' ? 'm.focus.notify.workEnded' : 'm.focus.notify.breakEnded',
+      title: work ? 'Focus round finished' : 'Break finished',
+      titleKey: work ? 'm.focus.notify.workEnded' : 'm.focus.notify.breakEnded',
       userIds: [owner],
       dedupeKey: `focus:${id}`,
     });
@@ -205,7 +212,7 @@ function createFocusServer() {
           }
           const keys = await abortable(signal, host.store.keys(STATE_PREFIX));
           for (const key of keys) {
-            await abortable(signal, transition(host, key.slice(STATE_PREFIX.length), { type: 'tick' }, ctx));
+            await abortable(signal, transition(host, key.slice(STATE_PREFIX.length), [{ type: 'tick' }], ctx));
           }
         }),
     },
@@ -224,7 +231,7 @@ function createFocusServer() {
 
     routes(r, host) {
       r.post('/action', { level: 'edit', body: ActionInput }, (req) =>
-        exclusive(async () => transition(host, req.user.id, { type: req.body.type }, await context(host))),
+        exclusive(async () => transition(host, req.user.id, [{ type: 'tick' }, { type: req.body.type }], await context(host))),
       );
 
       r.get('/stats', { level: 'view', query: StatsQuery }, async (req) => {

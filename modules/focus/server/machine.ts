@@ -16,7 +16,8 @@ export interface State {
 
 export type Action = { type: 'start' | 'pause' | 'resume' | 'skip' | 'reset' | 'tick' };
 
-export type PhaseEvent = 'work-ended' | 'break-ended';
+/** A phase that ended, with the instant it ended (its scheduled end, which may be before the tick that noticed it). */
+export type PhaseEvent = { type: 'work-ended' | 'break-ended'; atMs: number };
 
 export const IDLE: State = { phase: 'idle', endsAt: null, pausedRemainingSec: null, completedToday: 0, round: 0 };
 
@@ -77,10 +78,10 @@ export function step(
       while (cur.endsAt !== null && nowMs >= Date.parse(cur.endsAt)) {
         const endMs = Date.parse(cur.endsAt);
         if (cur.phase === 'work') {
-          events.push('work-ended');
+          events.push({ type: 'work-ended', atMs: endMs });
           cur = startPhase({ ...cur, round: cur.round + 1, completedToday: cur.completedToday + 1 }, 'break', endMs, s);
         } else {
-          events.push('break-ended');
+          events.push({ type: 'break-ended', atMs: endMs });
           cur = s.autoStartNext
             ? startPhase(cur, 'work', endMs, s)
             : { ...cur, phase: 'idle', endsAt: null, pausedRemainingSec: null };
