@@ -12,7 +12,7 @@
 
 ### G2. `widget: 'secret'` is rejected in instance settings and in lists
 - Problem: instance settings are stored in plaintext and sent to every viewer of a shared page.
-- Change: `validateManifest` reports a problem for any `secret` widget in `settings` (nested or in lists), and in `config` inside a list or with a path that does not match `SECRET_NAME_RE`. The loader marks such a module failed. The settings dialog also refuses to render a settings schema with the widget.
+- Change: `validateManifest` walks the schemas and fails closed. The walker descends into every zod v4 container (object, array, tuple items and rest, union and discriminatedUnion options, intersection sides, record and map key/value, pipe in/out, transform wrappers, catch, lazy with recursion guard, optional/nullable/default/readonly) and, for a type it does not know, into every schema found in `_zod.def`. Rule: in `settings` a `secret` widget anywhere is a problem. In `config` a `secret` widget is allowed only on a plain object path (object, object, ..., field; optional/nullable/default wrappers are fine); under a union, discriminated union, intersection, record, map, tuple, array, pipe, transform, catch or lazy it is a problem, as is a path that does not match `SECRET_NAME_RE`. The loader marks such a module failed. The settings dialog also refuses to render a settings schema with the widget.
 - Affected: modules using the widget in `settings` (none in the repo).
 - Migration: declare the value in `manifest.secrets` and read it with `host.secrets`.
 

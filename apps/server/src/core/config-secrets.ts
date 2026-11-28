@@ -2,7 +2,7 @@
 // `secret` widget are declared implicitly (name = dotted config path). Neither ever lives in `module_state.config`.
 import { z } from 'zod';
 import type BetterSqlite3 from 'better-sqlite3';
-import { findSecretFields, hiddenKeys, type ModuleManifest } from '@dash/contract';
+import { findSecretFields, isHiddenField, type ModuleManifest } from '@dash/contract';
 import type { LoggerLike, LoadedModule } from './modules/deps.js';
 
 export interface SecretDecl {
@@ -16,15 +16,35 @@ const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !
 /** `secret`-widget fields of a config schema outside lists (lists are rejected at manifest validation). */
 export function secretFieldDecls(config: z.ZodType): SecretDecl[] {
   return findSecretFields(config)
-    .filter((f) => !f.inList)
+    .filter((f) => f.plain)
     .map((f) => ({ name: f.path, label: f.label }));
 }
 
-/** True when the generated config form has something to show: not only secrets, hidden and derived fields. */
+/** True when the generated config form has something to show: not only secrets, hidden and derived fields (groups recursively). */
 export function hasVisibleConfig(config: z.ZodType): boolean {
-  const shape = (config as unknown as { _zod: { def: { shape?: Record<string, unknown> } } })._zod.def.shape ?? {};
-  const skip = new Set([...hiddenKeys(config), ...secretFieldDecls(config).map((d) => d.name), 'lanHosts']);
-  return Object.keys(shape).some((k) => !skip.has(k));
+  const secrets = new Set(secretFieldDecls(config).map((d) => d.name));
+  const visible = (schema: z.ZodType, prefix: string): boolean => {
+    const shape = (schema as unknown as { _zod: { def: { shape?: Record<string, z.ZodType> } } })._zod.def.shape ?? {};
+    return Object.entries(shape).some(([key, field]) => {
+      const path = prefix === '' ? key : `${prefix}.${key}`;
+      if (secrets.has(path) || isHiddenField(field) || (prefix === '' && key === 'lanHosts')) return false;
+      const inner = unwrapPlain(field);
+      return inner === undefined ? true : visible(inner, path);
+    });
+  };
+  return visible(config, '');
+}
+
+/** The object schema below optional/nullable/default wrappers, or undefined when the field is not a group. */
+function unwrapPlain(field: z.ZodType): z.ZodType | undefined {
+  type D = { type?: string; innerType?: z.ZodType };
+  let cur: z.ZodType | undefined = field;
+  while (cur) {
+    const d: D = (cur as unknown as { _zod: { def: D } })._zod.def;
+    if (d.type === 'object') return cur;
+    cur = d.type === 'optional' || d.type === 'nullable' || d.type === 'default' || d.type === 'prefault' ? d.innerType : undefined;
+  }
+  return undefined;
 }
 
 /** Everything the admin may write for this module: manifest names plus `secret`-widget config paths. */

@@ -97,7 +97,7 @@ export function validateManifest(m: ModuleManifest): string[] {
   }
   if (m.config instanceof z.ZodObject) {
     for (const f of findSecretFields(m.config)) {
-      if (f.inList) problems.push(`config field "${f.path}" uses the secret widget inside a list, which is not supported`);
+      if (!f.plain) problems.push(`config field "${f.path}" uses the secret widget below a union, list, record, tuple, pipe, intersection or lazy schema; a config secret must be a plain object field`);
       else if (!SECRET_NAME_RE.test(f.path)) problems.push(`config secret field "${f.path}" does not match ${SECRET_NAME_RE}`);
     }
   }

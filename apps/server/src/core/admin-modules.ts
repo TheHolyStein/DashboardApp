@@ -1,9 +1,8 @@
 // Admin module API: list, config, enable/disable. Admin role only; every change is audited.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { DashError } from '@dash/contract';
+import { DashError, hiddenKeys } from '@dash/contract';
 import type { CoreSeam, SessionUser } from '../seams.js';
-import { hiddenKeys } from '@dash/contract';
 import { declaredSecrets, hasVisibleConfig, stripSecretPaths } from './config-secrets.js';
 import { parseWith, secured } from './csrf.js';
 import { moduleOf, pageAudience, type CoreRouteDeps, type PageRow } from './instances.js';

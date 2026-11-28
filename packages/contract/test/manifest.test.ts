@@ -38,3 +38,38 @@ test('config: secret widget allowed at top level and in groups, rejected in list
   expect(validateManifest({ ...base(), config: z.object({ l: z.array(secretField()) }) })).toHaveLength(1);
   expect(validateManifest({ ...base(), config: z.object({ _bad: secretField() }) })).toHaveLength(1);
 });
+
+const sec = () => z.string().meta({ widget: 'secret' });
+const containers: Record<string, () => z.ZodType> = {
+  array: () => z.array(z.object({ k: sec() })),
+  'array of secrets': () => z.array(sec()),
+  union: () => z.union([z.object({ k: sec() }), z.object({ x: z.string() })]),
+  discriminatedUnion: () =>
+    z.discriminatedUnion('t', [z.object({ t: z.literal('a'), k: sec() }), z.object({ t: z.literal('b') })]),
+  intersection: () => z.intersection(z.object({ a: z.string() }), z.object({ k: sec() })),
+  record: () => z.record(z.string(), sec()),
+  tuple: () => z.tuple([z.string(), sec()]),
+  'tuple rest': () => z.tuple([z.string()]).rest(sec()),
+  pipe: () => z.object({ k: sec() }).pipe(z.object({ k: z.string() })),
+  transform: () => z.object({ k: sec() }).transform((v) => v),
+  lazy: () => z.lazy(() => z.object({ k: sec() })),
+  catch: () => z.object({ k: sec() }).catch({ k: '' }),
+  map: () => z.map(z.string(), sec()),
+  'optional union': () => z.union([z.object({ k: sec() }), z.null()]).optional(),
+};
+for (const [name, mk] of Object.entries(containers)) {
+  test(`secret under ${name}: rejected in settings and in config`, () => {
+    expect(validateManifest({ ...base(), settings: z.object({ f: mk() }) }).length).toBeGreaterThan(0);
+    expect(validateManifest({ ...base(), config: z.object({ f: mk() }) }).length).toBeGreaterThan(0);
+  });
+}
+test('config secret on a plain object path (wrappers allowed) is accepted', () => {
+  const s = z.object({ a: z.object({ b: z.string().optional().meta({ widget: 'secret' }) }).nullable().default(null as never) });
+  expect(validateManifest({ ...base(), config: z.object({ g: s, k: z.string().default('').meta({ widget: 'secret' }) }) })).toEqual([]);
+});
+test('a recursive lazy schema does not hang and is still searched', () => {
+  const node: z.ZodType = z.lazy(() => z.object({ next: node.optional(), k: sec().optional() }));
+  expect(validateManifest({ ...base(), config: z.object({ n: node }) }).length).toBeGreaterThan(0);
+  const clean: z.ZodType = z.lazy(() => z.object({ next: clean.optional() }));
+  expect(validateManifest({ ...base(), settings: z.object({ n: clean }) })).toEqual([]);
+});

@@ -166,6 +166,12 @@ describe('config with only secrets', () => {
     expect(hasVisibleConfig(z.object({ k: z.string().optional().meta({ widget: 'secret' }), lanHosts: z.array(z.string()).default([]) }))).toBe(false);
     expect(hasVisibleConfig(z.object({ k: z.string().optional().meta({ widget: 'secret' }), a: z.string() }))).toBe(true);
   });
+  it('a nested group with only secrets/hidden fields is not visible', async () => {
+    const { hasVisibleConfig } = await import('../../src/core/config-secrets.ts');
+    const sec = () => z.string().optional().meta({ widget: 'secret' });
+    expect(hasVisibleConfig(z.object({ g: z.object({ t: sec(), h: z.number().default(0).meta({ hidden: true }) }).default({ h: 0 }) }))).toBe(false);
+    expect(hasVisibleConfig(z.object({ g: z.object({ t: sec(), x: z.string() }) }))).toBe(true);
+  });
   it('non-string legacy values are moved as JSON text, not dropped', async () => {
     const e = await env({ url: 'u', apiKey: 12345 });
     await migrateConfigSecrets(e.db, e.modules, silentLogger);
