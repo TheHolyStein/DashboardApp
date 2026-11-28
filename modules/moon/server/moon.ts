@@ -79,7 +79,8 @@ const iso = (d: Date | undefined | null): string | null =>
 
 /** Everything the tile shows for a home location. Rise and set are for the UTC day of `at`. */
 export function moonInfo(at: Date, lat: number, lon: number): MoonBase {
-  const times = getMoonTimes(at, lat, lon, true);
+  // suncalc's fourth argument is the observer's UTC offset in minutes: 0 selects the UTC calendar day.
+  const times = getMoonTimes(at, lat, lon, 0);
   return { ...moonCore(at), rise: iso(times.rise), set: iso(times.set) };
 }
 

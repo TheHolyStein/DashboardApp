@@ -1,30 +1,68 @@
 <script lang="ts">
+  // The moon tile. At the minimum size (1x1) only the disc and the phase name show; from 2x2 come the lit share,
+  // the next full moon and, when a tide point is set, the next high or low tide.
   import type { TileProps } from '@dash/contract';
+  import type { Snapshot } from '../manifest.js';
+  import MoonDisc from './MoonDisc.svelte';
+  import { formatDateTime, formatDay, formatPercent, phaseLabel } from './labels.js';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
+  let { data, size, t, locale, timeZone }: TileProps<Snapshot> = $props();
 
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
-  const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  const roomy = $derived(size.w >= 2 && size.h >= 2);
+  const name = $derived(data ? phaseLabel(t, data.name) : '');
+  const lit = $derived(data ? formatPercent(data.illumination, locale) : '');
+  const next = $derived(data?.tide?.next[0]);
 </script>
 
-<section class:stale>
-  <h3>{t('m.moon.title', 'Moon')}</h3>
+<div class="moon">
   {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
+    <div class="disc">
+      <MoonDisc phase={data.phase} southern={data.southern} label={`${name}, ${lit}`} />
+    </div>
+    <p class="phase">{name}</p>
+    {#if roomy}
+      <p class="muted">
+        {t('m.moon.lit', 'Illuminated')} <span data-value>{lit}</span>
+      </p>
+      <p class="muted">
+        {t('m.moon.nextFull', 'Next full moon')} <span data-value>{formatDay(data.nextFull, locale, timeZone)}</span>
+      </p>
+      {#if next}
+        <p class="muted">
+          {next.kind === 'high' ? t('m.moon.highTide', 'High tide') : t('m.moon.lowTide', 'Low tide')}
+          <span data-value>{formatDateTime(next.at, locale, timeZone)}</span>
+        </p>
+      {/if}
+    {/if}
   {:else}
-    <p>{t('m.moon.loading', 'Loading')}</p>
+    <p class="muted">{t('m.moon.loading', 'Loading')}</p>
   {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.moon.edit', 'Edit')}</button>
-  {/if}
-</section>
+</div>
+
+<style>
+  .moon {
+    container-type: inline-size;
+    display: grid;
+    gap: 0.25rem;
+    align-content: center;
+    justify-items: center;
+    width: 100%;
+    height: 100%;
+    color: var(--db-fg);
+    text-align: center;
+  }
+  p {
+    margin: 0;
+  }
+  .disc {
+    width: clamp(2.5rem, 40cqw, 9rem);
+    aspect-ratio: 1;
+  }
+  .phase {
+    font-weight: 600;
+  }
+  .muted {
+    color: var(--db-muted);
+    font-size: 0.85rem;
+  }
+</style>
