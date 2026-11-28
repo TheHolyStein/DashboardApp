@@ -26,7 +26,7 @@ export function sortItems(items: Item[], bucketOf: (i: Item) => Bucket): Item[] 
 export type Stamp = () => { epoch: string; rev: number };
 
 /**
- * Built from the instance owner's point of view: the items they can see, filtered by the instance settings.
+ * Built from the instance owner's point of view: the shared items they can see, filtered by the instance settings.
  * The caller reads the stamp BEFORE its first await and passes it in, then everything here is synchronous, so the
  * content is never older than the rev it carries (writers raise the rev in the step that makes a change visible).
  */
@@ -43,7 +43,11 @@ export function buildSnapshot(
   const owner = instance.ownerId;
   const names = new Map(users.map((u) => [u.id, u.name]));
   const bucketOf = bucketer(now, timeZone);
-  const items = visibleItems(db, owner).filter((i) => s.lists.includes(i.list) && (s.show === 'all' || isMine(i, owner)));
+  // The snapshot reaches every viewer of a shared page: shared items only. The owner's tile reads their private ones
+  // through the caller-scoped items route.
+  const items = visibleItems(db, owner).filter(
+    (i) => i.visibility === 'shared' && s.lists.includes(i.list) && (s.show === 'all' || isMine(i, owner)),
+  );
 
   const counts = Object.fromEntries(BUCKETS.map((b) => [b, 0])) as Record<Bucket, number>;
   for (const i of items) if (!i.done) counts[bucketOf(i)]++;
