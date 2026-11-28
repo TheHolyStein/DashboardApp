@@ -3,6 +3,8 @@ import sharp from 'sharp';
 import { DashError, type HostServices } from '@dash/contract';
 import { abortable } from '@dash/module-kit';
 
+/** Decoded-pixel cap: 8 MB of compressed input must not balloon to hundreds of MB in memory. */
+export const MAX_PIXELS = 40_000_000;
 export const MAX_BYTES = 8_000_000;
 export const FULL_WIDTH = 1600;
 export const THUMB_WIDTH = 480;
@@ -24,10 +26,10 @@ export function isRasterImage(b: Uint8Array): boolean {
 const sha256 = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 
 /** Decodes untrusted bytes and re-encodes them (metadata dropped) as WebP no wider than `width`. */
-export async function toWebp(input: Uint8Array, width: number): Promise<Buffer> {
+export async function toWebp(input: Uint8Array, width: number, maxPixels = MAX_PIXELS): Promise<Buffer> {
   if (!isRasterImage(input)) throw new DashError('upstream', 'remote file is not a supported image');
   try {
-    return await sharp(input, { limitInputPixels: 80_000_000, failOn: 'error' })
+    return await sharp(input, { limitInputPixels: maxPixels, failOn: 'error' })
       .rotate()
       .resize({ width, withoutEnlargement: true })
       .webp({ quality: 82 })
@@ -43,18 +45,21 @@ export interface StoredImage {
 }
 
 /** Fetches `url` through host.http, sanitises it and stores the full and the thumbnail blob. Never exposes the URL. */
-export async function ingestImage(host: HostServices, signal: AbortSignal, url: string): Promise<StoredImage> {
+export async function ingestImage(host: HostServices, signal: AbortSignal, url: string, maxPixels = MAX_PIXELS): Promise<StoredImage> {
   const res = await abortable(signal, host.http.fetch<Uint8Array>(url, { as: 'buffer', maxBytes: MAX_BYTES, timeoutMs: 20_000 }));
   if (res.status !== 200) throw new DashError('upstream', `image answered ${res.status}`);
   const raw = res.data;
   if (!(raw instanceof Uint8Array) || raw.length === 0 || raw.length > MAX_BYTES) {
     throw new DashError('upstream', 'image body is empty or too large');
   }
-  const full = await abortable(signal, toWebp(raw, FULL_WIDTH));
+  const full = await abortable(signal, toWebp(raw, FULL_WIDTH, maxPixels));
   const thumb = await abortable(signal, toWebp(full, THUMB_WIDTH));
   const imageHash = sha256(full);
   const thumbHash = sha256(thumb);
-  await host.store.blob.put(blobKey(imageHash), full, IMAGE_TYPE);
-  await host.store.blob.put(blobKey(thumbHash), thumb, IMAGE_TYPE);
+  // Tracked before the write, so a failure between the two can never leave an untracked blob: the sweep owns it.
+  for (const [hash, data] of [[imageHash, full], [thumbHash, thumb]] as const) {
+    host.store.db.run('INSERT OR IGNORE INTO m_daily_blobs (hash, unref_since) VALUES (?, NULL)', [hash]);
+    await host.store.blob.put(blobKey(hash), data, IMAGE_TYPE);
+  }
   return { imageHash, thumbHash };
 }

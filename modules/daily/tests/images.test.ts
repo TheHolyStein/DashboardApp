@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
-import { createMockHost, createMockRouter } from '@dash/module-kit/testing';
+import { applyMigrations, createMockHost, createMockRouter } from '@dash/module-kit/testing';
 import manifest from '../manifest.js';
-import { blobKey, ingestImage, isRasterImage } from '../server/images.js';
+import { blobKey, ingestImage, isRasterImage, MAX_PIXELS } from '../server/images.js';
 import server, { BLOB_GRACE_MS } from '../server/index.js';
 import { instance, makeArtFixture, makeImage, setup } from './helpers.js';
 
@@ -10,7 +10,32 @@ const URL_ = 'https://upload.wikimedia.org/x.img';
 const ctl = () => new AbortController().signal;
 const enc = (s: string) => Buffer.from(s);
 
+/** A mock host with the module's tables and a spy on every blob write. */
+function trackedHost() {
+  const h = createMockHost(manifest);
+  applyMigrations(h, server.migrations ?? []);
+  const puts: string[] = [];
+  const { blob } = h.store;
+  const put = blob.put.bind(blob);
+  blob.put = (key, data, type) => {
+    puts.push(key);
+    return put(key, data, type);
+  };
+  return { h, puts };
+}
+
 describe('image sanitising', () => {
+  it('an image over the pixel limit is refused cleanly and nothing is written', async () => {
+    const { h, puts } = trackedHost();
+    h.respond(/.*/, { data: await makeImage('png', 1200, 1000) });
+    await expect(ingestImage(h, ctl(), URL_, 1_000_000)).rejects.toMatchObject({ code: 'upstream' });
+    expect(puts).toEqual([]);
+    expect(h.store.db.all('SELECT hash FROM m_daily_blobs')).toEqual([]);
+    expect(MAX_PIXELS).toBe(40_000_000);
+    // the same image passes under the real limit
+    await expect(ingestImage(h, ctl(), URL_)).resolves.toBeDefined();
+  });
+
   it('SVG and HTML disguised as image are refused', async () => {
     const hostile: Array<[string, Buffer]> = [
       ['svg', enc('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script></svg>')],
@@ -21,11 +46,10 @@ describe('image sanitising', () => {
       ['jpeg magic but garbage', Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 7)])],
     ];
     for (const [label, data] of hostile) {
-      const h = createMockHost(manifest);
+      const { h, puts } = trackedHost();
       h.respond(/.*/, { data, headers: { 'content-type': 'image/jpeg' } });
       await expect(ingestImage(h, ctl(), URL_), label).rejects.toMatchObject({ code: 'upstream' });
-      expect(await h.store.blob.get('img:x'), label).toBeUndefined();
-      expect(h.store.db.all('SELECT 1 AS x'), label).toBeTruthy();
+      expect(puts, label).toEqual([]);
     }
   });
 
@@ -36,14 +60,14 @@ describe('image sanitising', () => {
   });
 
   it('a non-200 answer is refused', async () => {
-    const h = createMockHost(manifest);
+    const { h } = trackedHost();
     h.respond(/.*/, { status: 404, data: await makeImage('png', 10, 10) });
     await expect(ingestImage(h, ctl(), URL_)).rejects.toMatchObject({ code: 'upstream' });
   });
 
   it('image re-encoded to webp ≤ 1600 px', async () => {
     for (const f of ['jpeg', 'png', 'gif', 'webp'] as const) {
-      const h = createMockHost(manifest);
+      const { h } = trackedHost();
       const src = await makeImage(f, 3200, 1600);
       h.respond(/.*/, { data: src });
       const { imageHash, thumbHash } = await ingestImage(h, ctl(), URL_);
@@ -63,7 +87,7 @@ describe('image sanitising', () => {
   });
 
   it('a small image is not enlarged and metadata is dropped', async () => {
-    const h = createMockHost(manifest);
+    const { h } = trackedHost();
     const withExif = await sharp(await makeImage('jpeg', 300, 200)).withMetadata({ exif: { IFD0: { Copyright: 'secret-marker' } } }).jpeg().toBuffer();
     h.respond(/.*/, { data: withExif });
     const { imageHash } = await ingestImage(h, ctl(), URL_);
@@ -80,7 +104,7 @@ describe('serving and cleanup', () => {
     await job(instance('i1'));
     const router = createMockRouter(server, h);
     const { imageHash } = await (async () => {
-      const hh = createMockHost(manifest);
+      const { h: hh } = trackedHost();
       hh.respond(/.*/, { data: await makeImage('png', 40, 40) });
       const r = await ingestImage(hh, ctl(), URL_);
       const b = await hh.store.blob.get(blobKey(r.imageHash));

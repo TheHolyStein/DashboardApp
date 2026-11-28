@@ -47,7 +47,6 @@ function createServer() {
         JSON.stringify(snap),
         host.now().toISOString(),
       ]);
-      for (const h of hashesOf(snap)) db.run('INSERT OR IGNORE INTO m_daily_blobs (hash, unref_since) VALUES (?, NULL)', [h]);
       db.run(
         `DELETE FROM m_daily_items WHERE kind = ? AND id NOT IN
            (SELECT id FROM m_daily_items WHERE kind = ? ORDER BY date DESC LIMIT ?)`,

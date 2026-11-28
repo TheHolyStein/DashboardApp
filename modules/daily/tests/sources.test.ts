@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMockHost, createMockRouter, loadFixture } from '@dash/module-kit/testing';
+import { applyMigrations, createMockHost, createMockRouter, loadFixture } from '@dash/module-kit/testing';
 import manifest from '../manifest.js';
 import quotes from '../server/quotes.json' with { type: 'json' };
 import { artSource } from '../server/sources/art.js';
@@ -9,7 +9,11 @@ import { plainText } from '../server/text.js';
 import { dir, instance, respondImages, setup } from './helpers.js';
 import server from '../server/index.js';
 
-const host = () => createMockHost(manifest);
+const host = () => {
+  const h = createMockHost(manifest);
+  applyMigrations(h, server.migrations ?? []);
+  return h;
+};
 
 describe('quote source', () => {
   it('quote source maps fixture', async () => {
@@ -41,9 +45,13 @@ describe('quote source', () => {
     expect((await quoteSource.pick(h, '2026-11-28')).text).toBe(bundledQuote('2026-11-28').text);
   });
 
-  it('ships 300 distinct bundled quotes', () => {
+  it('ships 300 distinct bundled quotes, each with an author and a source', () => {
     expect(quotes).toHaveLength(300);
     expect(new Set(quotes.map((q) => q.text)).size).toBe(300);
+    for (const q of quotes) {
+      expect(q.author.length).toBeGreaterThan(0);
+      expect(q.source.length).toBeGreaterThan(0);
+    }
   });
 });
 
