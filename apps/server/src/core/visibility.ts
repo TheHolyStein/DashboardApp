@@ -7,6 +7,12 @@ import type { VisibilityDep } from './modules/deps.js';
  * and on shared pages. `allUsers` supplies the audience of shared pages (normally `auth.listUsers`).
  * Not cached: every call reads the tables.
  */
+/** The one page-visibility rule: a page is visible to its owner, and to everyone when shared. Admins get no extra access. */
+export function canSeePage(page: { owner_id: string; shared: number } | { ownerId: string; shared: number }, userId: string): boolean {
+  const owner = 'owner_id' in page ? page.owner_id : page.ownerId;
+  return owner === userId || page.shared === 1;
+}
+
 export function createVisibility(db: BetterSqlite3.Database, allUsers: () => UserId[]): VisibilityDep {
   const visible = db.prepare(
     `SELECT i.id AS instanceId, i.module_id AS moduleId FROM instances i

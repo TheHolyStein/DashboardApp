@@ -6,6 +6,7 @@ import { DashError, PageDto, type UserId } from '@dash/contract';
 import type { SessionUser } from '../seams.js';
 import { parseWith, secured } from './csrf.js';
 import { uuidv7 } from './ids.js';
+import { canSeePage } from './visibility.js';
 import {
   accessPage,
   clampLayout,
@@ -77,7 +78,7 @@ export function registerPageRoutes(app: FastifyInstance, deps: CoreRouteDeps): v
 
   secured(app, auth, 'GET', '/api/pages', (user) => {
     ensureStarterPage(db, user.id, deps.now);
-    const rows = db.prepare('SELECT * FROM pages WHERE owner_id = ? OR shared = 1 ORDER BY sort, id').all(user.id) as PageRow[];
+    const rows = (db.prepare('SELECT * FROM pages ORDER BY sort, id').all() as PageRow[]).filter((p) => canSeePage(p, user.id));
     return rows.map((p) => dto(user, p));
   });
 

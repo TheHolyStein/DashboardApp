@@ -13,6 +13,7 @@ import {
 import type { AuthSeam, SessionUser } from '../../seams.js';
 import type { LoadedModule } from './deps.js';
 import { requireCsrf } from '../csrf.js';
+import { canSeePage } from '../visibility.js';
 import { ROOT_MOUNT_ALLOW } from './loader.js';
 
 type RawHandler = Parameters<ModuleRouter['raw']>[1];
@@ -72,8 +73,14 @@ function resolveInstance(
        FROM instances i JOIN pages p ON p.id = i.page_id WHERE i.id = ? AND i.module_id = ?`,
     )
     .get(id, mod.id) as { id: string; pageId: string; settings: string; ownerId: string; shared: number } | undefined;
-  if (!row || (row.ownerId !== user.id && row.shared !== 1)) throw new DashError('not_found', 'Not found');
-  return { id: row.id, ownerId: row.ownerId, pageId: row.pageId, settings: JSON.parse(row.settings) as unknown };
+  if (!row || !canSeePage(row, user.id)) throw new DashError('not_found', 'Not found');
+  let settings: unknown = {};
+  try {
+    settings = JSON.parse(row.settings) as unknown;
+  } catch {
+    /* unreadable stored settings: the module sees empty settings rather than a 500 */
+  }
+  return { id: row.id, ownerId: row.ownerId, pageId: row.pageId, settings };
 }
 
 function validate<T>(schema: z.ZodType<T> | undefined, value: unknown, where: 'body' | 'query'): T {

@@ -430,6 +430,9 @@ describe('host', () => {
       ('alice', 'Alice', 'alice', 'member', 'x', '{"timeZone":"Asia/Kolkata"}', 't'),
       ('bob', 'Bob', 'bob', 'member', 'x', 'not json', 't')`);
     expect((await host.users()).map((u) => u.timeZone)).toEqual(['Asia/Kolkata', 'UTC']);
+    // a stored value that is not an IANA zone falls back to UTC
+    e.db.exec(`UPDATE users SET prefs = '{"timeZone":"Mars/Olympus"}' WHERE id = 'alice'`);
+    expect((await host.users()).map((u) => u.timeZone)).toEqual(['UTC', 'UTC']);
     expect(host.notifications).toBeUndefined();
     expect(host.now().toISOString()).toBe('2026-11-12T10:00:00.000Z');
     expect(() => host.log.info('hi', { a: 1 })).not.toThrow();
