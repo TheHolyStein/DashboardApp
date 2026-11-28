@@ -85,6 +85,11 @@
               oninput={(e) => update(i, { icon: e.currentTarget.value })}
             />
           </label>
+          {#if !isIconValue(link.icon)}
+            <p class="problem" role="alert">
+              {t('m.links.badIcon', 'Use a theme icon name or a single emoji.')}
+            </p>
+          {/if}
           <label class="check">
             <input data-edit type="checkbox" checked={link.newTab} onchange={(e) => update(i, { newTab: e.currentTarget.checked })} />
             {t('m.links.newTab', 'Open in a new tab')}

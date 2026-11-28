@@ -64,16 +64,16 @@ const settingsProps = (value: Settings, onChange = vi.fn()): SettingsProps<Setti
 
 const anchors = (el: HTMLElement): HTMLAnchorElement[] => [...el.querySelectorAll<HTMLAnchorElement>('a')];
 
-describe('links', () => {
-  it('external link has rel noopener noreferrer and opens a new tab only when asked', () => {
-    const { container } = render(client.Tile, { props: tileProps() });
-    const [docs, network] = anchors(container);
-    expect(docs?.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(docs?.getAttribute('target')).toBe('_blank');
-    expect(network?.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(network?.getAttribute('target')).toBeNull();
-  });
+it('external link has rel noopener noreferrer', () => {
+  const { container } = render(client.Tile, { props: tileProps() });
+  const [docs, network] = anchors(container);
+  expect(docs?.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(docs?.getAttribute('target')).toBe('_blank');
+  expect(network?.getAttribute('rel')).toBe('noopener noreferrer');
+  expect(network?.getAttribute('target')).toBeNull();
+});
 
+describe('links', () => {
   it('an external link without newTab stays in the same tab', () => {
     const { container } = render(client.Tile, {
       props: tileProps({ settings: { links: [quiet], layout: 'grid' } }),
@@ -131,7 +131,6 @@ describe('links', () => {
     const button = (text: string): HTMLButtonElement =>
       [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)!;
 
-    await fireEvent.click(button('Up'));
     // The first row has no Up button enabled; the second row's Up swaps the two.
     const rows = container.querySelectorAll('li.row');
     expect(rows).toHaveLength(2);

@@ -8,7 +8,7 @@ runServerContractSuite(server, { moduleDir });
 
 const one = (url: string, icon = '') => ({ links: [{ label: 'A', url, icon, newTab: false }] });
 
-describe('link settings schema', () => {
+describe('schema', () => {
   it('rejects javascript: and data: URLs', () => {
     expect(settings.safeParse(one('javascript:alert(1)')).success).toBe(false);
     expect(settings.safeParse(one('JavaScript:alert(1)')).success).toBe(false);
