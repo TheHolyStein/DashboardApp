@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BinaryResponse, DashError, type HostServices, type ModuleInstance } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { settings as settingsSchema, type FeedItem, type ItemsData, type Settings, type Snapshot, type Stamp } from '../manifest.js';
+import manifest, { settings as settingsSchema, type FeedItem, type ItemsData, type Settings, type Snapshot, type Stamp, type TileItem } from '../manifest.js';
 import { storeRemoteImage, imgKey, thumbKey } from './images.js';
 import { decodeFeedBytes, parseFeed, type ParsedItem } from './parse.js';
 
@@ -100,7 +100,7 @@ function createServer() {
     );
 
   /** The tile snapshot: the newest `count` items; read state is the instance owner's. */
-  const contentOf = (host: HostServices, instance: ModuleInstance, settings: Settings): Omit<Snapshot, keyof Stamp> => {
+  const contentOf = (host: HostServices, instance: ModuleInstance, settings: Settings): { needsSetup: true } | { needsSetup?: undefined; items: TileItem[] } => {
     if (settings.feeds.length === 0) return { needsSetup: true };
     const rows = rowsOf(host, instance.id, instance.ownerId, settings.count);
     return {
