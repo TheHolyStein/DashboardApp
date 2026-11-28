@@ -55,12 +55,14 @@ describe('moon job', () => {
 });
 
 describe('tides job', () => {
-  it('without a tide point or with tides off it requests nothing', async () => {
+  it('no tide point → tide null and no request', async () => {
     const off = instance('i1', { showTides: false, tidePoint: CUXHAVEN });
     const noPoint = instance('i2', { showTides: true });
     const { host, job } = await setup({ instances: [off, noPoint] });
+    await job('moon');
     await job('tides', off);
     await job('tides', noPoint);
+    expect(host.pushed.map((p) => (p.data as { tide: unknown }).tide)).toEqual([null, null]);
     expect(host.requests).toEqual([]);
   });
 

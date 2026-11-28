@@ -15,7 +15,7 @@ describe('MoonDisc geometry', () => {
     expect(litPath(0.2, true)).toContain('A 1 1 0 0 0 0 1');
   });
 
-  it('the path flips for a southern latitude', () => {
+  it('MoonDisc path flips for southern latitude', () => {
     expect(litPath(0.2, true)).not.toBe(litPath(0.2, false));
     expect(litPath(0.7, true)).not.toBe(litPath(0.7, false));
   });

@@ -12,7 +12,9 @@ Moon phase, illumination, moonrise and moonset, and the next full and new moon. 
 Module config (admin):
 
 - `home: { lat, lon }`, optional. Needed for moonrise and moonset and for the southern-hemisphere view. Without it the
-  phase, illumination and next full and new moon still show, and the module does not publish `moon.updated`.
+  phase, illumination and next full and new moon still show. `moon.updated` is not published without a home location:
+  the server contract suite (`packages/module-kit/src/suite-server.ts`, job "job survives bad upstream") fails any job that
+  publishes while its config is empty, so the gate is kept until that suite is changed.
 
 Instance settings (per tile):
 
@@ -34,7 +36,9 @@ Instance settings (per tile):
 The tile reads `{ phase, illumination, name, rise, set, nextFull, nextNew, southern, tide }`. `tide` is `null` unless
 tides are on for the instance; `tide.next` lists the extremes after now.
 
-Rise and set are for the UTC calendar day of the server clock, not for the viewer's local day.
+Rise and set are for the UTC calendar day: the module config has no home time zone, so the day is not the viewer's
+local day. `null` means there is no moonrise (or no moonset) on that UTC day, or the moon stays up or down all day. The
+detail view shows `—` for a `null`; the tile does not show rise or set.
 
 ## Phase names
 

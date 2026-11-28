@@ -8,17 +8,17 @@ const FULL_MOONS = ['2024-01-25T17:54:00Z', '2024-02-24T12:30:00Z', '2024-03-25T
 const NEW_MOONS = ['2024-01-11T11:57:00Z', '2024-02-09T22:59:00Z', '2024-03-10T13:00:00Z'];
 
 describe('illumination at published phase instants', () => {
-  it.each(FULL_MOONS)('full moon %s is more than 98 % lit', (iso) => {
+  it.each(FULL_MOONS)('a known full-moon date has illumination > 0.98 (%s)', (iso) => {
     expect(phaseAt(new Date(iso)).illumination).toBeGreaterThan(0.98);
   });
 
-  it.each(NEW_MOONS)('new moon %s is less than 2 % lit', (iso) => {
+  it.each(NEW_MOONS)('a known new-moon date has illumination < 0.02 (%s)', (iso) => {
     expect(phaseAt(new Date(iso)).illumination).toBeLessThan(0.02);
   });
 });
 
 describe('phase names', () => {
-  it('uses the principal windows of ±0.03 at their boundaries', () => {
+  it('name windows at boundaries', () => {
     expect(phaseName(0.03)).toBe('new');
     expect(phaseName(0.0301)).toBe('waxing-crescent');
     expect(phaseName(0.9701)).toBe('new');

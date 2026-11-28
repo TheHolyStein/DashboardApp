@@ -14,7 +14,7 @@ const sine = (n: number): Series =>
   Array.from({ length: n }, (_, k) => [new Date(T0 + k * HOUR_MS).toISOString(), Math.sin((2 * Math.PI * k) / PERIOD_H)]);
 
 describe('extremes', () => {
-  it('finds alternating highs and lows on a 12.42 h sine within 10 minutes', () => {
+  it('extremes finds alternating highs and lows on a synthetic sine with 12.42 h period within 10 min', () => {
     const found = extremes(sine(60));
     expect(found.length).toBeGreaterThanOrEqual(8);
     for (const e of found) {
