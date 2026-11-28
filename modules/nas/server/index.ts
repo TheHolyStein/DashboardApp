@@ -14,7 +14,7 @@ const DAY_MS = 86_400_000;
 // is not wired in: selecting it reports a setup hint instead.
 
 const HistoryQuery = z.object({
-  series: z.string().min(1).max(100),
+  series: z.string().min(1).max(64),
   from: z.coerce.number().int().optional(),
   to: z.coerce.number().int().optional(),
 });
@@ -26,6 +26,7 @@ const OFFLINE_DEFAULT: Online = { online: false, status: 'failed', detail: 'NAS 
 function createServer() {
   let pusher: SnapshotPusher | undefined;
   let adapter: NasAdapter | undefined;
+  let adapterKey = '';
   let failures = 0;
   const need = (): SnapshotPusher => {
     if (!pusher) throw new Error('nas: setup has not run');
@@ -117,12 +118,19 @@ function createServer() {
     const cfg = await readConfig(host, signal);
     const hint = await abortable(signal, hintFor(host, cfg));
     if (hint) {
+      failures = 0;
+      if (await abortable(signal, host.store.get<boolean>('offline'))) await abortable(signal, host.store.set('offline', false));
       need().push(null, { needsSetup: true, hint } satisfies Snapshot);
       return;
     }
     let reading: NasReading;
     try {
-      adapter ??= createDsmAdapter();
+      // The adapter holds a session id and the API map: start over when the device or account changes.
+      const key = JSON.stringify([cfg.lanHosts[0], cfg.port, cfg.https, cfg.account]);
+      if (!adapter || key !== adapterKey) {
+        adapter = createDsmAdapter();
+        adapterKey = key;
+      }
       reading = await abortable(signal, adapter.read(host, cfg));
     } catch (e) {
       if (signal.aborted) throw e;
@@ -139,6 +147,7 @@ function createServer() {
     setup(host) {
       pusher = createSnapshotPusher(host);
       adapter = undefined;
+      adapterKey = '';
       failures = 0;
     },
 
@@ -161,6 +170,7 @@ function createServer() {
       r.get('/history', { level: 'view', query: HistoryQuery }, (req) => {
         const to = req.query.to ?? host.now().getTime();
         const from = req.query.from ?? to - DAY_MS;
+        if (from > to) throw new DashError('invalid', '`from` must not be after `to`');
         return { series: req.query.series, points: history(host.store.db, host.now(), req.query.series, from, to) };
       });
     },

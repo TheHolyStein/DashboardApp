@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { loadFixture } from '@dash/module-kit/testing';
+import { createMockRouter, loadFixture } from '@dash/module-kit/testing';
 import type { Config } from '../manifest.js';
 import type { NasReading, SetupHint } from '../server/adapter.js';
 import { overall } from '../server/health.js';
-import { dir, PASSWORD, setup } from './helpers.js';
+import server from '../server/index.js';
+import { dir, nasConfig, PASSWORD, setup } from './helpers.js';
 
 const vol = (status: NasReading['volumes'][number]['status']): NasReading['volumes'][number] => ({
   id: 'v1', name: 'Volume 1', status, usedBytes: 1, totalBytes: 2, raid: 'raid_1',
@@ -133,9 +134,60 @@ describe('health job', () => {
   });
 
   it('password never appears in snapshot, detail, or logs', async () => {
-    const { host, job, logs } = await setup({ storage: { success: false, error: { code: 105 } } });
+    // Successful read: everything the module exposes or records.
+    const ok = await setup();
+    await ok.job('health');
+    await ok.job('usage');
+    const router = createMockRouter(server, ok.host);
+    const detail = await router.call('GET', '/detail', { level: 'view' });
+    expect(detail.status).toBe(200);
+    const hist = await router.call('GET', '/history', { level: 'view', query: { series: 'used:volume_1' } });
+    expect(hist.status).toBe(200);
+    const everything = JSON.stringify([
+      ok.host.pushed, detail.body, hist.body, ok.host.published, ok.host.notified, ok.logs,
+      ok.host.requests.map((r) => [r.url, r.opts?.headers]),
+    ]);
+    expect(everything).not.toContain(PASSWORD);
+    // The password is only ever sent as the login form field.
+    const bodies = ok.host.requests.filter((r) => typeof r.opts?.body === 'string' && r.opts.body.includes(PASSWORD));
+    expect(bodies.every((r) => r.url.includes('auth.cgi'))).toBe(true);
+
+    // Failing read.
+    const bad = await setup({ storage: { success: false, error: { code: 105 } } });
+    await bad.job('health').catch(() => undefined);
+    await bad.job('usage').catch(() => undefined);
+    expect(JSON.stringify([bad.host.pushed, bad.host.published, bad.host.notified, bad.logs, bad.host.requests.map((r) => r.url)])).not.toContain(PASSWORD);
+  });
+
+  it('history rejects from after to', async () => {
+    const { host } = await setup();
+    const router = createMockRouter(server, host);
+    expect((await router.call('GET', '/history', { level: 'view', query: { series: 'x', from: 10, to: 5 } })).status).toBe(422);
+    expect((await router.call('GET', '/history', { level: 'view', query: { series: 'x'.repeat(65) } })).status).toBe(422);
+  });
+
+  it('a changed address or account starts a fresh session; an unchanged config reuses it', async () => {
+    const { host, job, calls } = await setup();
+    await job('health');
+    await job('health');
+    expect(calls.login).toBe(1);
+    host.setConfig(nasConfig({ account: 'other' }));
+    await job('health');
+    expect(calls.login).toBe(2);
+  });
+
+  it('setup problems reset the failure count and the offline flag', async () => {
+    const { host, job } = await setup({ respond: false });
+    host.respond(/.*/, new Error('ECONNREFUSED'));
+    for (let i = 0; i < 3; i++) await job('health').catch(() => undefined);
+    expect(await host.store.get('offline')).toBe(true);
+    host.setConfig(nasConfig({ lanHosts: [] }));
+    await job('health');
+    expect(await host.store.get('offline')).toBe(false);
+    host.setConfig(nasConfig());
+    for (let i = 0; i < 2; i++) await job('health').catch(() => undefined);
+    expect(host.published.filter((p) => p.name === 'device.offline')).toHaveLength(1); // not yet a second one
     await job('health').catch(() => undefined);
-    await job('usage').catch(() => undefined);
-    expect(JSON.stringify([host.pushed, host.published, host.notified, logs, host.requests.map((r) => r.url)])).not.toContain(PASSWORD);
+    expect(host.published.filter((p) => p.name === 'device.offline')).toHaveLength(2);
   });
 });
