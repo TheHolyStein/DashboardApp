@@ -15,7 +15,7 @@ runServerContractSuite(server, {
 });
 
 describe('quotes job', () => {
-  it('maps quote fixture; changePct = (price - prevClose) / prevClose', async () => {
+  it('maps quote fixture; changePct = (price − prevClose)/prevClose', async () => {
     const a = instance('i1', { symbols: ['AAPL'] });
     const { host, job } = await setup({ instances: [a] });
     await job('quotes');
@@ -117,6 +117,47 @@ describe('rate limiter', () => {
     await job('quotes');
     expect(sleeps).toHaveLength(14);
     expect(clock()).toBe(7000);
+  });
+});
+
+describe('request budget', () => {
+  const names = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => `S${String(from + i).padStart(2, '0')}`);
+  const pushedSymbols = (host: { pushed: Array<{ instanceId: string | null; data: unknown }> }, id: string) =>
+    (host.pushed.filter((p) => p.instanceId === id).at(-1)?.data as Snapshot | undefined)?.quotes.map((q) => q.symbol);
+
+  it('40 symbols: the first run pushes partial results within the timeout, later runs complete the rest', async () => {
+    const instances = [
+      instance('i1', { symbols: names(0, 15) }),
+      instance('i2', { symbols: names(15, 30) }),
+      instance('i3', { symbols: names(30, 40) }),
+    ];
+    const { host, job, clock } = await setup({ instances });
+    await job('quotes');
+    expect(host.requests.length).toBeLessThanOrEqual(50);
+    expect(clock()).toBeLessThan(120_000); // within the job timeout
+    expect(pushedSymbols(host, 'i1')).toEqual(names(0, 15)); // finished: pushed
+    expect(pushedSymbols(host, 'i3')).toBeUndefined(); // not reached yet
+    await job('quotes');
+    await job('quotes');
+    expect(pushedSymbols(host, 'i2')).toEqual(names(15, 30));
+    expect(pushedSymbols(host, 'i3')).toEqual(names(30, 40));
+  });
+
+  it('an aborted run still pushes what it has', async () => {
+    const instances = [instance('i1', { symbols: ['AAA', 'BBB'], showSparkline: false })];
+    const { host, job } = await setup({ instances });
+    const ctl = new AbortController();
+    const real = host.http.fetch.bind(host.http);
+    let n = 0;
+    host.http.fetch = ((url: string, o?: Parameters<typeof real>[1]) => {
+      if (++n === 2) {
+        ctl.abort();
+        return Promise.reject(new Error('aborted'));
+      }
+      return real(url, o);
+    });
+    await job('quotes', ctl.signal).catch(() => undefined);
+    expect(pushedSymbols(host, 'i1')).toEqual(['AAA']);
   });
 });
 

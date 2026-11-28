@@ -17,6 +17,9 @@ import { applyPrices, symbolsWithThresholds, THRESHOLDS_SQL, thresholdsOf } from
 
 const MAX_SPARK_POINTS = 40;
 const MAX_THRESHOLDS_PER_USER = 30;
+/** Upstream allows 30 requests a minute and a run lasts at most 120 s: 50 requests take about 70 s. */
+const MAX_REQUESTS_PER_RUN = 50;
+const SPARK_EVERY_MS = 30 * 60_000;
 
 const HistoryQuery = z.object({ symbol, range: z.enum(RANGES) });
 const SearchQuery = z.object({ q: z.string().trim().min(1).max(40) });
@@ -52,6 +55,8 @@ export function createStocksServer(deps: StocksDeps = {}) {
   let provider: QuoteProvider | undefined;
   /** Last good entry per symbol: a symbol that fails once keeps its previous values. */
   const last = new Map<string, Entry>();
+  /** When each symbol's sparkline was last fetched (ms, host clock). */
+  const sparkAt = new Map<string, number>();
 
   const pusherOf = (): SnapshotPusher => {
     if (!pusher) throw new Error('stocks: setup has not run');
@@ -67,8 +72,17 @@ export function createStocksServer(deps: StocksDeps = {}) {
     return parsed.success ? parsed.data : settingsSchema.parse({});
   };
 
-  /** Fetches each symbol once, one after another (the limiter spaces the requests). Returns prices of the symbols that worked. */
-  async function fetchAll(host: HostServices, signal: AbortSignal, symbols: string[], withSpark: ReadonlySet<string>): Promise<{ failed: number }> {
+  /**
+   * Fetches the given symbols one after another (the limiter spaces the requests); `done(symbol)` is called after each
+   * one, worked or not. Returns how many failed.
+   */
+  async function fetchAll(
+    host: HostServices,
+    signal: AbortSignal,
+    symbols: string[],
+    withSpark: ReadonlySet<string>,
+    done: (symbol: string) => void,
+  ): Promise<{ failed: number }> {
     let failed = 0;
     for (const sym of symbols) {
       if (signal.aborted) break;
@@ -78,6 +92,7 @@ export function createStocksServer(deps: StocksDeps = {}) {
         if (withSpark.has(sym)) {
           try {
             spark = thin(await providerOf().history(host, sym, '1d', signal), MAX_SPARK_POINTS);
+            sparkAt.set(sym, host.now().getTime());
           } catch (e) {
             if (signal.aborted) throw e;
             host.log.warn('stocks: sparkline failed', { symbol: sym });
@@ -89,8 +104,52 @@ export function createStocksServer(deps: StocksDeps = {}) {
         failed++;
         host.log.warn('stocks: quote failed', { symbol: sym, error: e instanceof Error ? e.message : String(e) });
       }
+      done(sym);
     }
     return { failed };
+  }
+
+  /**
+   * Which symbols this run fetches: starting at the stored cursor, as many as fit the request budget (a symbol costs one
+   * request, two with a sparkline that is due), the rest rotate to the next run. Sparklines refresh every SPARK_EVERY_MS
+   * only; in between the last one is kept.
+   */
+  async function plan(
+    host: HostServices,
+    signal: AbortSignal,
+    key: string,
+    symbols: string[],
+    wantSpark: ReadonlySet<string>,
+  ): Promise<{ chosen: string[]; spark: Set<string>; advance: () => Promise<void> }> {
+    const n = symbols.length;
+    const stored = await abortable(signal, host.store.get<number>(key));
+    const start = typeof stored === 'number' && Number.isInteger(stored) && stored >= 0 && n > 0 ? stored % n : 0;
+    const nowMs = host.now().getTime();
+    const chosen: string[] = [];
+    const spark = new Set<string>();
+    let cost = 0;
+    for (let i = 0; i < n; i++) {
+      const sym = symbols[(start + i) % n];
+      if (sym === undefined) break;
+      const due = wantSpark.has(sym) && (!last.has(sym) || nowMs - (sparkAt.get(sym) ?? 0) >= SPARK_EVERY_MS);
+      const c = due ? 2 : 1;
+      if (chosen.length > 0 && cost + c > MAX_REQUESTS_PER_RUN) break;
+      chosen.push(sym);
+      cost += c;
+      if (due) spark.add(sym);
+    }
+    const next = n === 0 ? 0 : (start + chosen.length) % n;
+    return {
+      chosen,
+      spark,
+      advance: async () => {
+        try {
+          await host.store.set(key, next);
+        } catch (e) {
+          host.log.warn('stocks: saving the cursor failed', { error: e instanceof Error ? e.message : String(e) });
+        }
+      },
+    };
   }
 
   const pricesOf = (symbols: string[]): Map<string, number> => {
@@ -135,19 +194,36 @@ export function createStocksServer(deps: StocksDeps = {}) {
           }
         }
         for (const s of symbolsWithThresholds(host)) all.add(s);
-        const symbols = [...all];
-        const { failed } = await fetchAll(host, signal, symbols, spark);
-        // Nothing worked and nothing is remembered: keep the last snapshot instead of pushing an empty one.
-        if (symbols.length > 0 && failed === symbols.length && symbols.every((s) => !last.has(s))) {
-          throw new DashError('upstream', 'stocks: no quote could be fetched');
-        }
-        applyPrices(host, pricesOf(symbols));
-        for (const { instance, settings } of parsed) {
-          const quotes = settings.symbols.flatMap((s) => {
-            const e = last.get(s);
-            return e ? [{ ...e, spark: settings.showSparkline ? e.spark : [] }] : [];
+        const symbols = [...all].sort();
+        const { chosen, spark: due, advance } = await plan(host, signal, 'cursor:quotes', symbols, spark);
+        const pending = new Set(chosen);
+        // Each instance gets its snapshot as soon as its symbols are done, so a run that is cut short still delivers.
+        const pushed = new Set<string>();
+        const pushReady = (all: boolean): void => {
+          for (const { instance, settings } of parsed) {
+            if (pushed.has(instance.id) || (!all && settings.symbols.some((s) => pending.has(s)))) continue;
+            const quotes = settings.symbols.flatMap((s) => {
+              const e = last.get(s);
+              return e ? [{ ...e, spark: settings.showSparkline ? e.spark : [] }] : [];
+            });
+            if (quotes.length === 0) continue; // never an empty snapshot over good data
+            pusherOf().push(instance.id, { quotes } satisfies Snapshot);
+            if (!all) pushed.add(instance.id);
+          }
+        };
+        try {
+          const { failed } = await fetchAll(host, signal, chosen, due, (sym) => {
+            pending.delete(sym);
+            pushReady(false);
           });
-          pusherOf().push(instance.id, { quotes } satisfies Snapshot);
+          // Nothing worked and nothing is remembered: keep the last snapshot instead of pushing an empty one.
+          if (chosen.length > 0 && failed === chosen.length && chosen.every((s) => !last.has(s))) {
+            throw new DashError('upstream', 'stocks: no quote could be fetched');
+          }
+        } finally {
+          applyPrices(host, pricesOf(symbols));
+          pushReady(true); // also after an abort: what is known goes out
+          await advance();
         }
       },
 
@@ -156,9 +232,14 @@ export function createStocksServer(deps: StocksDeps = {}) {
         if (!(await abortable(signal, host.secrets.get('apiKey')))) return;
         const symbols = symbolsWithThresholds(host);
         if (symbols.length === 0) return;
-        const { failed } = await fetchAll(host, signal, symbols, new Set());
-        if (failed === symbols.length && symbols.every((s) => !last.has(s))) throw new DashError('upstream', 'stocks: no quote could be fetched');
-        applyPrices(host, pricesOf(symbols));
+        const { chosen, advance } = await plan(host, signal, 'cursor:watch', symbols.sort(), new Set());
+        try {
+          const { failed } = await fetchAll(host, signal, chosen, new Set(), () => undefined);
+          if (failed === chosen.length && chosen.every((s) => !last.has(s))) throw new DashError('upstream', 'stocks: no quote could be fetched');
+        } finally {
+          applyPrices(host, pricesOf(symbols));
+          await advance();
+        }
       },
     },
 
