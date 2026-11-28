@@ -74,7 +74,7 @@ function wrapDb(db: Database.Database): ModuleDb {
 
 const sqliteOf = new WeakMap<object, Database.Database>();
 
-export function createMockHost(manifest: ModuleManifest, opts: { now?: Date } = {}): MockHost {
+export function createMockHost(manifest: ModuleManifest, opts: { now?: Date; dataDir?: string } = {}): MockHost {
   let nowMs = (opts.now ?? new Date('2026-01-01T12:00:00.000Z')).getTime();
   let config: unknown = {};
   let instances: ModuleInstance[] = [];
@@ -88,6 +88,7 @@ export function createMockHost(manifest: ModuleManifest, opts: { now?: Date } = 
 
   const host: MockHost = {
     moduleId: manifest.id,
+    paths: Object.freeze({ dataDir: opts.dataDir ?? '/tmp/dash-mock-data' }),
     pushed: [],
     published: [],
     notified: [],

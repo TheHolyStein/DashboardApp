@@ -63,6 +63,8 @@ export interface NotificationRecord {
 
 export interface HostServices {
   moduleId: ModuleId;
+  /** Read-only filesystem locations of the dashboard. `dataDir` is the data directory (the disk that holds the database and backups). */
+  paths: { readonly dataDir: string };
   http: { fetch<T = unknown>(url: string, opts?: HttpOptions): Promise<HttpResult<T>> };
   store: {
     get<T>(key: string): Promise<T | undefined>;

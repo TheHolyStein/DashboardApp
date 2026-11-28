@@ -62,6 +62,8 @@ export interface HostDeps {
   auth: Pick<AuthSeam, 'listUsers'>;
   state: ModuleStateDep;
   secrets: SecretsFactory;
+  /** The configured data directory (`AppConfig.dataDir`), exposed read-only as `host.paths.dataDir`. */
+  dataDir: string;
   logger: LoggerLike;
   now: () => Date;
 }
@@ -72,6 +74,7 @@ export function createHost(moduleId: ModuleId, deps: HostDeps): HostServices {
   const privileged = deps.notifications.privileged(moduleId);
   return {
     moduleId,
+    paths: Object.freeze({ dataDir: deps.dataDir }),
     http: deps.http(moduleId, deps.manifest),
     store: { ...deps.store(moduleId), db: createModuleDb(deps.db, moduleId) },
     ...(privileged === undefined ? {} : { notifications: privileged }),

@@ -10,6 +10,11 @@ import path from 'node:path';
 const goodDir = path.join(import.meta.dirname, 'sample-module', 'good');
 
 describe('mock host', () => {
+  it('exposes host.paths.dataDir (default and override)', () => {
+    expect(createMockHost(goodManifest).paths.dataDir).toBe('/tmp/dash-mock-data');
+    expect(createMockHost(goodManifest, { dataDir: '/x/data' }).paths).toEqual({ dataDir: '/x/data' });
+  });
+
   it('respond() matches by substring, returns data and records the request', async () => {
     const host = createMockHost(goodManifest);
     host.respond('example.test/api', { data: { ok: true }, headers: { 'x-a': '1' } });

@@ -123,6 +123,7 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
         auth,
         state,
         secrets,
+        dataDir: config.dataDir,
         logger,
         now,
       }),

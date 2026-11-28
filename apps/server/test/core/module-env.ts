@@ -86,6 +86,7 @@ export function fakeHostDeps(db: BetterSqlite3.Database, auth: Pick<AuthSeam, 'l
     },
     auth,
     state: { config: async () => ({}), instances: async () => [] },
+    dataDir: '/tmp/dash-test-data',
     secrets: () => ({ get: async () => undefined, set: async () => {}, delete: async () => {} }),
     logger: silentLogger,
     now: () => new Date('2026-11-12T10:00:00.000Z'),

@@ -105,6 +105,7 @@ export async function makeEnv(opts: { failOnChange?: boolean } = {}): Promise<En
         auth,
         state,
         secrets: () => ({}) as never,
+        dataDir: '/tmp/dash-test-data',
         logger: silentLogger,
         now,
       }),
