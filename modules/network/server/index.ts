@@ -1,8 +1,10 @@
 import { z } from 'zod';
-import { DashError, type HostServices, type ModuleDb } from '@dash/contract';
+import { DashError, type HostServices } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { SERIES, type Config, type HistoryResponse, type Outage, type Snapshot } from '../manifest.js';
+import manifest, { SERIES, type Config, type DevicesResponse, type HistoryResponse, type Outage, type Snapshot } from '../manifest.js';
 import { readConfig } from './config.js';
+import { applyScan, countPresent, listDevices, MIGRATION_DEVICES, nameDevice, pruneDevices } from './devices.js';
+import { normalizeMac } from './oui.js';
 import { step, type ConnState, type Tracker } from './connectivity.js';
 import { allowedTargets, parseDefaultRoute, probeAll, readCounters, throughput, type CounterReading } from './probe.js';
 import { compact, history, insertSamples, MIGRATION_SAMPLES, type Sample } from './samples.js';
@@ -14,6 +16,8 @@ const HistoryQuery = z.object({
   from: z.coerce.number().int().min(0),
   to: z.coerce.number().int().min(0),
 });
+
+const NameBody = z.object({ name: z.string().trim().min(1).max(60), icon: z.string().trim().max(40).default('') });
 
 const SPARK_MS = 30 * 60_000;
 const SPARK_POINTS = 60;
@@ -33,6 +37,8 @@ interface State {
   tracker: Tracker;
   counters: CounterReading | undefined;
   last: Last;
+  /** undefined until the first scan; false when the helper did not answer. */
+  helperAvailable: boolean | undefined;
   speedtestRunning: boolean;
   lastManualSpeedtest: number;
 }
@@ -44,12 +50,7 @@ export function createServer(sys: Sys = realSys) {
     return state;
   };
 
-  const countDevices = (db: ModuleDb): { known: number; unknown: number } => {
-    void db;
-    return { known: 0, unknown: 0 };
-  };
-
-  const buildSnapshot = (host: HostServices): Snapshot => {
+  const buildSnapshot = (host: HostServices, config: Config): Snapshot => {
     const s = need();
     const nowMs = host.now().getTime();
     return {
@@ -60,7 +61,7 @@ export function createServer(sys: Sys = realSys) {
       down: s.last.down,
       up: s.last.up,
       spark: history(host.store.db, 'latency', nowMs - SPARK_MS, nowMs, SPARK_POINTS).map(([t, v]): [number, number] => [t, v]),
-      devices: countDevices(host.store.db),
+      devices: countPresent(host.store.db, config, nowMs),
     };
   };
 
@@ -78,7 +79,10 @@ export function createServer(sys: Sys = realSys) {
 
   return defineServer({
     manifest,
-    migrations: [{ id: 1, up: MIGRATION_SAMPLES }],
+    migrations: [
+      { id: 1, up: MIGRATION_SAMPLES },
+      { id: 2, up: MIGRATION_DEVICES },
+    ],
 
     async setup(host) {
       const nowIso = host.now().toISOString();
@@ -91,6 +95,7 @@ export function createServer(sys: Sys = realSys) {
         tracker: { history: [], streakStart: nowIso },
         counters: undefined,
         last: { latencyMs: null, lossPct: 0, down: null, up: null },
+        helperAvailable: undefined,
         speedtestRunning: false,
         lastManualSpeedtest: 0,
       };
@@ -153,11 +158,17 @@ export function createServer(sys: Sys = realSys) {
           await abortable(signal, host.store.set(CONN_KEY, s.conn));
           host.bus.publish('net.connectivity.changed', { online: s.conn.online, since: s.conn.since });
         }
-        s.pusher.push(null, buildSnapshot(host));
+        s.pusher.push(null, buildSnapshot(host, config));
       },
 
-      // Filled in by the device-scan task.
-      devices: () => Promise.resolve(),
+      devices: async ({ host, signal }) => {
+        const s = need();
+        const config = await readConfig(host, signal);
+        const scan = await abortable(signal, sys.netscan.arp());
+        s.helperAvailable = scan !== null;
+        if (scan) await abortable(signal, applyScan(host, config, scan));
+        s.pusher.push(null, buildSnapshot(host, config));
+      },
 
       speedtest: async ({ host, signal }) => {
         const s = need();
@@ -169,6 +180,7 @@ export function createServer(sys: Sys = realSys) {
       compact: ({ host, signal }) => {
         if (signal.aborted) return Promise.reject(new DashError('upstream', 'aborted'));
         compact(host.store.db, host.now().getTime());
+        pruneDevices(host.store.db, host.now().getTime());
         return Promise.resolve();
       },
     },
@@ -182,6 +194,19 @@ export function createServer(sys: Sys = realSys) {
       r.get('/outages', { level: 'view' }, (): Outage[] =>
         host.store.db.all<Outage>('SELECT start, "end" AS "end" FROM m_network_outages ORDER BY id DESC LIMIT 100'),
       );
+
+      r.get('/devices', { level: 'view' }, async (): Promise<DevicesResponse> => {
+        const config = await readConfig(host, new AbortController().signal);
+        return { available: need().helperAvailable !== false, devices: listDevices(host.store.db, config) };
+      });
+
+      r.put('/devices/:mac', { level: 'edit', body: NameBody }, async (req) => {
+        const mac = normalizeMac(req.params['mac'] ?? '');
+        if (!mac || !nameDevice(host.store.db, mac, req.body.name, req.body.icon)) throw new DashError('not_found', 'Unknown device');
+        const config = await readConfig(host, new AbortController().signal);
+        need().pusher.push(null, buildSnapshot(host, config));
+        return { mac, name: req.body.name, icon: req.body.icon };
+      });
 
       r.post('/speedtest', { level: 'edit' }, async () => {
         const s = need();

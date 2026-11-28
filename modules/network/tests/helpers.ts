@@ -2,6 +2,7 @@ import { createMockHostWithSetup, createMockRouter, type MockHost } from '@dash/
 import { createServer } from '../server/index.js';
 import type { Sys } from '../server/sys.js';
 import type { Config } from '../manifest.js';
+import type { ArpDevice } from '../server/netscan-client.js';
 
 export const T0 = new Date('2026-03-01T12:00:00.000Z');
 
@@ -9,6 +10,8 @@ export interface FakeSys extends Sys {
   files: Map<string, string>;
   gatewayUp: boolean;
   dnsOk: boolean;
+  /** What the helper's ARP scan returns; null = helper not running. */
+  scan: ArpDevice[] | null;
 }
 
 export function fakeSys(): FakeSys {
@@ -16,9 +19,11 @@ export function fakeSys(): FakeSys {
     files: new Map([['/proc/net/route', 'Iface\tDestination\tGateway\tFlags\nenp1\t00000000\t0100A8C0\t0003\n']]),
     gatewayUp: true,
     dnsOk: true,
+    scan: [],
     readText: (p) => Promise.resolve(sys.files.get(p)),
     tcpReach: () => Promise.resolve(sys.gatewayUp),
     resolve: () => (sys.dnsOk ? Promise.resolve() : Promise.reject(new Error('nxdomain'))),
+    netscan: { arp: () => Promise.resolve(sys.scan), mdns: () => Promise.resolve(null) },
   };
   return sys;
 }

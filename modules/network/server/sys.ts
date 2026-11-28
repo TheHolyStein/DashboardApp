@@ -1,6 +1,7 @@
 import { promises as dns } from 'node:dns';
 import { readFile } from 'node:fs/promises';
 import net from 'node:net';
+import { createNetscan, missingNetscan, type Netscan } from './netscan-client.js';
 
 /** Everything the probe job reads from the local machine. Injected so tests never touch the real system or network. */
 export interface Sys {
@@ -10,6 +11,8 @@ export interface Sys {
   tcpReach(ip: string, ports: readonly number[], timeoutMs: number): Promise<boolean>;
   /** Resolves `name`; rejects when it fails. */
   resolve(name: string): Promise<void>;
+  /** The privileged helper (ARP table, mDNS); its methods answer null when it is not running. */
+  netscan: Netscan;
 }
 
 function tryPort(ip: string, port: number, timeoutMs: number): Promise<boolean> {
@@ -35,6 +38,7 @@ export const realSys: Sys = {
   async resolve(name) {
     await dns.resolve(name);
   },
+  netscan: createNetscan(),
 };
 
 /** Used by the test runner's contract suites: reports nothing, touches nothing. */
@@ -42,4 +46,5 @@ export const nullSys: Sys = {
   readText: () => Promise.resolve(undefined),
   tcpReach: () => Promise.resolve(false),
   resolve: () => Promise.reject(new Error('no system access')),
+  netscan: missingNetscan,
 };

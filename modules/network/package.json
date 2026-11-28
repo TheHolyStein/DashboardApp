@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "helper": "node helper/netscan.ts"
   },
   "dependencies": {
     "@dash/contract": "workspace:*",
