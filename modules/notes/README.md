@@ -28,6 +28,13 @@ the whole board and lets the owner add, edit, pin and delete notes.
   shows it. Its notes are read in the detail pane by the owner only.
 - A shared page (`isOwner` false) shows the snapshot read-only and calls no route.
 
+## Accepted trade-offs (controller rulings)
+
+- A private board's tile shows no notes, not even to its owner: snapshots go to every viewer of the page, and the
+  platform has no owner-only snapshot. The owner reads the notes in the detail pane.
+- Mentions on a private board do not notify anybody.
+- Any edit-level user may edit and delete any note on a shared board. The brief imposes no author check.
+
 ## Limits
 
 - Snapshots carry only the first notes and cut text; the detail pane loads the rest.

@@ -60,7 +60,7 @@ describe('notes routes', () => {
     expect(viewer.status).toBe(403);
   });
 
-  it('a stale version answers 409 with the current note; the current version applies', async () => {
+  it('stale version → 409', async () => {
     const { router } = await setup();
     const created = (await post(router, 'Draft')).body as NoteList;
     const id = created.notes[0]!.id;
@@ -83,7 +83,7 @@ describe('notes routes', () => {
     expect((gone.body as NoteList).notes).toEqual([]);
   });
 
-  it('@mention in a new shared note notifies that user once, never the author', async () => {
+  it('@mention notifies once', async () => {
     const { host, router } = await setup();
     await post(router, 'Hey @eli, ask @Eli again and @dani too, mail a@b.de');
     expect(host.notified).toHaveLength(1);
@@ -93,7 +93,7 @@ describe('notes routes', () => {
     expect(host.notified).toHaveLength(1); // an edit does not notify
   });
 
-  it('a private board is invisible to everybody but its owner, and its snapshot carries no notes', async () => {
+  it('private board invisible to others', async () => {
     const { host, router } = await setup([LIST('i1', 'private')]);
     const own = await post(router, 'Secret plan', 'u1');
     expect(own.status).toBe(200);
