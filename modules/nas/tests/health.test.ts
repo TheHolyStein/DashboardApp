@@ -149,8 +149,9 @@ describe('health job', () => {
     ]);
     expect(everything).not.toContain(PASSWORD);
     // The password is only ever sent as the login form field.
-    const bodies = ok.host.requests.filter((r) => typeof r.opts?.body === 'string' && r.opts.body.includes(PASSWORD));
-    expect(bodies.every((r) => r.url.includes('auth.cgi'))).toBe(true);
+    const withPw = ok.host.requests.filter((r) => typeof r.opts?.body === 'string' && r.opts.body.includes(PASSWORD));
+    expect(withPw.filter((r) => r.url.includes('auth.cgi')).length).toBeGreaterThanOrEqual(1);
+    expect(withPw.filter((r) => !r.url.includes('auth.cgi'))).toHaveLength(0);
 
     // Failing read.
     const bad = await setup({ storage: { success: false, error: { code: 105 } } });
@@ -171,9 +172,13 @@ describe('health job', () => {
     await job('health');
     await job('health');
     expect(calls.login).toBe(1);
-    host.setConfig(nasConfig({ account: 'other' }));
-    await job('health');
-    expect(calls.login).toBe(2);
+    let expected = 1;
+    for (const change of [{ account: 'other' }, { lanHosts: ['192.168.1.21'] }, { port: 5555 }, { https: false }]) {
+      host.setConfig(nasConfig(change));
+      await job('health');
+      await job('health');
+      expect(calls.login).toBe(++expected);
+    }
   });
 
   it('setup problems reset the failure count and the offline flag', async () => {
