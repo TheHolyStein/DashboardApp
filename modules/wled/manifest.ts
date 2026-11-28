@@ -78,7 +78,7 @@ export interface BoardState {
   fxName: string;
   version: string | null;
 }
-export type GroupState = { id: string; name: string; icon: string; on: 'all' | 'some' | 'none'; online: number; total: number };
+export type GroupState = { id: string; name: string; icon: string; boardIds: string[]; on: 'all' | 'some' | 'none'; online: number; total: number };
 export type Snapshot = { boards: BoardState[]; groups: GroupState[] };
 
 export default defineManifest({

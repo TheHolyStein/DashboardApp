@@ -1,27 +1,36 @@
-# Wled (`wled`)
+# Lights (`wled`)
 
-TODO: what this module shows, where its data comes from, which settings it has.
+Switch, dim and colour WLED boards and groups of boards, pick effects and apply dashboard scenes. Shared scope, several
+instances, levels `view` and `edit` (every mutating route is `edit`). Boards are polled over plain HTTP (`/json/state`,
+`/json/info`) through `host.http` with the `lanDevice` rule; there is no WebSocket and no extra dependency.
 
-- `manifest.ts`: id, tile sizes, jobs, events, outbound hosts. Imported by server and client.
-- `server/index.ts`: migrations, jobs, routes, event handlers.
-- `client/`: `Tile.svelte` (dashboard tile) and `Detail.svelte` (opened view).
-- `fixtures/`: recorded API responses and tile data used by tests (no live network).
-- `tests/`: contract suites from `@dash/module-kit/testing` and `@dash/module-kit/client` (production files import only the light `@dash/module-kit`). Run `pnpm --filter @dash/module-wled test`.
+## Configuration
 
-Rules: import only `@dash/contract`, `@dash/module-kit`, `@dash/ui` and your own files; every visible string goes
-through `t(key, fallback)`; every mutating element carries `data-edit`; time comes from `host.now()`.
+Module config (admin, generated form): `boards` (`id`, `name`, `host`, `icon`), `groups` (`id`, `name`, `icon`,
+`boardIds`), `presets` (dashboard scenes: `id`, `name`, `state` with `on`, `bri`, `color`, `fx`, `ps`).
+`lanHosts` is derived from the board addresses by the config schema on every save (the server reads that key for the
+`lanDevice` rule); never edit it. Ids are unique across boards and groups; `all` is reserved.
 
-## Conventions this template follows (contract v2)
+Instance settings: `targets` (board or group ids shown as buttons; empty = every group, then every board) and
+`showBrightness`.
 
-- i18n keys are `m.<id>.*`; formatted numbers, times and dates go in `<span data-value>` instead of a `t()` placeholder.
-- `newId(host.now())` for ids, `createSnapshotPusher(host)` to push a snapshot only when it changed.
-- Route bodies and queries are typed: `body: Schema` gives `req.body` as `z.infer<typeof Schema>`; handlers may return a value, a promise, or `undefined` (204).
-- One migration may create a table and its index. The table prefix is `m_<id with - as _>_`.
-- The shell makes the whole tile (and its title button) open `Detail.svelte`; set `detail: false` in `client/index.ts` to opt out.
+## Server
 
-## Shared pages show the owner's data
+- `poll` (15 s, when viewed) and `presence` (120 s, always) read every board in parallel (2 s timeout) and push one
+  module-wide snapshot `{ boards, groups }`. A board failing 3 polls in a row is offline: one `device.offline` event and
+  one `warn` notification (`dedupeKey` per board) per outage; the first good poll clears it.
+- Effect and palette name lists are cached per board for 24 h in the module store.
+- Routes: `GET /state`, `GET /presets`, `GET /boards/:id/effects`, `GET /boards/:id/presets` (view);
+  `POST /apply` `{ target, patch | presetId }`, `POST /discover` (edit; discover is admin only).
+- `wled.apply.request`: `target` is a board id, group id or `all`; `preset` matches a scene by id or name (any case);
+  `effect` is matched by name per board; `flash: true` shows white at full brightness for 2 s, then restores what the
+  board last showed. Unknown target or scene: warning log and a notification to the admins.
+- `POST /discover` asks the netscan helper (`/run/dashboard/netscan.sock`, owned by the network module) for
+  `_wled._tcp` hosts; without the socket it answers `{ hosts: [], unavailable: true }`.
 
-A page can be shared. Everyone who may view a shared page sees the snapshots of the instances on it, and those snapshots are
-produced from the owner's settings and secrets. Put only what the owner is willing to show every viewer into a snapshot, never
-tokens or private details, and do not return the owner's data from a `view` route for someone who is not allowed to see the page.
+## Client
 
+Tile: one toggle per target (lit: all / some / none, offline badge), optional brightness sliders. Detail: scenes,
+groups and boards with power, brightness, colour wheel, searchable effects and the board's own presets. Changes show at
+once and are reconciled by the next snapshot; sliders and the wheel send one request 150 ms after the last movement.
+Settings: pick the tile's targets; admins can search the network for boards (addresses are entered in the module config).

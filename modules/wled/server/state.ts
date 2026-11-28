@@ -55,6 +55,7 @@ export function buildSnapshot(t: Tracker, config: Config): Snapshot {
       id: g.id,
       name: g.name,
       icon: g.icon,
+      boardIds: members.map((m) => m.id),
       on: online.length > 0 && lit === online.length ? 'all' : lit > 0 ? 'some' : 'none',
       online: online.length,
       total: members.length,

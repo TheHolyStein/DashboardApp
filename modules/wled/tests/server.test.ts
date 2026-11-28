@@ -18,7 +18,7 @@ describe('poll', () => {
       ['shelf', true, true, '#ff8800'],
       ['porch', true, true, '#ff8800'],
     ]);
-    expect(snap.groups[0]).toEqual({ id: 'living', name: 'Living room', icon: 'wled', on: 'all', online: 2, total: 2 });
+    expect(snap.groups[0]).toEqual({ id: 'living', name: 'Living room', icon: 'wled', boardIds: ['desk', 'shelf'], on: 'all', online: 2, total: 2 });
     expect(host.requests.every((r) => r.opts?.rule === 'lanDevice')).toBe(true);
     await job('poll');
     expect(host.pushed).toHaveLength(1); // unchanged snapshot is not pushed twice

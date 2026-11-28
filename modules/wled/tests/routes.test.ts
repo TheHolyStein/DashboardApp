@@ -72,6 +72,14 @@ describe('routes', () => {
   });
 });
 
+describe('GET /presets', () => {
+  it('lists the dashboard scenes', async () => {
+    const { router } = await setup();
+    const res = await router.call('GET', '/presets', { level: 'view' });
+    expect((res.body as Array<{ id: string }>).map((p) => p.id)).toEqual(['cozy', 'off']);
+  });
+});
+
 describe('POST /discover', () => {
   it('non-admin discover → 403', async () => {
     const { router } = await setup();

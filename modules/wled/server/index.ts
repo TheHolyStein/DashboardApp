@@ -197,6 +197,9 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
         return buildSnapshot(s.tracker, config);
       });
 
+      // Dashboard scenes, for the detail view's buttons. The admin's own config; nothing secret in it.
+      r.get('/presets', { level: 'view' }, async () => (await readConfig(host)).presets);
+
       r.post('/apply', { level: 'edit', body: ApplyBody }, async (req) => {
         const config = await readConfig(host);
         let patch = req.body.patch;
