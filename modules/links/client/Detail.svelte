@@ -1,45 +1,60 @@
 <script lang="ts">
+  // Detail pane: the same grid, larger, with a search over labels and addresses. Viewing only; no edit controls here.
   import type { DetailProps } from '@dash/contract';
-  import { Button, serial } from '@dash/ui';
+  import type { Settings } from '../manifest.js';
+  import LinkGrid from './LinkGrid.svelte';
 
-  let { data, level, isOwner, t, api, close }: DetailProps<{ value: number; label: string }> = $props();
+  let { settings, t }: DetailProps<unknown, Settings> = $props();
 
-  let text = $state('');
-  let busy = $state(false);
-  let failed = $state(false);
+  let query = $state('');
 
-  // serial(): clicks run one after another, so a list that is read-modified-written never loses an update.
-  const add = serial(async (label: string): Promise<void> => {
-    busy = true;
-    failed = false;
-    try {
-      await api.post('/items', { label });
-      text = '';
-    } catch {
-      failed = true; // a svelte:boundary does not catch async errors: handle your own rejections
-    } finally {
-      busy = false;
-    }
-  });
+  const all = $derived(settings?.links ?? []);
+  const needle = $derived(query.trim().toLowerCase());
+  const shown = $derived(
+    needle === ''
+      ? all
+      : all.filter((l) => l.label.toLowerCase().includes(needle) || l.url.toLowerCase().includes(needle)),
+  );
 </script>
 
-<section>
-  <h2>{t('m.links.detail', 'Links detail')}</h2>
-  {#if data}
-    <p>{data.label}</p>
-    <p><span data-value>{data.value}</span></p>
+<section class="detail">
+  <label class="search">
+    {t('m.links.search', 'Search links')}
+    <input type="search" bind:value={query} maxlength="80" autocomplete="off" />
+  </label>
+  {#if all.length === 0}
+    <p>{t('m.links.none', 'No links yet.')}</p>
+  {:else if shown.length === 0}
+    <p>{t('m.links.noMatch', 'No links match.')}</p>
+  {:else}
+    <LinkGrid links={shown} layout="grid" large />
   {/if}
-  {#if level === 'edit' && isOwner}
-    <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        void add(text);
-      }}
-    >
-      <label>{t('m.links.label', 'Label')}<input bind:value={text} maxlength="80" required data-edit /></label>
-      <Button type="submit" {busy} data-edit>{t('m.links.add', 'Add')}</Button>
-    </form>
-    {#if failed}<p role="alert">{t('m.links.failed', 'Could not save.')}</p>{/if}
-  {/if}
-  <Button onclick={() => close()}>{t('m.links.close', 'Close')}</Button>
 </section>
+
+<style>
+  .detail {
+    display: grid;
+    gap: 0.75rem;
+    color: var(--db-fg, inherit);
+  }
+  .search {
+    display: grid;
+    gap: 0.25rem;
+  }
+  input {
+    font: inherit;
+    padding: 0.4rem 0.6rem;
+    border-radius: var(--db-radius, 8px);
+    border: var(--db-border, 1px solid #c9ced6);
+    color: inherit;
+    background: transparent;
+    max-width: 24rem;
+  }
+  input:focus-visible {
+    outline: 2px solid var(--db-focus, #1d4ed8);
+    outline-offset: 2px;
+  }
+  p {
+    margin: 0;
+  }
+</style>

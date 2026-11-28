@@ -1,30 +1,36 @@
 <script lang="ts">
+  // Quick links tile. At 1×1 only the icons show (each link keeps its label as its accessible name).
+  // Nothing in the tile is interactive on its own: the links are the tile's content and the frame opens the detail pane.
   import type { TileProps } from '@dash/contract';
+  import type { Settings } from '../manifest.js';
+  import LinkGrid from './LinkGrid.svelte';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
+  let { settings, size, level, isOwner, t }: TileProps<unknown, Settings> = $props();
 
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
-  const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  const links = $derived(settings?.links ?? []);
+  const layout = $derived(settings?.layout ?? 'grid');
+  const iconsOnly = $derived(size.w === 1 && size.h === 1);
 </script>
 
-<section class:stale>
-  <h3>{t('m.links.title', 'Links')}</h3>
-  {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
+<div class="tile">
+  {#if links.length === 0}
+    <p class="empty">
+      {level === 'edit' && isOwner
+        ? t('m.links.setup', 'No links yet. Open settings to add some.')
+        : t('m.links.none', 'No links yet.')}
+    </p>
   {:else}
-    <p>{t('m.links.loading', 'Loading')}</p>
+    <LinkGrid {links} {layout} {iconsOnly} />
   {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.links.edit', 'Edit')}</button>
-  {/if}
-</section>
+</div>
+
+<style>
+  .tile {
+    height: 100%;
+    color: var(--db-fg, inherit);
+    overflow: auto;
+  }
+  .empty {
+    margin: 0;
+  }
+</style>
