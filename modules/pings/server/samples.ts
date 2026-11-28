@@ -61,6 +61,18 @@ export function history(db: ModuleDb, series: string, from: number, to: number, 
     'SELECT t, v FROM m_pings_samples WHERE series = ? AND res = ? AND t >= ? AND t <= ? ORDER BY t',
     [series, res, from, to],
   );
+  if (res !== 0) {
+    // Coarser tiers lag behind (compact runs hourly): append the newer tiers' tail so the newest data is not missing.
+    let last = rows.at(-1)?.t ?? from - 1;
+    for (const finer of res === 3600 ? [60, 0] : [0]) {
+      const tail = db.all<{ t: number; v: number }>(
+        'SELECT t, v FROM m_pings_samples WHERE series = ? AND res = ? AND t > ? AND t <= ? ORDER BY t',
+        [series, finer, last, to],
+      );
+      rows.push(...tail);
+      last = rows.at(-1)?.t ?? last;
+    }
+  }
   if (rows.length <= MAX_POINTS) return rows.map((r) => [r.t, r.v]);
   const chunk = Math.ceil(rows.length / MAX_POINTS);
   const out: Array<[number, number]> = [];

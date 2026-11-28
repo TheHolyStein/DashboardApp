@@ -10,7 +10,7 @@ const NOW = new Date('2026-06-01T12:00:00.000Z');
 const NAS: Target = { id: 'nas', name: 'NAS', url: 'http://192.168.1.10:5000/', kind: 'lan', icon: 'nas', expectStatus: 200, alert: true };
 const SITE: Target = { id: 'site', name: 'Site', url: 'https://example.com/health', kind: 'public', icon: 'link', expectStatus: 200, alert: false };
 
-type Behavior = number | Error;
+type Behavior = number | Error | ((opts?: HttpOptions) => number | Error);
 
 async function setup(targets: Target[], instances: Array<Partial<ModuleInstance>> = []) {
   const host = await createMockHostWithSetup(server, {
@@ -26,7 +26,8 @@ async function setup(targets: Target[], instances: Array<Partial<ModuleInstance>
   const calls: Array<{ url: string; opts?: HttpOptions }> = [];
   host.http.fetch = <T = unknown>(url: string, opts?: HttpOptions) => {
     calls.push(opts === undefined ? { url } : { url, opts });
-    const b = behavior.get(url) ?? 200;
+    const raw = behavior.get(url) ?? 200;
+    const b = typeof raw === 'function' ? raw(opts) : raw;
     if (b instanceof Error) return Promise.reject(b);
     return Promise.resolve({ status: b, headers: {}, data: '' as T, fromCache: false });
   };
@@ -164,6 +165,48 @@ describe('check job', () => {
   });
 });
 
+describe('response bigger than the cap', () => {
+  const tooLarge = new DashError('upstream', 'Response too large');
+  const run = async (head: number | Error) => {
+    const s = await setup([NAS], [{}]);
+    s.behavior.set(NAS.url, (o) => ((o?.method as string | undefined) === 'HEAD' ? head : tooLarge));
+    await s.check();
+    return s;
+  };
+
+  it('retries with HEAD and judges its status', async () => {
+    const ok = await run(200);
+    expect(ok.calls.map((c) => c.opts?.method as string | undefined)).toEqual(['GET', 'HEAD']);
+    expect(lastSnapshot(ok.host).targets[0]?.up).toBe(true);
+  });
+  it('HEAD 405 and 501 count as up', async () => {
+    for (const status of [405, 501]) expect(lastSnapshot((await run(status)).host).targets[0]?.up).toBe(true);
+  });
+  it('HEAD 503 is a failure; so is a failing HEAD', async () => {
+    expect(lastSnapshot((await run(503)).host).targets[0]).toMatchObject({ up: null, ms: null });
+    expect(lastSnapshot((await run(new DashError('upstream', 'timeout'))).host).targets[0]?.up).toBeNull();
+  });
+  it('other errors do not trigger a HEAD', async () => {
+    const s = await setup([NAS], [{}]);
+    s.behavior.set(NAS.url, new DashError('upstream', 'ECONNREFUSED'));
+    await s.check();
+    expect(s.calls).toHaveLength(1);
+  });
+});
+
+describe('corrupt stored config', () => {
+  it('check keeps state and compact keeps samples', async () => {
+    const s = await setup([NAS], [{}]);
+    await s.check();
+    await s.host.store.set('state:nas', { up: true, fails: 0, since: 'x', ms: 1 });
+    s.host.setConfig({ targets: 'garbage' });
+    await s.check();
+    await s.compact();
+    expect(await s.host.store.keys('state:')).toEqual(['state:nas']);
+    expect(s.host.store.db.all('SELECT * FROM m_pings_samples').length).toBeGreaterThan(0);
+  });
+});
+
 describe('advance', () => {
   it('counts failures and only reports a flip on the change', () => {
     const a = advance(emptyState(), { ok: false, ms: null }, 't1');
@@ -236,6 +279,23 @@ describe('routes', () => {
     const bad = await router.call('GET', '/history', { level: 'view', instance: 'i1', query: { series: 'ms:nas', from: 10, to: 5 } });
     expect(bad.status).toBe(422);
     expect((await router.call('GET', '/history', { level: 'view', instance: 'i2', query: { series: 'ms:nas', from: 1, to: 5 } })).status).toBe(404);
+  });
+});
+
+describe('history tail', () => {
+  it('a long range also returns the raw tail newer than the minute tier', async () => {
+    const { host, router } = await (async () => {
+      const s = await setup([NAS], [{}]);
+      return { host: s.host, router: createMockRouter(server, s.host) };
+    })();
+    const now = NOW.getTime();
+    const ins = (res: number, t: number): void => {
+      host.store.db.run('INSERT INTO m_pings_samples (series, res, t, v) VALUES (?, ?, ?, 1)', ['ms:nas', res, t]);
+    };
+    ins(60, now - 3 * DAY);
+    ins(0, now - 1000);
+    const res = await router.call('GET', '/history', { level: 'view', instance: 'i1', query: { series: 'ms:nas', from: now - 2 * DAY - DAY, to: now } });
+    expect((res.body as HistoryData).points.map((p) => p[0])).toEqual([now - 3 * DAY, now - 1000]);
   });
 });
 

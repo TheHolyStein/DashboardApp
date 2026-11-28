@@ -39,10 +39,13 @@ function createServer() {
     return pusher;
   };
 
-  const readConfig = async (host: HostServices, signal: AbortSignal): Promise<Config> => {
+  /** `valid: false` = the stored config did not parse: run with no targets, but never treat that as "all targets were removed". */
+  const readConfig = async (host: HostServices, signal: AbortSignal): Promise<Config & { valid: boolean }> => {
     const raw = await abortable(signal, host.config<unknown>());
     const parsed = configSchema.safeParse(raw ?? {});
-    return parsed.success ? parsed.data : configSchema.parse({});
+    if (parsed.success) return { ...parsed.data, valid: true };
+    host.log.warn('pings: stored config is invalid; skipping cleanup', { issues: parsed.error.issues.length });
+    return { ...configSchema.parse({}), valid: false };
   };
 
   const settingsOf = (instance: ModuleInstance): Settings => {
@@ -110,8 +113,10 @@ function createServer() {
 
         // Forget targets that are no longer configured.
         const known = new Set(config.targets.map((t) => STATE_PREFIX + t.id));
-        for (const key of await abortable(signal, host.store.keys(STATE_PREFIX))) {
-          if (!known.has(key)) await abortable(signal, host.store.delete(key));
+        if (config.valid) {
+          for (const key of await abortable(signal, host.store.keys(STATE_PREFIX))) {
+            if (!known.has(key)) await abortable(signal, host.store.delete(key));
+          }
         }
 
         for (const { target, flip } of flips) {
@@ -143,7 +148,7 @@ function createServer() {
       compact: async ({ host, signal }) => {
         const config = await readConfig(host, signal);
         compact(host.store.db, host.now().getTime());
-        dropSeriesNotIn(host.store.db, config.targets.map((t) => t.id));
+        if (config.valid) dropSeriesNotIn(host.store.db, config.targets.map((t) => t.id));
       },
     },
 

@@ -1,4 +1,4 @@
-import type { HostServices } from '@dash/contract';
+import { DashError, type HostServices } from '@dash/contract';
 import { abortable } from '@dash/module-kit';
 import type { Target } from '../manifest.js';
 
@@ -22,23 +22,33 @@ export interface PingResult {
  */
 export async function pingTarget(host: HostServices, signal: AbortSignal, target: Target): Promise<PingResult> {
   const started = host.now().getTime();
+  const rule = target.kind === 'lan' ? 'lanDevice' : 'publicUrl';
+  // HttpOptions.method does not list 'HEAD' yet (contract change request); the host client passes the method through.
+  const request = (method: 'GET' | 'HEAD') =>
+    abortable(signal, host.http.fetch(target.url, { method: method as 'GET', as: 'text', timeoutMs: 5000, maxBytes: 65536, rule }));
+  const done = (ok: boolean): PingResult => ({ ok, ms: ok ? Math.max(0, host.now().getTime() - started) : null });
   try {
-    const res = await abortable(
-      signal,
-      host.http.fetch(target.url, {
-        method: 'GET',
-        as: 'text',
-        timeoutMs: 5000,
-        maxBytes: 65536,
-        rule: target.kind === 'lan' ? 'lanDevice' : 'publicUrl',
-      }),
-    );
-    if (!statusMatches(res.status, target.expectStatus)) return { ok: false, ms: null };
-    return { ok: true, ms: Math.max(0, host.now().getTime() - started) };
+    try {
+      return done(statusMatches((await request('GET')).status, target.expectStatus));
+    } catch (err) {
+      if (signal.aborted || !isTooLarge(err)) throw err;
+    }
+    // The page is bigger than the cap, which says the server answered. Ask again without a body and judge that status;
+    // a server that refuses HEAD (405/501) still answered, so it counts as up.
+    const status = (await request('HEAD')).status;
+    return done(status === 405 || status === 501 || statusMatches(status, target.expectStatus));
   } catch (err) {
     if (signal.aborted) throw err;
     return { ok: false, ms: null };
   }
+}
+
+/**
+ * The host client throws DashError('upstream', 'Response too large') when a body exceeds `maxBytes`. It carries no
+ * sub-code or details, so the message text is the only discriminator; keep this in step with apps/server/src/core/http/client.ts.
+ */
+export function isTooLarge(err: unknown): boolean {
+  return err instanceof DashError && err.code === 'upstream' && /response too large/i.test(err.message);
 }
 
 /** What persists per target in `host.store` (key `state:<id>`), so a restart neither forgets a down target nor alerts again. */
