@@ -23,9 +23,8 @@ export interface PingResult {
 export async function pingTarget(host: HostServices, signal: AbortSignal, target: Target): Promise<PingResult> {
   const started = host.now().getTime();
   const rule = target.kind === 'lan' ? 'lanDevice' : 'publicUrl';
-  // HttpOptions.method does not list 'HEAD' yet (contract change request); the host client passes the method through.
   const request = (method: 'GET' | 'HEAD') =>
-    abortable(signal, host.http.fetch(target.url, { method: method as 'GET', as: 'text', timeoutMs: 5000, maxBytes: 65536, rule }));
+    abortable(signal, host.http.fetch(target.url, { method, as: 'text', timeoutMs: 5000, maxBytes: 65536, rule }));
   const done = (ok: boolean): PingResult => ({ ok, ms: ok ? Math.max(0, host.now().getTime() - started) : null });
   try {
     try {
