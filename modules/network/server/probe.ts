@@ -67,8 +67,7 @@ export function allowedTargets(targets: string[]): string[] {
 export async function probeTarget(host: HostServices, target: string): Promise<number | null> {
   const started = host.now().getTime();
   try {
-    // TODO: drop the cast once the contract's HttpOptions.method allows 'HEAD' (core task in progress).
-    await host.http.fetch(`https://${target}/`, { method: 'HEAD' as 'GET', as: 'text', timeoutMs: 3000 });
+    await host.http.fetch(`https://${target}/`, { method: 'HEAD', as: 'text', timeoutMs: 3000 });
   } catch (e) {
     // The server answered but the body was over the host's limit: the path works.
     if (!(e instanceof DashError && e.code === 'upstream' && /too large/i.test(e.message))) return null;
