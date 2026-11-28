@@ -18,6 +18,7 @@ import type { LoadedModule, LoggerLike, Scheduler } from './modules/deps.js';
 import { createNotifications, purgeOldNotifications, type NotificationsService } from './notifications.js';
 import { ensureStarterPage } from './pages.js';
 import { createScheduler } from './scheduler.js';
+import { migrateConfigSecrets } from './config-secrets.js';
 import { createSecretsFactory, loadSecretKey } from './secrets.js';
 import { createSnapshots, type Snapshots } from './snapshots.js';
 import { createStoreFactory } from './store.js';
@@ -129,6 +130,7 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
   // Setup already ran inside loadModules: if anything below throws, tear those modules down before rethrowing.
   try {
     modules.push(...loaded);
+    await migrateConfigSecrets(db, modules, logger);
     for (const mod of modules) wireModuleSubscriptions(bus, mod);
 
     const visibility = createVisibility(db, () => auth.listUsers().map((u) => u.id));

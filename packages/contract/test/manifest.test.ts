@@ -19,3 +19,9 @@ test('rejects host rule with scheme', () =>
   expect(validateManifest({ ...base(), outbound:[{ kind:'host', host:'https://x.org/a' }] })).toHaveLength(1));
 test('rejects unknown event name', () =>
   expect(validateManifest({ ...base(), publishes:['nope.event' as never] })).toHaveLength(1));
+
+test('validates declared secret names', () => {
+  expect(validateManifest({ ...base(), secrets: [{ name: 'password', label: 'Password' }, { name: 'a.b-c_d', label: 'x' }] })).toEqual([]);
+  expect(validateManifest({ ...base(), secrets: [{ name: '../x', label: 'x' }] })).toHaveLength(1);
+  expect(validateManifest({ ...base(), secrets: [{ name: 'a', label: 'x' }, { name: 'a', label: 'y' }] })).toHaveLength(1);
+});

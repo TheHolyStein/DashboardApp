@@ -34,7 +34,12 @@ export interface ModuleManifest<
   subscribes: ReadonlyArray<EventName>;
   outbound: ReadonlyArray<OutboundRule>;
   rootMounts?: ReadonlyArray<RootMount>;    // core allowlists these per module id
+  // Names the module reads with host.secrets.get(name). The admin settings screen renders a write-only
+  // password input per entry (PUT /api/admin/modules/:id/secrets/:name); values are never readable back.
+  // Config fields with the `secret` widget are declared implicitly (name = dotted config path).
+  secrets?: ReadonlyArray<{ name: string; label: string }>;
 }
+export const SECRET_NAME_RE = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/;
 
 export const SEMVER_RE =/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
@@ -68,6 +73,13 @@ export function validateManifest(m: ModuleManifest): string[] {
     if (rule.kind === 'host' && /[:/]/.test(rule.host)) {
       problems.push(`host rule "${rule.host}" must be a bare hostname (no scheme or path)`);
     }
+  }
+
+  const seenSecrets = new Set<string>();
+  for (const sec of m.secrets ?? []) {
+    if (!SECRET_NAME_RE.test(sec.name)) problems.push(`secret name "${sec.name}" does not match ${SECRET_NAME_RE}`);
+    if (seenSecrets.has(sec.name)) problems.push(`duplicate secret name "${sec.name}"`);
+    seenSecrets.add(sec.name);
   }
 
   for (const name of [...m.publishes, ...m.subscribes]) {

@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { DashError } from '@dash/contract';
 import type { CoreSeam, SessionUser } from '../seams.js';
+import { declaredSecrets, stripSecretPaths } from './config-secrets.js';
 import { parseWith, secured } from './csrf.js';
 import { moduleOf, pageAudience, type CoreRouteDeps, type PageRow } from './instances.js';
 import type { LoadedModule, Scheduler } from './modules/deps.js';
@@ -14,6 +15,7 @@ export interface AdminModuleDeps extends CoreRouteDeps {
 }
 
 const EnabledBody = z.object({ enabled: z.boolean() });
+const SecretBody = z.object({ value: z.string().min(1).max(8192) }).strict();
 
 function requireAdmin(user: SessionUser): void {
   if (user.role !== 'admin') throw new DashError('forbidden', 'Administrator access required');
@@ -94,6 +96,7 @@ export function registerAdminModuleRoutes(app: FastifyInstance, deps: AdminModul
         failed: m.failed !== undefined,
         levels: m.failed === undefined ? [...man.levels] : [],
         hasConfig: hasConfig(m),
+        hasSecrets: m.failed === undefined && declaredSecrets(m.server.manifest).length > 0,
       };
     });
   });
@@ -103,14 +106,18 @@ export function registerAdminModuleRoutes(app: FastifyInstance, deps: AdminModul
     const mod = find((req.params as { id: string }).id);
     const raw = db.prepare('SELECT config FROM module_state WHERE module_id = ?').pluck().get(mod.id) as string | undefined;
     const stored = raw === undefined ? {} : (JSON.parse(raw) as unknown);
-    const parsed = mod.server.manifest.config.safeParse(stored);
-    return parsed.success ? parsed.data : stored;
+    // Secret fields are never persisted (see PUT); strip again so a legacy row cannot leak before migration.
+    const schema = mod.server.manifest.config;
+    const parsed = schema.safeParse(stripSecretPaths(stored, schema));
+    return stripSecretPaths(parsed.success ? parsed.data : stored, schema);
   });
 
   secured(app, auth, 'PUT', '/api/admin/modules/:id/config', (user, req) => {
     requireAdmin(user);
     const mod = find((req.params as { id: string }).id);
-    const config = parseWith(mod.server.manifest.config, req.body, 'config');
+    // Secret-widget fields are written only through the secrets routes: dropped from the body and from the result.
+    const schema = mod.server.manifest.config;
+    const config = stripSecretPaths(parseWith(schema, stripSecretPaths(req.body, schema), 'config'), schema);
     db.prepare(
       `INSERT INTO module_state (module_id, config) VALUES (?, ?)
        ON CONFLICT(module_id) DO UPDATE SET config = excluded.config`,
@@ -123,6 +130,46 @@ export function registerAdminModuleRoutes(app: FastifyInstance, deps: AdminModul
       ip: req.ip,
     });
     return config;
+  });
+
+  // Write-only module secrets. Only names the module declared can be written; values are never returned.
+  const declared = (mod: LoadedModule, name: string): void => {
+    if (!declaredSecrets(mod.server.manifest).some((d) => d.name === name)) throw new DashError('not_found', 'Secret not found');
+  };
+
+  secured(app, auth, 'GET', '/api/admin/modules/:id/secrets', async (user, req) => {
+    requireAdmin(user);
+    const mod = find((req.params as { id: string }).id);
+    const out: Array<{ name: string; label: string; set: boolean }> = [];
+    for (const d of declaredSecrets(mod.server.manifest)) {
+      const set = await mod.host.secrets.get(d.name).then(
+        (v) => v !== undefined,
+        () => true, // present but unreadable
+      );
+      out.push({ name: d.name, label: d.label, set });
+    }
+    return out;
+  });
+
+  secured(app, auth, 'PUT', '/api/admin/modules/:id/secrets/:name', async (user, req) => {
+    requireAdmin(user);
+    const { id, name } = req.params as { id: string; name: string };
+    const mod = find(id);
+    declared(mod, name);
+    const { value } = parseWith(SecretBody, req.body);
+    await mod.host.secrets.set(name, value);
+    deps.audit({ userId: user.id, action: 'admin.module.secret.set', detail: { moduleId: mod.id, name }, ip: req.ip });
+    return { name, set: true };
+  });
+
+  secured(app, auth, 'DELETE', '/api/admin/modules/:id/secrets/:name', async (user, req) => {
+    requireAdmin(user);
+    const { id, name } = req.params as { id: string; name: string };
+    const mod = find(id);
+    declared(mod, name);
+    await mod.host.secrets.delete(name);
+    deps.audit({ userId: user.id, action: 'admin.module.secret.clear', detail: { moduleId: mod.id, name }, ip: req.ip });
+    return { name, set: false };
   });
 
   const apply = (mod: LoadedModule, enabled: boolean, user: SessionUser, ip: string): { id: string; enabled: boolean } => {
