@@ -8,6 +8,16 @@
 
   let known = $state.raw<Snapshot | null>(null);
   let failed = $state(false);
+  let admin = $state(false);
+
+  $effect(() => {
+    api
+      .get<{ admin: boolean }>('/me')
+      .then((m) => (admin = m.admin))
+      .catch(() => {
+        admin = false;
+      });
+  });
 
   $effect(() => {
     api
@@ -45,7 +55,7 @@
     <input type="checkbox" checked={current.showBrightness} onchange={(e) => onChange({ ...current, showBrightness: e.currentTarget.checked })} />
     {t('m.wled.showBrightness', 'Show brightness sliders')}
   </label>
-  <AdminSettings {api} {t} />
+  {#if admin}<AdminSettings {api} {t} />{/if}
 </div>
 
 <style>

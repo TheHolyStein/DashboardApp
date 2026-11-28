@@ -108,3 +108,128 @@ describe('wled.apply.request', () => {
     }
   });
 });
+
+describe('flash safety', () => {
+  const handler = server.on!['wled.apply.request']!;
+  const original = { on: true, bri: 128, seg: [{ id: 0, col: [[255, 136, 0]], fx: 2 }] };
+  const white = { on: true, bri: 255, seg: [{ id: 0, col: [[255, 255, 255]], fx: 0 }] };
+
+  it('restore fails then recovers: the next good poll puts the board back', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host, job } = await setup();
+      const down = flaky(host);
+      await handler({ target: 'desk', flash: true }, host);
+      down.add('192.168.1.40');
+      await vi.advanceTimersByTimeAsync(2000); // restore + its one retry fail
+      expect(posts(host).map((p) => p.body)).toEqual([white]);
+      await job('poll'); // still down: nothing to restore to yet
+      down.clear();
+      await job('poll');
+      expect(posts(host).map((p) => p.body)).toEqual([white, original]);
+      await job('poll');
+      expect(posts(host)).toHaveLength(2); // restored once
+      expect((host.pushed.at(-1)!.data as Snapshot).boards[0]).toMatchObject({ color: '#ff8800', on: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a failed restore is retried once at once', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = await setup();
+      const down = flaky(host);
+      await handler({ target: 'desk', flash: true }, host);
+      let calls = 0;
+      const real = host.http.fetch.bind(host.http);
+      host.http.fetch = ((url: string, o?: Parameters<typeof real>[1]) =>
+        o?.method === 'POST' && calls++ === 0 ? Promise.reject(new Error('blip')) : real(url, o));
+      void down;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(posts(host).map((p) => p.body)).toEqual([white, original]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('double flash restores the original state, not white', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = await setup();
+      await handler({ target: 'desk', flash: true }, host);
+      await vi.advanceTimersByTimeAsync(1000);
+      await handler({ target: 'desk', flash: true }, host);
+      expect(posts(host)).toHaveLength(1); // the second one is ignored
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(posts(host).map((p) => p.body)).toEqual([white, original]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(posts(host)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('flash right after another apply restores the real state, not the optimistic one', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = await setup();
+      await handler({ target: 'desk', color: '#00ff00' }, host); // device (mock) still reports orange
+      await handler({ target: 'desk', flash: true }, host);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(posts(host).at(-1)?.body).toEqual(original);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('no reading of the board → no flash', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = await setup();
+      const down = flaky(host);
+      down.add('192.168.1.40');
+      await handler({ target: 'desk', flash: true }, host);
+      down.clear();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(posts(host)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('teardown inside the window restores the board', async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = await setup();
+      await handler({ target: 'desk', flash: true }, host);
+      await vi.advanceTimersByTimeAsync(500);
+      const done = server.teardown!(host);
+      await vi.advanceTimersByTimeAsync(0);
+      await done;
+      expect(posts(host).map((p) => p.body)).toEqual([white, original]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(posts(host)).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('minors', () => {
+  const handler = server.on!['wled.apply.request']!;
+
+  it('request warnings carry a dedupeKey', async () => {
+    const { host } = await setup();
+    await handler({ target: 'garage', on: true }, host);
+    await handler({ target: 'all', preset: 'nope' }, host);
+    expect(host.notified.map((n) => n.dedupeKey)).toEqual(['wled.request.target.garage', 'wled.request.request.all.nope']);
+  });
+
+  it('concurrent refreshes share one round of requests', async () => {
+    const { host, router } = await setup();
+    await Promise.all([router.call('GET', '/state', { level: 'view' }), router.call('GET', '/state', { level: 'view' })]);
+    expect(host.requests.filter((r) => r.url.endsWith('/json/state'))).toHaveLength(3);
+  });
+});
+

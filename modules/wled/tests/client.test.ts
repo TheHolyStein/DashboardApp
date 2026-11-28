@@ -234,6 +234,9 @@ describe('color', () => {
   });
 });
 
+const settingsGet = (admin: boolean): ModuleApi['get'] =>
+  ((path: string) => Promise.resolve(path === '/me' ? { admin } : snapshot)) as ModuleApi['get'];
+
 describe('Settings', () => {
   const props = (api: ModuleApi, over: Partial<SettingsProps<Settings>> = {}): SettingsProps<Settings> => ({
     value: defaults,
@@ -249,7 +252,7 @@ describe('Settings', () => {
 
   it('picks targets from the known boards and groups, and sets the brightness option', async () => {
     const onChange = vi.fn();
-    const el = render(client.Settings!, props(fakeApi(undefined, (() => Promise.resolve(snapshot)) as ModuleApi['get']), { onChange }));
+    const el = render(client.Settings!, props(fakeApi(undefined, settingsGet(true)), { onChange }));
     await settle();
     const boxes = [...el.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(boxes).toHaveLength(6); // 2 groups, 3 boards, the brightness option
@@ -257,9 +260,15 @@ describe('Settings', () => {
     expect(onChange).toHaveBeenCalledWith({ targets: ['living'], showBrightness: false });
   });
 
+  it('hides the network search from non-admins', async () => {
+    const el = render(client.Settings!, props(fakeApi(undefined, settingsGet(false))));
+    await settle();
+    expect([...el.querySelectorAll('button')].some((b) => b.textContent === 'Search the network')).toBe(false);
+  });
+
   it('discovery lists hosts, and says so when the scanner is unavailable', async () => {
     const post = vi.fn(() => Promise.resolve({ hosts: [{ name: 'wled-desk', ip: '192.168.1.40' }], unavailable: false }));
-    const el = render(client.Settings!, props(fakeApi(post as unknown as ModuleApi['post'], (() => Promise.resolve(snapshot)) as ModuleApi['get'])));
+    const el = render(client.Settings!, props(fakeApi(post as unknown as ModuleApi['post'], settingsGet(true))));
     await settle();
     [...el.querySelectorAll('button')].find((b) => b.textContent === 'Search the network')!.click();
     await settle();
@@ -268,7 +277,7 @@ describe('Settings', () => {
 
     const off = render(
       client.Settings!,
-      props(fakeApi((() => Promise.resolve({ hosts: [], unavailable: true })) as ModuleApi['post'], (() => Promise.resolve(snapshot)) as ModuleApi['get'])),
+      props(fakeApi((() => Promise.resolve({ hosts: [], unavailable: true })) as ModuleApi['post'], settingsGet(true))),
     );
     await settle();
     [...off.querySelectorAll('button')].find((b) => b.textContent === 'Search the network')!.click();
