@@ -1,78 +1,146 @@
 import { z } from 'zod';
-import { DashError } from '@dash/contract';
-import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest from '../manifest.js';
+import { BinaryResponse, DashError, type HostServices } from '@dash/contract';
+import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
+import manifest, { KINDS, settings as settingsSchema, type Kind, type Settings, type Snapshot } from '../manifest.js';
+import { blobKey, HASH_RE, IMAGE_TYPE } from './images.js';
+import { artSource } from './sources/art.js';
+import { photoSource } from './sources/photo.js';
+import { quoteSource } from './sources/quote.js';
+import type { DailySource } from './sources/types.js';
 
-// Typed route body: with `body: NewItem`, `req.body` is z.infer<typeof NewItem> (the server answers 422 first).
-const NewItem = z.object({ label: z.string().trim().min(1).max(80) });
+export const HISTORY_LIMIT = 30;
+export const BLOB_GRACE_MS = 60 * 86_400_000;
+const CACHE = 'private, max-age=604800';
 
-interface Row {
+const sources: Record<Kind, DailySource> = { quote: quoteSource, photo: photoSource, art: artSource };
+const HistoryQuery = z.object({ kind: z.enum(KINDS) });
+
+interface ItemRow {
   id: string;
-  label: string;
+  kind: Kind;
+  date: string;
+  payload: string;
 }
 
-// Per-host state (the snapshot pusher, caches) lives in this closure and is created in `setup`, never at module scope.
+const hashesOf = (s: Snapshot): string[] => (s.kind === 'quote' ? [] : [s.imageHash, s.thumbHash]);
+const localDate = (host: HostServices): string => host.now().toISOString().slice(0, 10); // server TZ is UTC
+
 function createServer() {
   let pusher: SnapshotPusher | undefined;
   const pusherOf = (): SnapshotPusher => {
-    if (!pusher) throw new Error('setup has not run');
+    if (!pusher) throw new Error('daily: setup has not run');
     return pusher;
+  };
+
+  const stored = (host: HostServices, kind: Kind, date: string): Snapshot | undefined => {
+    const row = host.store.db.get<ItemRow>('SELECT id, kind, date, payload FROM m_daily_items WHERE kind = ? AND date = ?', [kind, date]);
+    return row ? (JSON.parse(row.payload) as Snapshot) : undefined;
+  };
+
+  const save = (host: HostServices, snap: Snapshot): void => {
+    const db = host.store.db;
+    db.transaction(() => {
+      db.run('INSERT OR IGNORE INTO m_daily_items (id, kind, date, payload, created_at) VALUES (?, ?, ?, ?, ?)', [
+        newId(host.now()),
+        snap.kind,
+        snap.date,
+        JSON.stringify(snap),
+        host.now().toISOString(),
+      ]);
+      for (const h of hashesOf(snap)) db.run('INSERT OR IGNORE INTO m_daily_blobs (hash, unref_since) VALUES (?, NULL)', [h]);
+      db.run(
+        `DELETE FROM m_daily_items WHERE kind = ? AND id NOT IN
+           (SELECT id FROM m_daily_items WHERE kind = ? ORDER BY date DESC LIMIT ?)`,
+        [snap.kind, snap.kind, HISTORY_LIMIT],
+      );
+    });
+  };
+
+  /** Deletes blobs no stored item has referenced for 60 days. */
+  const sweepBlobs = async (host: HostServices): Promise<void> => {
+    const db = host.store.db;
+    const live = new Set<string>();
+    for (const r of db.all<{ payload: string }>('SELECT payload FROM m_daily_items')) {
+      for (const h of hashesOf(JSON.parse(r.payload) as Snapshot)) live.add(h);
+    }
+    const now = host.now();
+    for (const b of db.all<{ hash: string; unref_since: string | null }>('SELECT hash, unref_since FROM m_daily_blobs')) {
+      if (live.has(b.hash)) {
+        if (b.unref_since !== null) db.run('UPDATE m_daily_blobs SET unref_since = NULL WHERE hash = ?', [b.hash]);
+      } else if (b.unref_since === null) {
+        db.run('UPDATE m_daily_blobs SET unref_since = ? WHERE hash = ?', [now.toISOString(), b.hash]);
+      } else if (now.getTime() - Date.parse(b.unref_since) > BLOB_GRACE_MS) {
+        await host.store.blob.delete(blobKey(b.hash));
+        db.run('DELETE FROM m_daily_blobs WHERE hash = ?', [b.hash]);
+      }
+    }
   };
 
   return defineServer({
     manifest,
-    // One migration may hold several statements (the table and its index). Ids ascend from 1; never edit a shipped one.
     migrations: [
       {
         id: 1,
         up: `CREATE TABLE m_daily_items (
-        id TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX m_daily_items_created ON m_daily_items (created_at);`,
+          id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          date TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          UNIQUE (kind, date)
+        );
+        CREATE TABLE m_daily_blobs (
+          hash TEXT PRIMARY KEY,
+          unref_since TEXT
+        );`,
       },
     ],
-    // jobs: { refresh: async ({ host, signal }) => { await abortable(signal, host.http.fetch(...)); } },   // keys must match manifest.jobs
-    // Runs once after migrations, before the first job, route or event handler. A throw marks the module failed.
     setup(host) {
       pusher = createSnapshotPusher(host);
     },
-    // teardown(host) { ... },   // optional: runs on shutdown before the database closes
-    routes(r, host) {
-      const snapshot = (): { value: number; label: string } => {
-        const rows = host.store.db.all<Row>(
-          'SELECT id, label FROM m_daily_items ORDER BY created_at DESC, id DESC',
-        );
-        return { value: rows.length, label: rows[0]?.label ?? 'Example' };
-      };
 
-      r.get('/items', { level: 'view' }, () =>
-        host.store.db.all<Row>(
-          'SELECT id, label FROM m_daily_items ORDER BY created_at DESC, id DESC LIMIT 100',
-        ),
+    // A new or re-configured tile shows today's stored item at once instead of waiting for the next hourly run.
+    onInstanceChange(kind, instance, host) {
+      if (kind === 'removed') {
+        pusherOf().forget(instance.id);
+        return Promise.resolve();
+      }
+      const parsed = settingsSchema.safeParse(instance.settings ?? {});
+      const snap = stored(host, (parsed.success ? parsed.data : settingsSchema.parse({})).kind, localDate(host));
+      if (snap) pusherOf().push(instance.id, snap);
+      return Promise.resolve();
+    },
+
+    jobs: {
+      pick: async ({ host, instance, signal }) => {
+        if (!instance) return;
+        const parsed = settingsSchema.safeParse(instance.settings ?? {});
+        const settings: Settings = parsed.success ? parsed.data : settingsSchema.parse({});
+        const date = localDate(host);
+        let snap = stored(host, settings.kind, date);
+        if (!snap) {
+          snap = await abortable(signal, sources[settings.kind].pick(host, date, signal));
+          save(host, snap);
+        }
+        pusherOf().push(instance.id, snap);
+        await sweepBlobs(host);
+      },
+    },
+
+    routes(r, host) {
+      r.get('/img/:hash', { level: 'view' }, async (req) => {
+        const hash = req.params['hash'] ?? '';
+        if (!HASH_RE.test(hash)) throw new DashError('not_found', 'Not found');
+        const blob = await host.store.blob.get(blobKey(hash));
+        if (!blob) throw new DashError('not_found', 'Not found');
+        return new BinaryResponse(blob.data, IMAGE_TYPE, CACHE);
+      });
+
+      r.get('/history', { level: 'view', query: HistoryQuery }, (req): Snapshot[] =>
+        host.store.db
+          .all<ItemRow>('SELECT id, kind, date, payload FROM m_daily_items WHERE kind = ? ORDER BY date DESC LIMIT ?', [req.query.kind, HISTORY_LIMIT])
+          .map((row) => JSON.parse(row.payload) as Snapshot),
       );
-      // Instance-scoped: the shell sends the tile's instance id as `x-dash-instance`; the server checks the caller may see that
-      // instance's page and answers 404 otherwise. Never take an instance id from the query or body. `req.instance` is typed
-      // nullable (null only without the option), so guard it; its `settings` are the stored value: parse them with the manifest schema.
-      r.get('/instance', { level: 'view', instance: 'required' }, (req) => {
-        if (!req.instance) throw new DashError('not_found', 'Not found');
-        return { instanceId: req.instance.id, settings: manifest.settings.parse(req.instance.settings) };
-      });
-      r.post('/items', { level: 'edit', body: NewItem }, (req) => {
-        const id = newId(host.now()); // uuid v7, time-ordered; time comes from host.now()
-        host.store.db.run(
-          'INSERT INTO m_daily_items (id, label, created_at) VALUES (?, ?, ?)',
-          [id, req.body.label, host.now().toISOString()],
-        );
-        pusherOf().push(null, snapshot()); // false (nothing sent) when the snapshot did not change
-        return { id };
-      });
-      r.delete('/items/:id', { level: 'edit' }, (req) => {
-        host.store.db.run('DELETE FROM m_daily_items WHERE id = ?', [req.params['id']]);
-        pusherOf().push(null, snapshot());
-        return undefined; // 204, no body
-      });
     },
   });
 }

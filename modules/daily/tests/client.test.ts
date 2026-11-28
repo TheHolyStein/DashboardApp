@@ -4,4 +4,5 @@ import client from '../client/index.js';
 runClientContractSuite(client, {
   moduleDir: import.meta.dirname + '/..',
   tileFixture: 'tile',
+  detailFixture: 'detail',
 });
