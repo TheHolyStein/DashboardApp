@@ -22,6 +22,24 @@ const kitchen = z.object({
   refreshMinutes: z.number().nullable(),
 });
 
+describe('hidden fields', () => {
+  it('omits a top-level lanHosts and any field marked meta({ hidden: true })', () => {
+    const schema = z
+      .object({
+        host: z.string().default(''),
+        lanHosts: z.array(z.string()).default([]),
+        derived: z.number().default(0).meta({ hidden: true }),
+        group: z.object({ lanHosts: z.string().default(''), x: z.string().default('') }).default({ lanHosts: '', x: '' }),
+      })
+      .check(z.overwrite((c) => ({ ...c, lanHosts: c.host ? [c.host] : [] })));
+    const keys = describeSchema(schema).map((f) => f.key);
+    expect(keys).toEqual(['host', 'group']);
+    const group = describeSchema(schema).find((f) => f.key === 'group');
+    expect(group?.kind === 'group' && group.fields.map((f) => f.key)).toEqual(['lanHosts', 'x']); // only top-level by convention
+    expect(schema.parse(coerce(describeSchema(schema), fillForm(describeSchema(schema), { host: 'a' })))).toMatchObject({ lanHosts: ['a'] });
+  });
+});
+
 describe('describeSchema', () => {
   it('describeSchema maps each supported kind', () => {
     const f = Object.fromEntries(describeSchema(kitchen).map((s) => [s.key, s]));
