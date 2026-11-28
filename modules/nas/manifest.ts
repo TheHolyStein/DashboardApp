@@ -46,4 +46,8 @@ export default defineManifest({
   publishes: ['nas.health.changed', 'todo.create.request', 'device.offline'],
   subscribes: [],
   outbound: [{ kind: 'lanDevice' }],
+  secrets: [
+    { name: 'password', label: 'DSM password' },
+    { name: 'community', label: 'SNMP community' },
+  ],
 });
