@@ -82,6 +82,13 @@ describe('links', () => {
     expect(anchors(container)[0]?.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
+  it('renders two identical links without a duplicate-key error', () => {
+    const { container } = render(client.Tile, {
+      props: tileProps({ settings: { links: [quiet, quiet], layout: 'grid' } }),
+    });
+    expect(anchors(container)).toHaveLength(2);
+  });
+
   it('never renders a link that fails the URL rule, even if settings carry one', () => {
     const bad = { label: 'Bad', url: 'javascript:alert(1)', icon: '', newTab: true };
     const { container } = render(client.Tile, {

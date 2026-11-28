@@ -15,7 +15,7 @@
 </script>
 
 <ul class="links {layout}" class:large data-layout={layout}>
-  {#each links as link (`${link.url}\n${link.label}`)}
+  {#each links as link, i (i)}
     {#if isAllowedUrl(link.url)}
       {@const external = !link.url.startsWith('/')}
       <li>
