@@ -1,45 +1,171 @@
 <script lang="ts">
+  // Countdowns detail: the owner lists, adds and removes items (the controls carry data-edit and exist only at level edit
+  // for the owner). On a shared page (`isOwner` false) only the owner's snapshot is shown and no caller route is called.
+  import { onMount } from 'svelte';
   import type { DetailProps } from '@dash/contract';
   import { Button, serial } from '@dash/ui';
+  import type { Settings, Snapshot, WireItem } from '../manifest.js';
+  import { countdownWords, formatDay } from './format.js';
 
-  let { data, level, isOwner, t, api, close }: DetailProps<{ value: number; label: string }> = $props();
+  let { data, level, isOwner, api, t, locale }: DetailProps<Snapshot, Settings> = $props();
 
-  let text = $state('');
-  let busy = $state(false);
+  const canEdit = $derived(level === 'edit' && isOwner);
+  const number = $derived(new Intl.NumberFormat(locale));
+
+  let items = $state.raw<WireItem[]>([]);
+  let loaded = $state(false);
   let failed = $state(false);
+  let busy = $state(false);
 
-  // serial(): clicks run one after another, so a list that is read-modified-written never loses an update.
-  const add = serial(async (label: string): Promise<void> => {
+  let kind = $state<'countdown' | 'birthday'>('countdown');
+  let title = $state('');
+  let date = $state('');
+  let shared = $state(false);
+
+  async function load(): Promise<void> {
+    try {
+      items = (await api.get<{ items: WireItem[] }>('/items')).items;
+      failed = false;
+    } catch {
+      failed = true; // a svelte:boundary does not catch async errors: report them here
+    } finally {
+      loaded = true;
+    }
+  }
+
+  // serial(): adds and removals run one after another, so the list is never read and written out of order.
+  const add = serial(async (): Promise<void> => {
     busy = true;
     failed = false;
     try {
-      await api.post('/items', { label });
-      text = '';
+      await api.post('/items', { kind, title, date, visibility: shared ? 'shared' : 'private' });
+      title = '';
+      date = '';
+      await load();
     } catch {
-      failed = true; // a svelte:boundary does not catch async errors: handle your own rejections
+      failed = true;
     } finally {
       busy = false;
     }
   });
+
+  const remove = serial(async (id: string): Promise<void> => {
+    failed = false;
+    try {
+      await api.delete(`/items/${id}`);
+      await load();
+    } catch {
+      failed = true;
+    }
+  });
+
+  onMount(() => {
+    if (isOwner) void load();
+  });
 </script>
 
 <section>
-  <h2>{t('m.countdowns.detail', 'Countdowns detail')}</h2>
-  {#if data}
-    <p>{data.label}</p>
-    <p><span data-value>{data.value}</span></p>
-  {/if}
-  {#if level === 'edit' && isOwner}
-    <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        void add(text);
-      }}
-    >
-      <label>{t('m.countdowns.label', 'Label')}<input bind:value={text} maxlength="80" required data-edit /></label>
-      <Button type="submit" {busy} data-edit>{t('m.countdowns.add', 'Add')}</Button>
-    </form>
+  <h2>{t('m.countdowns.detail', 'Countdowns')}</h2>
+
+  {#if !isOwner}
+    {#if data && data.items.length > 0}
+      <ul>
+        {#each data.items as item (item.id)}
+          {@const words = countdownWords(item.days, t)}
+          <li>
+            <span data-user>{item.title}</span>
+            <span><span data-value>{formatDay(item.date, locale)}</span></span>
+            <span>
+              {#if words.count === null}{words.label}{:else}<span data-value>{number.format(words.count)}</span> {words.label}{/if}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p>{t('m.countdowns.empty', 'Nothing coming up')}</p>
+    {/if}
+  {:else}
+    {#if !loaded}
+      <p>{t('m.countdowns.loading', 'Loading')}</p>
+    {:else if items.length === 0}
+      <p>{t('m.countdowns.empty', 'Nothing coming up')}</p>
+    {:else}
+      <ul>
+        {#each items as item (item.id)}
+          {@const words = countdownWords(item.days, t)}
+          <li>
+            <span data-user>{item.title}</span>
+            <span><span data-value>{formatDay(item.nextDate, locale)}</span></span>
+            <span>
+              {#if words.count === null}{words.label}{:else}<span data-value>{number.format(words.count)}</span> {words.label}{/if}
+            </span>
+            {#if item.turns !== null}
+              <span>{t('m.countdowns.turns', 'turns')} <span data-value>{number.format(item.turns)}</span></span>
+            {/if}
+            {#if !item.mine}<span>{t('m.countdowns.sharedBy', 'Shared')}</span>{/if}
+            {#if canEdit && item.mine}
+              <button type="button" data-edit onclick={() => void remove(item.id)}>{t('m.countdowns.delete', 'Delete')}</button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if canEdit}
+      <form
+        onsubmit={(e) => {
+          e.preventDefault();
+          void add();
+        }}
+      >
+        <label>
+          {t('m.countdowns.kind', 'Kind')}
+          <select bind:value={kind} data-edit>
+            <option value="countdown">{t('m.countdowns.kindCountdown', 'Countdown')}</option>
+            <option value="birthday">{t('m.countdowns.kindBirthday', 'Birthday')}</option>
+          </select>
+        </label>
+        <label>
+          {t('m.countdowns.title', 'Title')}
+          <input bind:value={title} maxlength="80" required data-edit />
+        </label>
+        <label>
+          {kind === 'birthday' ? t('m.countdowns.birthDate', 'Birth date') : t('m.countdowns.date', 'Date')}
+          <input type="date" bind:value={date} required data-edit />
+        </label>
+        <label>
+          <input type="checkbox" bind:checked={shared} data-edit />
+          {t('m.countdowns.shared', 'Show to everyone')}
+        </label>
+        <Button type="submit" {busy} data-edit>{t('m.countdowns.add', 'Add')}</Button>
+      </form>
+    {/if}
     {#if failed}<p role="alert">{t('m.countdowns.failed', 'Could not save.')}</p>{/if}
   {/if}
-  <Button onclick={() => close()}>{t('m.countdowns.close', 'Close')}</Button>
 </section>
+
+<style>
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25em 0.75em;
+    align-items: baseline;
+  }
+  form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5em;
+    align-items: end;
+    margin-top: 1em;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2em;
+  }
+</style>

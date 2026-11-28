@@ -1,27 +1,26 @@
 # Countdowns (`countdowns`)
 
-TODO: what this module shows, where its data comes from, which settings it has.
+Shows the next few countdowns and birthdays of the instance owner: days left, and for birthdays the age reached.
 
-- `manifest.ts`: id, tile sizes, jobs, events, outbound hosts. Imported by server and client.
-- `server/index.ts`: migrations, jobs, routes, event handlers.
-- `client/`: `Tile.svelte` (dashboard tile) and `Detail.svelte` (opened view).
-- `fixtures/`: recorded API responses and tile data used by tests (no live network).
-- `tests/`: contract suites from `@dash/module-kit/testing` and `@dash/module-kit/client` (production files import only the light `@dash/module-kit`). Run `pnpm --filter @dash/module-countdowns test`.
+- **Data:** items the owner adds in the detail pane (private, or shared with everyone), and countdowns requested by other
+  modules through `countdown.request` (household items, shared, keyed by `sourceKey`).
+- **Settings (per instance):** `max` (1-10, default 4) and `show` (`all`, `birthdays`, `countdowns`).
+- **Time:** dates are calendar days (`YYYY-MM-DD`) in the owner's saved time zone. A yearly birthday on Feb 29 falls on
+  Feb 28 in non-leap years. Countdowns are removed the day after they pass.
+- **Reminders:** a birthday notifies its owner (everyone, if shared) at 08:00 local, on the day and seven days before.
+- **Permissions:** `view` lists the caller's own and shared items. `edit` creates, changes and deletes items the caller
+  owns (admins may change household items). Other users' private items answer 404, shared items they do not own 403.
 
-Rules: import only `@dash/contract`, `@dash/module-kit`, `@dash/ui` and your own files; every visible string goes
-through `t(key, fallback)`; every mutating element carries `data-edit`; time comes from `host.now()`.
+Files:
 
-## Conventions this template follows (contract v2)
+- `manifest.ts`: id, tile sizes, settings, the refresh job, the events subscribed to. Imported by server and client.
+- `server/items.ts`: date math (`nextOccurrence`, `daysUntil`, local day and hour), the tile snapshot and storage helpers.
+- `server/index.ts`: migration, hourly `refresh` job, `countdown.request` handler, `/items` routes.
+- `client/`: `Tile.svelte` (read-only) and `Detail.svelte` (owner list, add and delete; shared pages show the snapshot only).
+- `fixtures/`: tile and detail snapshots used by the tests (no live network).
+- `tests/`: contract suites plus `items.test.ts` (date math, snapshot, routes, reminders) and component tests in `client.test.ts`.
 
-- i18n keys are `m.<id>.*`; formatted numbers, times and dates go in `<span data-value>` instead of a `t()` placeholder.
-- `newId(host.now())` for ids, `createSnapshotPusher(host)` to push a snapshot only when it changed.
-- Route bodies and queries are typed: `body: Schema` gives `req.body` as `z.infer<typeof Schema>`; handlers may return a value, a promise, or `undefined` (204).
-- One migration may create a table and its index. The table prefix is `m_<id with - as _>_`.
-- The shell makes the whole tile (and its title button) open `Detail.svelte`; set `detail: false` in `client/index.ts` to opt out.
+Run `pnpm --filter @dash/module-countdowns test`.
 
-## Shared pages show the owner's data
-
-A page can be shared. Everyone who may view a shared page sees the snapshots of the instances on it, and those snapshots are
-produced from the owner's settings and secrets. Put only what the owner is willing to show every viewer into a snapshot, never
-tokens or private details, and do not return the owner's data from a `view` route for someone who is not allowed to see the page.
-
+Every visible string goes through `t(key, fallback)`. The snapshot is shared with every viewer of a shared page, so it holds
+only titles, dates and counts the owner placed on that page.

@@ -1,77 +1,270 @@
 import { z } from 'zod';
-import { DashError } from '@dash/contract';
-import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest from '../manifest.js';
+import { DashError, type HostServices, type ModuleDb } from '@dash/contract';
+import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
+import manifest, { settings, type Snapshot, type WireItem } from '../manifest.js';
+import {
+  allItems,
+  byNext,
+  dayOf,
+  deleteItem,
+  getItem,
+  insertItem,
+  isDate,
+  localHourAt,
+  nextOccurrence,
+  snapshotFor,
+  updateItem,
+  upsertBySource,
+  visibleItems,
+  wireOf,
+  type Item,
+} from './items.js';
 
-// Typed route body: with `body: NewItem`, `req.body` is z.infer<typeof NewItem> (the server answers 422 first).
-const NewItem = z.object({ label: z.string().trim().min(1).max(80) });
+const REMIND_HOUR = 8;
+const REMIND_BEFORE_DAYS = [0, 7];
+const ICON = /^[a-z][a-z0-9-]{0,31}$/;
 
-interface Row {
-  id: string;
-  label: string;
+const DateField = z.string().refine(isDate, 'not a calendar date (YYYY-MM-DD)');
+const NewItem = z.object({
+  kind: z.enum(['countdown', 'birthday']),
+  title: z.string().trim().min(1).max(80),
+  icon: z.string().regex(ICON).optional(),
+  date: DateField,
+  yearly: z.boolean().optional(),
+  visibility: z.enum(['private', 'shared']).default('private'),
+});
+const PatchItem = z.object({
+  title: z.string().trim().min(1).max(80).optional(),
+  icon: z.string().regex(ICON).optional(),
+  date: DateField.optional(),
+  yearly: z.boolean().optional(),
+  visibility: z.enum(['private', 'shared']).optional(),
+});
+
+type User = Awaited<ReturnType<HostServices['users']>>[number];
+
+interface State {
+  pusher: SnapshotPusher;
+  /** Reminders already sent, key -> the day they were for. Pruned by the job. */
+  sent: Map<string, string>;
 }
 
-// Per-host state (the snapshot pusher, caches) lives in this closure and is created in `setup`, never at module scope.
+const addDays = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+// Per-host state (the snapshot pusher, the reminder ledger) lives in this closure and is created in `setup`.
 function createServer() {
-  let pusher: SnapshotPusher | undefined;
-  const pusherOf = (): SnapshotPusher => {
-    if (!pusher) throw new Error('setup has not run');
-    return pusher;
+  let state: State | undefined;
+  const need = (): State => {
+    if (!state) throw new Error('countdowns: setup has not run');
+    return state;
+  };
+
+  const zoneOf = (users: User[], userId: string | null): string => users.find((u) => u.id === userId)?.timeZone ?? 'UTC';
+  /** Household items (from requests) have no owner: they follow the first admin's zone. */
+  const homeZoneOf = (users: User[]): string => users.find((u) => u.role === 'admin')?.timeZone ?? 'UTC';
+  const zoneForItem = (users: User[], item: Item): string => (item.ownerId === null ? homeZoneOf(users) : zoneOf(users, item.ownerId));
+
+  const settingsOf = (raw: unknown) => {
+    const parsed = settings.safeParse(raw);
+    return parsed.success ? parsed.data : settings.parse({});
+  };
+
+  /** Pushes each placed instance its snapshot, built from its owner's zone and settings. */
+  const pushAll = async (host: HostServices, signal?: AbortSignal): Promise<void> => {
+    const wait = <T>(p: Promise<T>): Promise<T> => (signal ? abortable(signal, p) : p);
+    const [instances, users] = await wait(Promise.all([host.instances(), host.users()]));
+    const now = host.now();
+    const items = allItems(host.store.db); // one synchronous read
+    const built = instances.map((inst) => {
+      const zone = zoneOf(users, inst.ownerId);
+      const s = settingsOf(inst.settings);
+      const snap: Snapshot = snapshotFor(items, { ownerId: inst.ownerId, timeZone: zone, show: s.show, max: s.max }, dayOf(now, zone));
+      return { inst, snap };
+    });
+    const live = new Set((await wait(host.instances())).map((i) => i.id));
+    for (const { inst, snap } of built) if (live.has(inst.id)) need().pusher.push(inst.id, snap);
+  };
+
+  /** Only the owner (or an admin, for household items) may change an item they can see. */
+  const canEdit = (item: Item, userId: string, role: 'admin' | 'member'): boolean =>
+    item.ownerId === null ? role === 'admin' : item.ownerId === userId;
+
+  const visibleOrNotFound = (db: ModuleDb, id: string, userId: string): Item => {
+    const item = getItem(db, id);
+    if (!item || (item.visibility !== 'shared' && item.ownerId !== userId)) throw new DashError('not_found', 'Not found');
+    return item;
   };
 
   return defineServer({
     manifest,
-    // One migration may hold several statements (the table and its index). Ids ascend from 1; never edit a shipped one.
     migrations: [
       {
         id: 1,
         up: `CREATE TABLE m_countdowns_items (
         id TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
+        owner_id TEXT,
+        visibility TEXT NOT NULL CHECK (visibility IN ('private', 'shared')),
+        kind TEXT NOT NULL CHECK (kind IN ('countdown', 'birthday')),
+        title TEXT NOT NULL,
+        icon TEXT NOT NULL,
+        date TEXT NOT NULL,
+        year_of_birth INTEGER,
+        yearly INTEGER NOT NULL DEFAULT 0,
+        source_key TEXT UNIQUE,
         created_at TEXT NOT NULL
       );
-      CREATE INDEX m_countdowns_items_created ON m_countdowns_items (created_at);`,
+      CREATE INDEX m_countdowns_items_owner ON m_countdowns_items (owner_id, visibility);`,
       },
     ],
-    // jobs: { refresh: async ({ host, signal }) => { await abortable(signal, host.http.fetch(...)); } },   // keys must match manifest.jobs
-    // Runs once after migrations, before the first job, route or event handler. A throw marks the module failed.
     setup(host) {
-      pusher = createSnapshotPusher(host);
+      state = { pusher: createSnapshotPusher(host), sent: new Map() };
     },
-    // teardown(host) { ... },   // optional: runs on shutdown before the database closes
+
+    jobs: {
+      // Hourly: removes countdowns the day after they pass, sends birthday reminders at 08:00 local, rebuilds snapshots.
+      refresh: async ({ host, signal }) => {
+        const users = await abortable(signal, host.users());
+        const now = host.now();
+        const db = host.store.db;
+
+        db.transaction(() => {
+          for (const item of allItems(db)) {
+            if (item.kind === 'countdown' && !item.yearly && item.date < dayOf(now, zoneForItem(users, item))) deleteItem(db, item.id);
+          }
+        });
+
+        const sent = need().sent;
+        for (const item of allItems(db)) {
+          if (item.kind !== 'birthday') continue;
+          const zone = zoneForItem(users, item);
+          const today = dayOf(now, zone);
+          if (localHourAt(now, zone) < REMIND_HOUR) continue;
+          const occurrence = nextOccurrence(item, today);
+          const turns = wireOf(item, item.ownerId ?? '', today).turns;
+          for (const before of REMIND_BEFORE_DAYS) {
+            if (addDays(occurrence, -before) !== today) continue;
+            const key = `${item.id}:${occurrence}:${before}`;
+            if (sent.has(key)) continue;
+            sent.set(key, today);
+            host.notify({
+              level: 'info',
+              title: before === 0 ? `Birthday today: ${item.title}` : `Birthday in ${before} days: ${item.title}`,
+              titleKey: before === 0 ? 'm.countdowns.notify.today' : 'm.countdowns.notify.soon',
+              vars: { title: item.title, days: before },
+              ...(turns === null ? {} : { body: `Turns ${turns}`, bodyKey: 'm.countdowns.notify.turns' }),
+              dedupeKey: key,
+              ...(item.visibility === 'private' && item.ownerId ? { userIds: [item.ownerId] } : {}),
+            });
+          }
+        }
+        const keepFrom = addDays(dayOf(now, homeZoneOf(users)), -2);
+        for (const [key, day] of sent) if (day < keepFrom) sent.delete(key);
+
+        await pushAll(host, signal);
+      },
+    },
+
+    on: {
+      'countdown.request': async (req, host) => {
+        const now = host.now();
+        const users = await host.users();
+        const date = isDate(req.at) ? req.at : Number.isNaN(Date.parse(req.at)) ? null : dayOf(new Date(req.at), homeZoneOf(users));
+        if (date === null) {
+          host.log.warn('countdowns: countdown.request with an unreadable time', { sourceKey: req.sourceKey });
+          return;
+        }
+        upsertBySource(host.store.db, {
+          id: newId(now),
+          ownerId: null,
+          visibility: 'shared',
+          kind: 'countdown',
+          title: req.title.trim().slice(0, 80) || 'Countdown',
+          icon: 'countdown',
+          date,
+          yearOfBirth: null,
+          yearly: false,
+          sourceKey: req.sourceKey,
+          createdAt: now.toISOString(),
+        });
+        await pushAll(host);
+      },
+    },
+
+    onInstanceChange: async (kind, instance, host) => {
+      if (kind === 'removed') need().pusher.forget(instance.id);
+      else await pushAll(host);
+    },
+
     routes(r, host) {
-      const snapshot = (): { value: number; label: string } => {
-        const rows = host.store.db.all<Row>(
-          'SELECT id, label FROM m_countdowns_items ORDER BY created_at DESC, id DESC',
-        );
-        return { value: rows.length, label: rows[0]?.label ?? 'Example' };
+      const db = host.store.db;
+      const todayFor = async (userId: string): Promise<{ zone: string; today: string }> => {
+        const zone = zoneOf(await host.users(), userId);
+        return { zone, today: dayOf(host.now(), zone) };
       };
 
-      r.get('/items', { level: 'view' }, () =>
-        host.store.db.all<Row>(
-          'SELECT id, label FROM m_countdowns_items ORDER BY created_at DESC, id DESC LIMIT 100',
-        ),
-      );
-      // Instance-scoped: the shell sends the tile's instance id as `x-dash-instance`; the server checks the caller may see that
-      // instance's page and answers 404 otherwise. Never take an instance id from the query or body. `req.instance` is typed
-      // nullable (null only without the option), so guard it; its `settings` are the stored value: parse them with the manifest schema.
-      r.get('/instance', { level: 'view', instance: 'required' }, (req) => {
-        if (!req.instance) throw new DashError('not_found', 'Not found');
-        return { instanceId: req.instance.id, settings: manifest.settings.parse(req.instance.settings) };
+      r.get('/items', { level: 'view' }, async (req): Promise<{ items: WireItem[] }> => {
+        const { today } = await todayFor(req.user.id);
+        const items = visibleItems(db, req.user.id)
+          .map((i) => wireOf(i, req.user.id, today))
+          .filter((w) => w.days >= 0)
+          .sort(byNext);
+        return { items };
       });
-      r.post('/items', { level: 'edit', body: NewItem }, (req) => {
-        const id = newId(host.now()); // uuid v7, time-ordered; time comes from host.now()
-        host.store.db.run(
-          'INSERT INTO m_countdowns_items (id, label, created_at) VALUES (?, ?, ?)',
-          [id, req.body.label, host.now().toISOString()],
-        );
-        pusherOf().push(null, snapshot()); // false (nothing sent) when the snapshot did not change
-        return { id };
+
+      r.post('/items', { level: 'edit', body: NewItem }, async (req) => {
+        const b = req.body;
+        const { today } = await todayFor(req.user.id);
+        const birthday = b.kind === 'birthday';
+        if (birthday && b.date >= today) throw new DashError('invalid', 'a birthday must be in the past');
+        const now = host.now();
+        const id = newId(now);
+        insertItem(db, {
+          id,
+          ownerId: req.user.id,
+          visibility: b.visibility,
+          kind: b.kind,
+          title: b.title,
+          icon: b.icon ?? b.kind,
+          date: b.date,
+          yearOfBirth: birthday ? Number(b.date.slice(0, 4)) : null,
+          yearly: birthday ? true : (b.yearly ?? false),
+          sourceKey: null,
+          createdAt: now.toISOString(),
+        });
+        await pushAll(host);
+        const item = getItem(db, id);
+        if (!item) throw new DashError('upstream', 'the item was not saved');
+        return wireOf(item, req.user.id, today);
       });
-      r.delete('/items/:id', { level: 'edit' }, (req) => {
-        host.store.db.run('DELETE FROM m_countdowns_items WHERE id = ?', [req.params['id']]);
-        pusherOf().push(null, snapshot());
-        return undefined; // 204, no body
+
+      r.patch('/items/:id', { level: 'edit', body: PatchItem }, async (req) => {
+        const item = visibleOrNotFound(db, req.params['id'] ?? '', req.user.id);
+        if (!canEdit(item, req.user.id, req.user.role)) throw new DashError('forbidden', 'Not allowed');
+        const b = req.body;
+        const { today } = await todayFor(req.user.id);
+        const date = b.date ?? item.date;
+        const birthday = item.kind === 'birthday';
+        if (birthday && date >= today) throw new DashError('invalid', 'a birthday must be in the past');
+        updateItem(db, item.id, {
+          title: b.title ?? item.title,
+          icon: b.icon ?? item.icon,
+          date,
+          yearOfBirth: birthday ? Number(date.slice(0, 4)) : null,
+          yearly: birthday ? true : (b.yearly ?? item.yearly),
+          visibility: item.ownerId === null ? 'shared' : (b.visibility ?? item.visibility),
+        });
+        await pushAll(host);
+        const next = getItem(db, item.id);
+        if (!next) throw new DashError('not_found', 'Not found');
+        return wireOf(next, req.user.id, today);
+      });
+
+      r.delete('/items/:id', { level: 'edit' }, async (req) => {
+        const item = visibleOrNotFound(db, req.params['id'] ?? '', req.user.id);
+        if (!canEdit(item, req.user.id, req.user.role)) throw new DashError('forbidden', 'Not allowed');
+        deleteItem(db, item.id);
+        await pushAll(host);
+        return undefined; // 204
       });
     },
   });
