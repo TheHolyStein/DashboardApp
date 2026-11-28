@@ -1,1 +1,12 @@
-{ "value": 42, "label": "Example" }
+{
+  "online": true,
+  "status": "degraded",
+  "detail": "Drive 2 warning",
+  "usedPct": 50,
+  "freeBytes": 1915000000000,
+  "tempC": 47,
+  "disks": [
+    { "name": "Drive 1", "status": "normal" },
+    { "name": "Drive 2", "status": "warning" }
+  ]
+}
