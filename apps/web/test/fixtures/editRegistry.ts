@@ -13,12 +13,13 @@ export const clockSettings = z.object({
   zone: z.string().optional().meta({ widget: 'timezone' }),
 });
 export const feedSettings = z.object({
-  token: z.string().min(1).meta({ label: 'Token', widget: 'secret' }),
+  token: z.string().min(1).meta({ label: 'Token' }),
   feeds: z.array(z.object({ url: z.url().meta({ label: 'URL' }), title: z.string().optional() })).default([]),
   mode: z.enum(['list', 'grid']).default('list'),
   compact: z.boolean().default(false),
 });
 export const weirdSettings = z.object({ pair: z.tuple([z.string(), z.number()]) });
+export const vaultSettings = z.object({ key: z.string().default('').meta({ widget: 'secret' }) });
 export const customSettings = z.object({ text: z.string().default('') });
 
 type Spec = { id: string; name: string; description: string; multi: boolean; settings: z.ZodObject; custom?: boolean };
@@ -26,6 +27,7 @@ const specs: Spec[] = [
   { id: 'clock', name: 'Clock', description: 'Time and date', multi: false, settings: clockSettings },
   { id: 'feeds', name: 'Feeds', description: 'News from RSS', multi: true, settings: feedSettings },
   { id: 'weird', name: 'Weird', description: 'Odd settings', multi: true, settings: weirdSettings },
+  { id: 'vault', name: 'Vault', description: 'Secret widget in settings', multi: true, settings: vaultSettings },
   { id: 'custom', name: 'Custom', description: 'Own settings UI', multi: true, settings: customSettings, custom: true },
 ];
 

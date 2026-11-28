@@ -133,12 +133,11 @@ describe('SchemaForm', () => {
     for (const el of document.querySelectorAll('input, select, textarea, button')) expect(el.hasAttribute('data-edit')).toBe(true);
   });
 
-  it('renders a secret as a password input with a placeholder when set', () => {
-    render(SchemaForm, { props: { ...base, value: emptyValue(fields), onChange: vi.fn(), secretsSet: new Set(['token']) } });
-    const input = screen.getByLabelText<HTMLInputElement>('Token');
+  it('renders a secret-widget field as a password input (never prefilled)', () => {
+    const sf = describeSchema(z.object({ k: z.string().default('').meta({ label: 'Key', widget: 'secret' }) }));
+    render(SchemaForm, { props: { ...base, fields: sf, value: emptyValue(sf), onChange: vi.fn() } });
+    const input = screen.getByLabelText<HTMLInputElement>('Key');
     expect(input.type).toBe('password');
-    expect(input.autocomplete).toBe('off');
     expect(input.value).toBe('');
-    expect(input.placeholder).toBe('Saved — leave empty to keep');
   });
 });

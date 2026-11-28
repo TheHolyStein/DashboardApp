@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { events, type EventName } from './events.js';
+import { findSecretFields } from './secrets.js';
 import { GRID_COLUMNS, ID_RE, type ModuleId, type TileSize } from './ids.js';
 
 export interface JobSpec {
@@ -88,6 +89,18 @@ export function validateManifest(m: ModuleManifest): string[] {
 
   if (!(m.settings instanceof z.ZodObject)) problems.push('settings must be a z.object');
   if (!(m.config instanceof z.ZodObject)) problems.push('config must be a z.object');
+
+  // Secrets: instance settings are stored in plaintext and shown to every viewer of a shared page, so the `secret`
+  // widget is not allowed there. In module config a secret is written to host.secrets under its dotted path.
+  if (m.settings instanceof z.ZodObject) {
+    for (const f of findSecretFields(m.settings)) problems.push(`settings field "${f.path}" uses the secret widget; instance settings are not secret storage (declare it in manifest.secrets)`);
+  }
+  if (m.config instanceof z.ZodObject) {
+    for (const f of findSecretFields(m.config)) {
+      if (f.inList) problems.push(`config field "${f.path}" uses the secret widget inside a list, which is not supported`);
+      else if (!SECRET_NAME_RE.test(f.path)) problems.push(`config secret field "${f.path}" does not match ${SECRET_NAME_RE}`);
+    }
+  }
 
   return problems;
 }

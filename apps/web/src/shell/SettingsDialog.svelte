@@ -9,7 +9,7 @@
   import { settingsUi } from '../lib/ui-state.svelte.js';
   import { pages } from '../lib/pages.svelte.js';
   import { session } from '../lib/session.svelte.js';
-  import { coerce, describeSchema, fillForm, getAt, hasField, issuesToErrors, secretPaths, setAt, type EditRegistry, type FieldSpec } from '../lib/schema-form.js';
+  import { coerce, describeSchema, fillForm, hasField, issuesToErrors, secretPaths, type EditRegistry, type FieldSpec } from '../lib/schema-form.js';
   import SchemaForm from './SchemaForm.svelte';
 
   let { modules = clientModules }: { modules?: EditRegistry } = $props();
@@ -29,7 +29,6 @@
   let form = $state<Rec>({});
   let custom = $state.raw<ModuleClient['Settings'] | null>(null);
   let customValue = $state.raw<unknown>({});
-  let secretsSet = $state.raw(new Set<string>());
   let errors = $state.raw<Record<string, string>>({});
   let general = $state('');
   let saving = $state(false);
@@ -68,11 +67,13 @@
             phase = 'unsupported';
             return;
           }
-          const f = fillForm(fields, stored);
-          const sp = secretPaths(fields);
-          secretsSet = new Set(sp.filter((p) => typeof getAt(stored, p) === 'string' && getAt(stored, p) !== ''));
-          for (const p of sp) setAt(f, p, ''); // stored secrets never reach the DOM
-          form = f;
+          if (secretPaths(fields).length > 0) {
+            // Instance settings are stored in plaintext and shown to every viewer of a shared page: no secrets here.
+            console.error(`Settings for module "${e.manifest.id}" use the secret widget, which is not allowed in instance settings`);
+            phase = 'unsupported';
+            return;
+          }
+          form = fillForm(fields, stored);
           phase = 'form';
         },
         () => {
@@ -109,13 +110,6 @@
     if (phase === 'custom') candidate = customValue;
     else {
       const c = coerce(fields, form);
-      for (const p of secretPaths(fields)) {
-        const typed = getAt(c, p);
-        if (typed === undefined || typed === '') {
-          const old = getAt(stored, p);
-          if (old !== undefined) setAt(c, p, old); // the user's own stored secret, sent back unchanged
-        }
-      }
       candidate = c;
     }
     const parsed = entry.manifest.settings.safeParse(candidate);
@@ -165,7 +159,7 @@
           {@const Custom = custom}
           <Custom value={customValue} onChange={(v: unknown) => (customValue = v)} instanceId={instance.id} api={moduleApi(instance.moduleId, instance.id)} {t} {isOwner} {...userFormat()} />
         {:else}
-          <SchemaForm {fields} value={form} {errors} onChange={(v) => (form = v)} {t} moduleId={instance.moduleId} {secretsSet} />
+          <SchemaForm {fields} value={form} {errors} onChange={(v) => (form = v)} {t} moduleId={instance.moduleId} />
         {/if}
         {#if general}<p class="error" role="alert">{general}</p>{/if}
         <div class="actions">

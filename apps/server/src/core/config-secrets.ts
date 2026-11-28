@@ -2,7 +2,7 @@
 // `secret` widget are declared implicitly (name = dotted config path). Neither ever lives in `module_state.config`.
 import { z } from 'zod';
 import type BetterSqlite3 from 'better-sqlite3';
-import type { ModuleManifest } from '@dash/contract';
+import { findSecretFields, hiddenKeys, type ModuleManifest } from '@dash/contract';
 import type { LoggerLike, LoadedModule } from './modules/deps.js';
 
 export interface SecretDecl {
@@ -11,38 +11,20 @@ export interface SecretDecl {
 }
 
 type Rec = Record<string, unknown>;
-interface AnyDef {
-  type?: string;
-  innerType?: z.ZodType;
-  shape?: Record<string, z.ZodType>;
-}
-const defOf = (s: z.ZodType): AnyDef => (s as unknown as { _zod: { def: AnyDef } })._zod.def;
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** `secret`-widget string fields of a config schema (nested objects included; lists are not traversed). */
-export function secretFieldDecls(config: z.ZodType, prefix = ''): SecretDecl[] {
-  const out: SecretDecl[] = [];
-  const shape = defOf(config).shape;
-  if (!shape) return out;
-  for (const [key, field] of Object.entries(shape)) {
-    const path = prefix === '' ? key : `${prefix}.${key}`;
-    let cur: z.ZodType | undefined = field;
-    let widget: string | undefined;
-    let label: string | undefined;
-    while (cur) {
-      const meta = z.globalRegistry.get(cur) as { widget?: unknown; label?: unknown } | undefined;
-      if (meta?.widget === 'secret' && widget === undefined) widget = 'secret';
-      if (typeof meta?.label === 'string' && label === undefined) label = meta.label;
-      const d = defOf(cur);
-      if (d.type === 'object') {
-        out.push(...secretFieldDecls(cur, path));
-        break;
-      }
-      cur = d.type === 'optional' || d.type === 'nullable' || d.type === 'default' || d.type === 'prefault' ? d.innerType : undefined;
-    }
-    if (widget) out.push({ name: path, label: label ?? path });
-  }
-  return out;
+/** `secret`-widget fields of a config schema outside lists (lists are rejected at manifest validation). */
+export function secretFieldDecls(config: z.ZodType): SecretDecl[] {
+  return findSecretFields(config)
+    .filter((f) => !f.inList)
+    .map((f) => ({ name: f.path, label: f.label }));
+}
+
+/** True when the generated config form has something to show: not only secrets, hidden and derived fields. */
+export function hasVisibleConfig(config: z.ZodType): boolean {
+  const shape = (config as unknown as { _zod: { def: { shape?: Record<string, unknown> } } })._zod.def.shape ?? {};
+  const skip = new Set([...hiddenKeys(config), ...secretFieldDecls(config).map((d) => d.name), 'lanHosts']);
+  return Object.keys(shape).some((k) => !skip.has(k));
 }
 
 /** Everything the admin may write for this module: manifest names plus `secret`-widget config paths. */
@@ -93,9 +75,9 @@ export async function migrateConfigSecrets(
       if (moves.length === 0) continue;
       for (const d of moves) {
         const v = getAt(stored, d.name);
-        if (typeof v === 'string' && v !== '' && (await mod.host.secrets.get(d.name)) === undefined) {
-          await mod.host.secrets.set(d.name, v);
-        }
+        if (v === null || v === '' || (await mod.host.secrets.get(d.name)) !== undefined) continue;
+        if (typeof v !== 'string') logger.warn({ module: mod.id, name: d.name }, 'non-string config secret stored as JSON text');
+        await mod.host.secrets.set(d.name, typeof v === 'string' ? v : JSON.stringify(v));
       }
       db.prepare('UPDATE module_state SET config = ? WHERE module_id = ?').run(
         JSON.stringify(stripSecretPaths(stored, mod.server.manifest.config)),

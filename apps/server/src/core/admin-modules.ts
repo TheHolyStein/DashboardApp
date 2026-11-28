@@ -3,7 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { DashError } from '@dash/contract';
 import type { CoreSeam, SessionUser } from '../seams.js';
-import { declaredSecrets, stripSecretPaths } from './config-secrets.js';
+import { hiddenKeys } from '@dash/contract';
+import { declaredSecrets, hasVisibleConfig, stripSecretPaths } from './config-secrets.js';
 import { parseWith, secured } from './csrf.js';
 import { moduleOf, pageAudience, type CoreRouteDeps, type PageRow } from './instances.js';
 import type { LoadedModule, Scheduler } from './modules/deps.js';
@@ -22,7 +23,7 @@ function requireAdmin(user: SessionUser): void {
 }
 
 const hasConfig = (mod: LoadedModule): boolean =>
-  mod.failed === undefined && Object.keys((mod.server.manifest.config as z.ZodObject).shape).length > 0;
+  mod.failed === undefined && hasVisibleConfig(mod.server.manifest.config);
 
 /**
  * `GET /api/admin/modules`, `GET|PUT /api/admin/modules/:id/config`, `PUT /api/admin/modules/:id/enabled`.
@@ -117,7 +118,15 @@ export function registerAdminModuleRoutes(app: FastifyInstance, deps: AdminModul
     const mod = find((req.params as { id: string }).id);
     // Secret-widget fields are written only through the secrets routes: dropped from the body and from the result.
     const schema = mod.server.manifest.config;
-    const config = stripSecretPaths(parseWith(schema, stripSecretPaths(req.body, schema), 'config'), schema);
+    // Hidden fields are not in the generated form: keep their stored value when the body omits them.
+    let body = stripSecretPaths(req.body, schema);
+    const hidden = hiddenKeys(schema);
+    if (hidden.length > 0 && typeof body === 'object' && body !== null && !Array.isArray(body)) {
+      const raw = db.prepare('SELECT config FROM module_state WHERE module_id = ?').pluck().get(mod.id) as string | undefined;
+      const old = raw === undefined ? {} : (JSON.parse(raw) as Record<string, unknown>);
+      body = { ...Object.fromEntries(hidden.filter((k) => k in old).map((k) => [k, old[k]])), ...body };
+    }
+    const config = stripSecretPaths(parseWith(schema, body, 'config'), schema);
     db.prepare(
       `INSERT INTO module_state (module_id, config) VALUES (?, ?)
        ON CONFLICT(module_id) DO UPDATE SET config = excluded.config`,

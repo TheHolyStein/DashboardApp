@@ -13,7 +13,6 @@
     onChange,
     t,
     moduleId,
-    secretsSet = new Set<string>(),
   }: {
     fields: FieldSpec[];
     value: Rec;
@@ -21,8 +20,6 @@
     onChange: FormChange;
     t: Translate;
     moduleId: string;
-    /** Dotted paths of secret fields that already have a stored value (shown empty with a placeholder). */
-    secretsSet?: Set<string>;
   } = $props();
 
   const zones: string[] = (() => {
@@ -123,7 +120,6 @@
         {:else if spec.widget === 'secret'}
           <input
             type="password" data-edit autocomplete="off" value={str(val)}
-            placeholder={secretsSet.has(path) ? t('settings.secretSet', 'Saved — leave empty to keep') : undefined}
             aria-describedby={describedBy} aria-invalid={invalid} oninput={(e) => set(e.currentTarget.value)}
           />
         {:else}

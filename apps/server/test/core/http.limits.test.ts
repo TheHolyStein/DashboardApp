@@ -82,6 +82,16 @@ describe('host.http limits', () => {
     expect(r.data).toBeNull();
   });
 
+  it('HEAD stays HEAD across a 302 (huge Content-Length at the target: status and empty body)', async () => {
+    srv = await startServer((q, res) => {
+      if (q.url === '/x') res.writeHead(302, { location: '/target' }).end();
+      else res.writeHead(200, { 'content-length': '50000000', 'content-encoding': 'gzip' }).end();
+    });
+    const r = await env(srv.port).http.fetch(URL_, { rule: 'publicUrl', method: 'HEAD', as: 'text', maxBytes: 1000 });
+    expect(r).toMatchObject({ status: 200, data: '' });
+    expect(srv.hits.map((h) => `${h.method} ${h.url}`)).toEqual(['HEAD /x', 'HEAD /target']);
+  });
+
   it('GET with an oversize Content-Length still throws', async () => {
     srv = await startServer((_q, res) => {
       res.writeHead(200, { 'content-length': '5000' });

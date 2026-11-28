@@ -25,3 +25,16 @@ test('validates declared secret names', () => {
   expect(validateManifest({ ...base(), secrets: [{ name: '../x', label: 'x' }] })).toHaveLength(1);
   expect(validateManifest({ ...base(), secrets: [{ name: 'a', label: 'x' }, { name: 'a', label: 'y' }] })).toHaveLength(1);
 });
+
+const secretField = () => z.string().optional().meta({ widget: 'secret' });
+test('rejects the secret widget in instance settings (also nested and in lists)', () => {
+  expect(validateManifest({ ...base(), settings: z.object({ k: secretField() }) })).toHaveLength(1);
+  expect(validateManifest({ ...base(), settings: z.object({ g: z.object({ k: secretField() }) }) })).toHaveLength(1);
+  expect(validateManifest({ ...base(), settings: z.object({ l: z.array(z.object({ k: secretField() })) }) })).toHaveLength(1);
+});
+test('config: secret widget allowed at top level and in groups, rejected in lists, name must match', () => {
+  expect(validateManifest({ ...base(), config: z.object({ k: secretField(), g: z.object({ t: secretField() }) }) })).toEqual([]);
+  expect(validateManifest({ ...base(), config: z.object({ l: z.array(z.object({ k: secretField() })) }) })).toHaveLength(1);
+  expect(validateManifest({ ...base(), config: z.object({ l: z.array(secretField()) }) })).toHaveLength(1);
+  expect(validateManifest({ ...base(), config: z.object({ _bad: secretField() }) })).toHaveLength(1);
+});

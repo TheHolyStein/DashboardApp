@@ -8,3 +8,4 @@ export * from './client.js';
 export * from './api.js';
 export * from './theme.js';
 export * from './tokens.js';
+export * from './secrets.js';

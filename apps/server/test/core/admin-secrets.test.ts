@@ -37,6 +37,7 @@ async function env(seedConfig?: unknown) {
             secrets: [{ name: 'password', label: 'Password' }],
             config: z.object({
               url: z.string().default(''),
+              derived: z.number().default(0).meta({ hidden: true }),
               apiKey: z.string().optional().meta({ widget: 'secret', label: 'API key' }),
               nested: z.object({ token: z.string().optional().meta({ widget: 'secret' }) }).default({}),
             }),
@@ -86,6 +87,7 @@ describe('module secret routes', () => {
     expect(put.status).toBe(200);
     expect(put.body).not.toContain(SECRET);
     expect(await e.secrets.get('password')).toBe(SECRET);
+    expect((await e.call('root', 'GET', '/api/admin/modules')).body).not.toContain(SECRET);
     const list = await e.call('root', 'GET', '/api/admin/modules/vault/secrets');
     expect(list.body).not.toContain(SECRET);
     expect(list.json()[0]).toEqual({ name: 'password', label: 'Password', set: true });
@@ -109,7 +111,9 @@ describe('module secret routes', () => {
     expect((await e.call('root', 'PUT', '/api/admin/modules/vault/secrets/password', { value: '' })).status).toBe(422);
     expect((await e.call('root', 'PUT', '/api/admin/modules/vault/secrets/password', { value: 1 })).status).toBe(422);
     expect((await e.call('root', 'PUT', '/api/admin/modules/vault/secrets/password', { value: 'x', extra: 1 })).status).toBe(422);
-    expect((await e.call('root', 'GET', '/api/admin/modules')).json()[0]?.hasSecrets).toBe(true);
+    const list = await e.call('root', 'GET', '/api/admin/modules');
+    expect(list.json()[0]?.hasSecrets).toBe(true);
+    expect(list.json()[0]?.hasConfig).toBe(true);
   });
 
   it('never stores secret-widget fields in module_state.config nor returns them from GET/PUT config', async () => {
@@ -119,7 +123,7 @@ describe('module secret routes', () => {
     expect(put.body).not.toContain(SECRET);
     const row = e.db.prepare('SELECT config FROM module_state WHERE module_id = ?').pluck().get('vault') as string;
     expect(row).not.toContain(SECRET);
-    expect(JSON.parse(row)).toEqual({ url: 'http://x', nested: {} });
+    expect(JSON.parse(row)).toEqual({ url: 'http://x', derived: 0, nested: {} });
     expect((await e.call('root', 'GET', '/api/admin/modules/vault/config')).body).not.toContain(SECRET);
     expect(await e.secrets.get('apiKey')).toBeUndefined(); // config PUT does not write secrets
   });
@@ -129,6 +133,14 @@ describe('module secret routes', () => {
     const res = await e.call('root', 'GET', '/api/admin/modules/vault/config');
     expect(res.body).not.toContain(SECRET);
     expect(res.json().url).toBe('u');
+  });
+});
+
+describe('hidden fields and secrets-only config', () => {
+  it('hidden fields keep their stored value when the body omits them', async () => {
+    const e = await env({ url: 'u', derived: 7 });
+    expect((await e.call('root', 'PUT', '/api/admin/modules/vault/config', { url: 'new' })).status).toBe(200);
+    expect(JSON.parse(e.db.prepare('SELECT config FROM module_state WHERE module_id = ?').pluck().get('vault') as string)).toMatchObject({ url: 'new', derived: 7 });
   });
 });
 
@@ -145,5 +157,19 @@ describe('startup migration of plaintext config secrets', () => {
     expect(JSON.parse(row)).toEqual({ url: 'u', nested: {} });
     await migrateConfigSecrets(e.db, e.modules, silentLogger); // idempotent
     expect(await e.secrets.get('apiKey')).toBe(SECRET);
+  });
+});
+
+describe('config with only secrets', () => {
+  it('hasConfig is false (the secrets panel still shows)', async () => {
+    const { hasVisibleConfig } = await import('../../src/core/config-secrets.ts');
+    expect(hasVisibleConfig(z.object({ k: z.string().optional().meta({ widget: 'secret' }), lanHosts: z.array(z.string()).default([]) }))).toBe(false);
+    expect(hasVisibleConfig(z.object({ k: z.string().optional().meta({ widget: 'secret' }), a: z.string() }))).toBe(true);
+  });
+  it('non-string legacy values are moved as JSON text, not dropped', async () => {
+    const e = await env({ url: 'u', apiKey: 12345 });
+    await migrateConfigSecrets(e.db, e.modules, silentLogger);
+    expect(await e.secrets.get('apiKey')).toBe('12345');
+    expect(e.db.prepare('SELECT config FROM module_state WHERE module_id = ?').pluck().get('vault')).not.toContain('12345');
   });
 });

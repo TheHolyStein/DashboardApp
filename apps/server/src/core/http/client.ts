@@ -240,7 +240,8 @@ export function createHttp(moduleId: ModuleId, manifest: ModuleManifest, deps: H
           }
         }
         if (!d.preserveMethodAndBody) {
-          hopMethod = 'GET';
+          // A HEAD probe stays HEAD across 301/302/303 (no body is read for it, whatever the target says).
+          if (hopMethod !== 'HEAD') hopMethod = 'GET';
           body = undefined;
           delete headers['content-type'];
         }

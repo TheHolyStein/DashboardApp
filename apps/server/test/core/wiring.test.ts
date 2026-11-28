@@ -36,7 +36,7 @@ describe('start()', () => {
     const s = await boot();
     const health = await fetch(`${s.address}/api/health`);
     expect(health.status).toBe(200);
-    expect(await health.json()).toMatchObject({ ok: true, contract: 2 });
+    expect(await health.json()).toMatchObject({ ok: true, contract: 3 });
 
     const now = (): Date => new Date();
     await createUser(
