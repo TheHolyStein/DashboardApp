@@ -3,7 +3,7 @@ import type { ModuleDb, UserId } from '@dash/contract';
 import { accessLevel, effectiveRight, visibleCalendars, type CalendarRow } from './calendars.js';
 import { displayTitle, eventMarkers } from './commands/parse.js';
 import type { StoredEvent } from './events-repo.js';
-import { expand, type Occurrence } from './recurrence.js';
+import { expand, type ExpandInfo, type Occurrence } from './recurrence.js';
 
 export const OccurrenceDto = z.object({
   uid: z.string(),
@@ -130,6 +130,17 @@ export function rowsInRange(db: ModuleDb, calendarIds: string[], from: Date, to:
   );
 }
 
+function expandInfo(opts: { timeZone?: string; log?: { warn(msg: string, fields?: Record<string, unknown>): void } }): ExpandInfo {
+  const info: ExpandInfo = { truncated: false };
+  if (opts.timeZone !== undefined) info.timeZone = opts.timeZone;
+  const log = opts.log;
+  if (log) {
+    info.onUnreadable = (row, err) =>
+      log.warn('calendar: stored event is unreadable and left out', { calendarId: row.calendar_id, uid: row.uid, err: err instanceof Error ? err.message : String(err) });
+  }
+  return info;
+}
+
 /** A calendar's occurrences as seen by one user, with the private ones of other users removed. */
 export interface Seen {
   occurrence: Occurrence;
@@ -143,7 +154,7 @@ export interface Seen {
  */
 export function occurrencesFor(
   db: ModuleDb,
-  opts: { userId: UserId; level: 'view' | 'edit'; from: Date; to: Date; calendarIds?: string[]; users: UserLite[]; timeZone?: string },
+  opts: { userId: UserId; level: 'view' | 'edit'; from: Date; to: Date; calendarIds?: string[]; users: UserLite[]; timeZone?: string; log?: { warn(msg: string, fields?: Record<string, unknown>): void } },
 ): Seen[] {
   let calendars: CalendarRow[] = visibleCalendars(db, opts.userId);
   if (opts.calendarIds && opts.calendarIds.length > 0) {
@@ -163,7 +174,7 @@ export function occurrencesFor(
   );
 
   const out: Seen[] = [];
-  for (const o of expand(rows, opts.from, opts.to, undefined, opts.timeZone === undefined ? undefined : { truncated: false, timeZone: opts.timeZone })) {
+  for (const o of expand(rows, opts.from, opts.to, undefined, opts.timeZone === undefined && opts.log === undefined ? undefined : expandInfo(opts))) {
     const m = meta.get(`${o.calendarId}\u0000${o.uid}`);
     const cal = byId.get(o.calendarId);
     if (!m || !cal) continue;

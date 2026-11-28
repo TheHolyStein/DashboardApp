@@ -111,6 +111,7 @@ export function buildSnapshot(host: HostServices, inst: ModuleInstance<unknown>,
     calendarIds: s.calendarIds,
     users: users.map((u): UserLite => ({ id: u.id, handle: u.handle })),
     timeZone: tz,
+    log: host.log,
   }).filter((x) => !isPrivateFor(x));
   const dtos = seen.map((x) => x.dto).sort(sortLite);
   const nowMs = now.getTime();
@@ -200,6 +201,7 @@ export async function publishViews(host: HostServices, views: Views, now: Date):
       to: new Date(localMidnight(addDays(date, 1), tz)),
       users: lites,
       timeZone: tz,
+      log: host.log,
     });
     const events = seen
       .map((x) => x.dto)
@@ -238,6 +240,7 @@ export async function announce(host: HostServices, views: Views, now: Date): Pro
       to: new Date(nowMs + UPCOMING_WINDOW_MIN * MIN_MS),
       users: lites,
       timeZone: tz,
+      log: host.log,
     }).filter((x) => !x.dto.allDay);
 
     for (const x of seen) {

@@ -191,6 +191,7 @@ export function registerEventRoutes(r: ModuleRouter, host: HostServices, afterWr
       to: new Date(req.query.to),
       calendarIds: ids,
       users,
+      log: host.log,
       ...(timeZone === undefined ? {} : { timeZone }),
     });
     return { events: seen.map((s) => s.dto) };

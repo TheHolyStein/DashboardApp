@@ -89,7 +89,7 @@ const resourceCache = new Map<string, Resource | null>();
 const RESOURCE_CACHE_SIZE = 256;
 
 /** The parsed resource of a stored row, kept by etag (parsing and building zone tables dominate a range read); null when unreadable. Never mutated by expansion. */
-function cachedResource(row: StoredEvent, toYear: number): Resource | null {
+export function cachedResource(row: StoredEvent, toYear: number, onUnreadable?: (row: StoredEvent, err: unknown) => void): Resource | null {
   const key = row.etag === '' ? undefined : `${row.calendar_id}\u0000${row.uid}\u0000${row.etag}\u0000${toYear}`;
   if (key !== undefined && resourceCache.has(key)) {
     const hit = resourceCache.get(key) ?? null;
@@ -100,8 +100,9 @@ function cachedResource(row: StoredEvent, toYear: number): Resource | null {
   let resource: Resource | null;
   try {
     resource = readResource(row.ics, { toYear });
-  } catch {
+  } catch (err) {
     resource = null;
+    onUnreadable?.(row, err); // once per parse: later hits come from the cache
   }
   if (key !== undefined) {
     resourceCache.set(key, resource);
@@ -143,6 +144,8 @@ export interface ExpandInfo {
   truncated: boolean;
   /** In: the viewer's IANA zone. All-day and floating occurrences are matched against the window by wall clock in it (default UTC). */
   timeZone?: string;
+  /** In: called when a stored resource cannot be read (e.g. it breaks a limit added after it was stored); once per stored version. */
+  onUnreadable?: (row: StoredEvent, err: unknown) => void;
 }
 
 export function expand(events: StoredEvent[], from: Date, to: Date, max: number = MAX_OCCURRENCES, info?: ExpandInfo): Occurrence[] {
@@ -169,7 +172,7 @@ export function expand(events: StoredEvent[], from: Date, to: Date, max: number 
   const out: Occurrence[] = [];
 
   for (const row of resources.values()) {
-    const resource = cachedResource(row, toYear);
+    const resource = cachedResource(row, toYear, info?.onUnreadable);
     if (!resource) continue; // an unreadable stored resource must not take the whole range down
     const master = resource.events.find((e) => e.parsed.recurrenceId === '');
     const overrides = resource.events.filter((e) => e.parsed.recurrenceId !== '');

@@ -4,6 +4,7 @@ import {
   intlVTimezone,
   isIanaZone,
   utcToWall,
+  windowsToIana,
   wallMsOf,
   wallToUtc,
   type Zone,
@@ -87,6 +88,14 @@ function invalid(message: string): DashError {
   return new DashError('invalid', message);
 }
 
+/** A per-resource limit (rule frequency, COUNT, component or date-list caps). A feed import skips such a resource; local writes reject it. */
+export class ResourceLimitError extends DashError {
+  readonly limit = true;
+  constructor(message: string) {
+    super('invalid', message);
+  }
+}
+
 export function wallString(wallMs: number, allDay: boolean): string {
   const iso = new Date(wallMs).toISOString();
   return allDay ? iso.slice(0, 10) : iso.slice(0, 19);
@@ -109,7 +118,8 @@ export function parseWall(text: string, allDay: boolean): number {
 function zoneName(zone: Zone): string {
   if (zone.tzid === 'UTC' || zone.tzid === 'Z') return 'UTC';
   if (zone.tzid === 'floating' || !zone.tzid) return 'floating';
-  return zone.tzid;
+  // Outlook writes Windows zone names; the API and the editor speak IANA.
+  return (!isIanaZone(zone.tzid) ? windowsToIana(zone.tzid) : undefined) ?? zone.tzid;
 }
 
 function timeWall(t: ICAL.Time): number {
@@ -158,8 +168,10 @@ function parseRoot(ics: string, toYear?: number): ICAL.Component {
   const [lo, hi] = yearSpan(ics);
   for (const tzid of tzidsOf(root)) {
     if (root.getTimeZoneByID(tzid)) continue;
-    if (!isIanaZone(tzid)) throw invalid(`unknown time zone "${tzid}" and the file does not define it`);
-    const text = intlVTimezone(tzid, lo, Math.max(hi, toYear ?? hi), false);
+    // A Windows zone name the file does not define gets a table built from its IANA zone, kept under the file's own TZID.
+    const iana = isIanaZone(tzid) ? tzid : windowsToIana(tzid);
+    if (iana === undefined) throw invalid(`unknown time zone "${tzid}" and the file does not define it`);
+    const text = intlVTimezone(iana, lo, Math.max(hi, toYear ?? hi), false).replace(`TZID:${iana}`, `TZID:${tzid}`);
     root.addSubcomponent(parseComponent(text));
   }
   return root;
@@ -209,8 +221,8 @@ function readEvent(ve: ICAL.Component): ResourceEvent {
   const endWall = allDay ? endMs : utcToWall(zone, endMs);
 
   const exdates: string[] = [];
-  if (ve.getAllProperties('rrule').length > 1) throw invalid('more than one RRULE');
-  if (ve.getAllProperties('exdate').length + ve.getAllProperties('rdate').length > MAX_DATE_LIST) throw invalid('too many EXDATE / RDATE values');
+  if (ve.getAllProperties('rrule').length > 1) throw new ResourceLimitError('more than one RRULE');
+  if (ve.getAllProperties('exdate').length + ve.getAllProperties('rdate').length > MAX_DATE_LIST) throw new ResourceLimitError('too many EXDATE / RDATE values');
   for (const prop of ve.getAllProperties('exdate')) {
     for (const v of prop.getValues() as unknown[]) {
       if (!(v instanceof ICAL.Time)) throw invalid('bad EXDATE');
@@ -225,8 +237,8 @@ function readEvent(ve: ICAL.Component): ResourceEvent {
   if (rruleValue !== null && rruleValue !== undefined) {
     if (!(rruleValue instanceof ICAL.Recur) || !rruleValue.freq) throw invalid('bad RRULE');
     // A rule that fires every minute or second gives no useful calendar and costs seconds to expand.
-    if (rruleValue.freq === 'SECONDLY' || rruleValue.freq === 'MINUTELY') throw invalid('RRULE frequencies below hourly are not supported');
-    if (rruleValue.count != null && rruleValue.count > MAX_RRULE_COUNT) throw invalid(`RRULE COUNT is limited to ${MAX_RRULE_COUNT}`);
+    if (rruleValue.freq === 'SECONDLY' || rruleValue.freq === 'MINUTELY') throw new ResourceLimitError('RRULE frequencies below hourly are not supported');
+    if (rruleValue.count != null && rruleValue.count > MAX_RRULE_COUNT) throw new ResourceLimitError(`RRULE COUNT is limited to ${MAX_RRULE_COUNT}`);
     rrule = rruleValue.toString();
   }
   const hasRdate = ve.hasProperty('rdate');
@@ -275,7 +287,7 @@ export function readResource(ics: string, opts: { toYear?: number } = {}): Resou
   const root = parseRoot(ics, opts.toYear);
   const vevents = root.getAllSubcomponents('vevent');
   if (vevents.length === 0) throw invalid('no VEVENT in the calendar data');
-  if (vevents.length > MAX_RESOURCE_EVENTS) throw invalid(`a resource may hold at most ${MAX_RESOURCE_EVENTS} components`);
+  if (vevents.length > MAX_RESOURCE_EVENTS) throw new ResourceLimitError(`a resource may hold at most ${MAX_RESOURCE_EVENTS} components`);
   const events: ResourceEvent[] = [];
   const seen = new Set<string>();
   try {
@@ -477,8 +489,9 @@ export const MAX_FEED_EVENTS = 5000;
 /**
  * Splits a whole calendar feed into one VCALENDAR per UID (master and overrides together, with the VTIMEZONEs they
  * use). Throws DashError('invalid') when any part of it cannot be read, or it holds more than `MAX_FEED_EVENTS` events.
+ * A resource that breaks a per-resource limit (`ResourceLimitError`) is left out and reported in `skipped`.
  */
-export function splitFeed(ics: string): Array<{ uid: string; ics: string }> {
+export function splitFeed(ics: string, skipped?: Array<{ uid: string; reason: string }>): Array<{ uid: string; ics: string }> {
   const root = parseRoot(ics);
   const vevents = root.getAllSubcomponents('vevent');
   if (vevents.length > MAX_FEED_EVENTS) throw invalid(`the feed has more than ${MAX_FEED_EVENTS} events`);
@@ -502,7 +515,16 @@ export function splitFeed(ics: string): Array<{ uid: string; ics: string }> {
     }
     for (const ve of list) cal.addSubcomponent(new ICAL.Component(ve.toJSON() as [string, unknown[], unknown[]]));
     const text = cal.toString();
-    readResource(text); // every resource must be readable, or nothing is imported
+    try {
+      readResource(text); // every resource must be readable, or nothing is imported
+    } catch (e) {
+      // One resource over a per-resource limit must not freeze the whole subscription: leave that UID out.
+      if (e instanceof ResourceLimitError) {
+        skipped?.push({ uid, reason: e.message });
+        continue;
+      }
+      throw e;
+    }
     out.push({ uid, ics: text });
   }
   return out;
