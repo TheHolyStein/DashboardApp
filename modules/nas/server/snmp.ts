@@ -109,7 +109,7 @@ export function mapSnmp(scalars: SnmpVarbind[], disks: SnmpVarbind[], raids: Snm
 export function createSnmpAdapter(snmp: HostSnmp): NasAdapter {
   return {
     async read(host: HostServices, cfg: Config): Promise<NasReading> {
-      const target = cfg.lanHosts[0];
+      const target = cfg.address;
       if (!target) throw new DashError('invalid', 'NAS address is not configured');
       const community = await host.secrets.get('community');
       if (!community) throw new DashError('invalid', 'SNMP community is not set');

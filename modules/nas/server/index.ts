@@ -40,7 +40,7 @@ function createServer() {
 
   const hintFor = async (host: HostServices, cfg: Config): Promise<SetupHint | null> => {
     if (cfg.adapter === 'snmp') return 'snmpPending';
-    if (!cfg.lanHosts[0]) return 'host';
+    if (!cfg.address) return 'host';
     if (cfg.allowSelfSigned) return 'selfSigned';
     if (cfg.account === '') return 'account';
     if (!(await host.secrets.get('password'))) return 'password';
@@ -126,7 +126,7 @@ function createServer() {
     let reading: NasReading;
     try {
       // The adapter holds a session id and the API map: start over when the device or account changes.
-      const key = JSON.stringify([cfg.lanHosts[0], cfg.port, cfg.https, cfg.account]);
+      const key = JSON.stringify([cfg.address, cfg.port, cfg.https, cfg.account]);
       if (!adapter || key !== adapterKey) {
         adapter = createDsmAdapter();
         adapterKey = key;

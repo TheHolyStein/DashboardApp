@@ -8,7 +8,7 @@ export const PASSWORD = 'hunter2-NAS-pw';
 export const HOST = '192.168.1.20';
 
 export const nasConfig = (over: Partial<Config> = {}): Config =>
-  configSchema.parse({ lanHosts: [HOST], account: 'dash-ro', ...over });
+  configSchema.parse({ address: HOST, account: 'dash-ro', ...over });
 
 export interface Calls {
   login: number;

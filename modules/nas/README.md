@@ -14,7 +14,7 @@ Health, storage usage and disk status of a Synology NAS, polled over the DSM Web
 1. In DSM create a user (for example `dash-ro`) that is **not** in the administrators group, has no shared-folder access,
    and is allowed to use the DSM application. Give it a strong password. Reading storage and system info needs only that.
    If DSM refuses the account, add it to the `users` group only; never use an admin account.
-2. Module config: NAS address (one entry, stored as `lanHosts`), port (5001 for HTTPS, 5000 for HTTP), `https`, account.
+2. Module config: NAS address (`address`; `lanHosts` is derived from it), port (5001 for HTTPS, 5000 for HTTP), `https`, account.
 3. The password is read from the module secret `password` (SNMP: `community`). It is never part of the config, a snapshot or a log.
    See `CONTRACT-REQUEST.md` for the open question of how the settings UI stores module secrets.
 

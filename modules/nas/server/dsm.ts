@@ -110,7 +110,7 @@ export function createDsmAdapter(): NasAdapter {
   const form = (params: Record<string, string>): string => new URLSearchParams(params).toString();
 
   async function post(host: HostServices, cfg: Config, path: string, params: Record<string, string>): Promise<Envelope> {
-    const target = cfg.lanHosts[0];
+    const target = cfg.address;
     if (!target) throw new DashError('invalid', 'NAS address is not configured');
     const url = `${cfg.https ? 'https' : 'http'}://${target}:${cfg.port}/webapi/${path}`;
     // POST with a form body, so the password and the session id never appear in a URL (and so never in a log).

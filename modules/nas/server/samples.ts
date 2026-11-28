@@ -34,7 +34,8 @@ export function record(db: ModuleDb, now: Date, rows: Array<{ series: string; v:
 
 /**
  * Rolls raw rows into minute averages and minute rows into hour averages, then drops what aged out
- * (raw 24 h, minutes 30 d, hours 365 d). Cut-offs are aligned to the bucket size, so a bucket is never half deleted
+ * (raw 24 h, minutes 30 d, hours 365 d). Everything not yet rolled up is rolled up first (no lower bound), so a long
+ * downtime loses nothing. Cut-offs are aligned to the bucket size, so a bucket is never half deleted
  * and recomputing a bucket is always safe (idempotent).
  */
 export function compact(db: ModuleDb, now: Date): void {
@@ -43,17 +44,18 @@ export function compact(db: ModuleDb, now: Date): void {
   const minCut = floor(t - MINUTE_KEEP_MS, HOUR);
   const hourCut = floor(t - HOUR_KEEP_MS, HOUR);
   db.transaction(() => {
+    // Bucket widths are inlined constants: a bound JS number is a REAL to SQLite and would make `t / ?` fractional.
     db.run(
       `INSERT OR REPLACE INTO m_nas_samples (series, res, t, v)
-       SELECT series, 60, (t / ?) * ?, AVG(v) FROM m_nas_samples
-       WHERE res = 0 AND t >= ? AND t < ? GROUP BY series, t / ?`,
-      [MIN, MIN, rawCut, floor(t, MIN), MIN],
+       SELECT series, 60, (t / ${MIN}) * ${MIN}, AVG(v) FROM m_nas_samples
+       WHERE res = 0 AND t < ? GROUP BY series, t / ${MIN}`,
+      [floor(t, MIN)],
     );
     db.run(
       `INSERT OR REPLACE INTO m_nas_samples (series, res, t, v)
-       SELECT series, 3600, (t / ?) * ?, AVG(v) FROM m_nas_samples
-       WHERE res = 60 AND t >= ? AND t < ? GROUP BY series, t / ?`,
-      [HOUR, HOUR, minCut, floor(t, HOUR), HOUR],
+       SELECT series, 3600, (t / ${HOUR}) * ${HOUR}, AVG(v) FROM m_nas_samples
+       WHERE res = 60 AND t < ? GROUP BY series, t / ${HOUR}`,
+      [floor(t, HOUR)],
     );
     db.run('DELETE FROM m_nas_samples WHERE res = 0 AND t < ?', [rawCut]);
     db.run('DELETE FROM m_nas_samples WHERE res = 60 AND t < ?', [minCut]);

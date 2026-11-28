@@ -49,7 +49,7 @@ describe('snmp adapter', () => {
 
   it('needs an address and a community string', async () => {
     const host = createMockHost(manifest);
-    await expect(createSnmpAdapter(fakeSnmp()).read(host, nasConfig({ lanHosts: [] }))).rejects.toMatchObject({ code: 'invalid' });
+    await expect(createSnmpAdapter(fakeSnmp()).read(host, nasConfig({ address: '' }))).rejects.toMatchObject({ code: 'invalid' });
     await expect(createSnmpAdapter(fakeSnmp()).read(host, nasConfig())).rejects.toMatchObject({ code: 'invalid' });
   });
 });

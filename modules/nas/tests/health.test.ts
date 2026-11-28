@@ -119,7 +119,7 @@ describe('health job', () => {
 
   it('missing config → needsSetup', async () => {
     const cases: Array<[Partial<Config>, string | null | undefined, SetupHint]> = [
-      [{ lanHosts: [] }, undefined, 'host'],
+      [{ address: '' }, undefined, 'host'],
       [{ account: '' }, undefined, 'account'],
       [{}, null, 'password'],
       [{ allowSelfSigned: true }, undefined, 'selfSigned'],
@@ -173,7 +173,7 @@ describe('health job', () => {
     await job('health');
     expect(calls.login).toBe(1);
     let expected = 1;
-    for (const change of [{ account: 'other' }, { lanHosts: ['192.168.1.21'] }, { port: 5555 }, { https: false }]) {
+    for (const change of [{ account: 'other' }, { address: '192.168.1.21' }, { port: 5555 }, { https: false }]) {
       host.setConfig(nasConfig(change));
       await job('health');
       await job('health');
@@ -186,7 +186,7 @@ describe('health job', () => {
     host.respond(/.*/, new Error('ECONNREFUSED'));
     for (let i = 0; i < 3; i++) await job('health').catch(() => undefined);
     expect(await host.store.get('offline')).toBe(true);
-    host.setConfig(nasConfig({ lanHosts: [] }));
+    host.setConfig(nasConfig({ address: '' }));
     await job('health');
     expect(await host.store.get('offline')).toBe(false);
     host.setConfig(nasConfig());
