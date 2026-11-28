@@ -61,6 +61,34 @@ describe('Tile', () => {
   });
 });
 
+describe('Tile for the owner', () => {
+  test('shows the owner’s private items from the items route, with the same settings applied', async () => {
+    const api = fakeApi({
+      get: vi.fn(() =>
+        Promise.resolve({
+          items: [
+            wire({ id: 'p1', title: 'Private trip', days: 3, nextDate: '2026-12-01', mine: true }),
+            wire({ id: 'p2', title: 'Private birthday', kind: 'birthday', days: 5, nextDate: '2026-12-03', turns: 40, mine: true }),
+          ],
+        }),
+      ),
+    });
+    const root = show(client.Tile, { ...common, data: fixture, level: 'view', settings: { max: 4, show: 'countdowns' }, api: asApi(api) });
+    await settle();
+    expect(api.get).toHaveBeenCalledWith('/items');
+    const titles = [...root.querySelectorAll('li [data-user]')].map((e) => e.textContent);
+    expect(titles).toEqual(['Private trip']);
+  });
+
+  test('a non-owner never calls the items route', async () => {
+    const api = fakeApi();
+    const root = show(client.Tile, { ...common, data: fixture, level: 'view', isOwner: false, api: asApi(api) });
+    await settle();
+    expect(api.get).not.toHaveBeenCalled();
+    expect(root.querySelectorAll('li')).toHaveLength(3);
+  });
+});
+
 describe('Detail', () => {
   test('a non-owner sees the snapshot and no caller route is called', async () => {
     const api = fakeApi();

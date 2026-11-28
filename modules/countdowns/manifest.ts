@@ -42,7 +42,7 @@ export default defineManifest({
   name: 'Countdowns',
   description: 'Days until your next dates, and birthdays with the age they turn and reminders.',
   version: '0.1.0',
-  icon: 'countdown',
+  icon: 'timer',
   scope: 'shared',
   multiInstance: true,
   tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 6 } },

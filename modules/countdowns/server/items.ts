@@ -85,15 +85,13 @@ export function localHourAt(instant: Date, timeZone: string): number {
   return partsIn(instant, timeZone).hour;
 }
 
-export interface ViewerZone {
-  ownerId: string;
-  timeZone: string;
+/**
+ * The instance owner's settings for the snapshot. The snapshot is pushed to every viewer of a shared page, so it carries
+ * shared items only; the owner's private items reach the owner through the items route.
+ */
+export interface SnapshotView {
   show: 'all' | 'birthdays' | 'countdowns';
   max: number;
-}
-
-function visibleTo(item: Pick<Item, 'visibility' | 'ownerId'>, userId: string): boolean {
-  return item.visibility === 'shared' || item.ownerId === userId;
 }
 
 /** A row in the order the tile lists it: soonest first, then by title. */
@@ -121,16 +119,16 @@ export function wireOf(item: Item, viewerId: string, today: string): WireItem {
 }
 
 /**
- * The tile snapshot of one instance, built from its owner's point of view: the owner's own items and shared ones that
- * have not passed yet, soonest first, capped at `max`. Key order is fixed so the pusher can compare JSON text.
+ * The tile snapshot of one instance: shared items that have not passed yet, soonest first, capped at `max`. Key order is
+ * fixed so the pusher can compare JSON text.
  */
-export function snapshotFor(items: Item[], viewer: ViewerZone, today: string): Snapshot {
+export function snapshotFor(items: Item[], view: SnapshotView, today: string): Snapshot {
   const rows = items
-    .filter((i) => visibleTo(i, viewer.ownerId) && (viewer.show === 'all' || (viewer.show === 'birthdays' ? i.kind === 'birthday' : i.kind === 'countdown')))
-    .map((i) => wireOf(i, viewer.ownerId, today))
+    .filter((i) => i.visibility === 'shared' && (view.show === 'all' || (view.show === 'birthdays' ? i.kind === 'birthday' : i.kind === 'countdown')))
+    .map((i) => wireOf(i, i.ownerId ?? '', today))
     .filter((w) => w.days >= 0)
     .sort(byNext)
-    .slice(0, viewer.max);
+    .slice(0, view.max);
   return {
     items: rows.map((w) => ({
       id: w.id,

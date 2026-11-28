@@ -55,38 +55,39 @@ describe('dates', () => {
 });
 
 describe('snapshot', () => {
-  const base = { id: 'x', ownerId: 'u2', visibility: 'private' as const, icon: 'birthday', sourceKey: null, createdAt: '2026-01-01T00:00:00Z' };
+  const base = { id: 'x', ownerId: 'u2', visibility: 'shared' as const, icon: 'calendar', sourceKey: null, createdAt: '2026-01-01T00:00:00Z' };
 
-  it('turns = year − year_of_birth, using the occurrence year', () => {
+  it('turns = year − year_of_birth', () => {
     const snap = snapshotFor(
       [{ ...base, id: 'b1', kind: 'birthday', title: 'Mia', date: '1990-03-05', yearOfBirth: 1990, yearly: true }],
-      { ownerId: 'u2', timeZone: 'UTC', show: 'all', max: 4 },
+      { show: 'all', max: 4 },
       TODAY,
     );
-    expect(snap.items).toEqual([{ id: 'b1', title: 'Mia', icon: 'birthday', date: '2027-03-05', days: 97, kind: 'birthday', turns: 37 }]);
+    expect(snap.items).toEqual([{ id: 'b1', title: 'Mia', icon: 'calendar', date: '2027-03-05', days: 97, kind: 'birthday', turns: 37 }]);
   });
 
   it('shows birthdays, countdowns or both, sorted by days and capped at max', () => {
     const items = [
-      { ...base, id: 'c1', kind: 'countdown' as const, title: 'Trip', icon: 'countdown', date: '2026-12-10', yearOfBirth: null, yearly: false },
-      { ...base, id: 'c2', kind: 'countdown' as const, title: 'Gone', icon: 'countdown', date: '2026-11-27', yearOfBirth: null, yearly: false },
-      { ...base, id: 'b2', kind: 'birthday' as const, title: 'Ola', date: '1980-11-30', yearOfBirth: 1980, yearly: true },
+      { ...base, id: 'c1', kind: 'countdown' as const, title: 'Trip', icon: 'timer', date: '2026-12-10', yearOfBirth: null, yearly: false },
+      { ...base, id: 'c2', kind: 'countdown' as const, title: 'Gone', icon: 'timer', date: '2026-11-27', yearOfBirth: null, yearly: false },
+      { ...base, id: 'b2', kind: 'birthday' as const, title: 'Ola', icon: 'calendar', date: '1980-11-30', yearOfBirth: 1980, yearly: true },
     ];
     const ids = (show: 'all' | 'birthdays' | 'countdowns', max = 4) =>
-      snapshotFor(items, { ownerId: 'u2', timeZone: 'UTC', show, max }, TODAY).items.map((i) => i.id);
+      snapshotFor(items, { show, max }, TODAY).items.map((i) => i.id);
     expect(ids('all')).toEqual(['b2', 'c1']); // c2 passed yesterday: not listed
     expect(ids('birthdays')).toEqual(['b2']);
     expect(ids('countdowns')).toEqual(['c1']);
     expect(ids('all', 1)).toEqual(['b2']);
   });
 
-  it('the instance owner sees their private items and shared ones, not other private items', () => {
+  it('private items never enter the snapshot, not even the owner’s own', () => {
     const items = [
-      { ...base, id: 'p1', kind: 'countdown' as const, title: 'Mine', icon: 'countdown', date: '2026-12-01', yearOfBirth: null, yearly: false },
-      { ...base, id: 'p2', ownerId: 'u1', kind: 'countdown' as const, title: 'Theirs', icon: 'countdown', date: '2026-12-01', yearOfBirth: null, yearly: false },
-      { ...base, id: 's1', ownerId: 'u1', visibility: 'shared' as const, kind: 'countdown' as const, title: 'Shared', icon: 'countdown', date: '2026-12-01', yearOfBirth: null, yearly: false },
+      { ...base, visibility: 'private' as const, id: 'p1', kind: 'countdown' as const, title: 'Mine', icon: 'timer', date: '2026-12-01', yearOfBirth: null, yearly: false },
+      { ...base, visibility: 'private' as const, id: 'p2', ownerId: 'u1', kind: 'countdown' as const, title: 'Theirs', icon: 'timer', date: '2026-12-01', yearOfBirth: null, yearly: false },
+      { ...base, id: 's1', ownerId: 'u1', kind: 'countdown' as const, title: 'Shared', icon: 'timer', date: '2026-12-01', yearOfBirth: null, yearly: false },
+      { ...base, id: 'h1', ownerId: null, kind: 'countdown' as const, title: 'Household', icon: 'timer', date: '2026-12-02', yearOfBirth: null, yearly: false },
     ];
-    expect(snapshotFor(items, { ownerId: 'u2', timeZone: 'UTC', show: 'all', max: 10 }, TODAY).items.map((i) => i.id)).toEqual(['p1', 's1']);
+    expect(snapshotFor(items, { show: 'all', max: 10 }, TODAY).items.map((i) => i.id)).toEqual(['s1', 'h1']);
   });
 });
 
@@ -130,8 +131,61 @@ describe('items routes', () => {
   });
 });
 
+describe('fix round 1 rules', () => {
+  it('a non-yearly countdown dated in the past is refused with 422', async () => {
+    const { router } = await setup();
+    expect((await router.call('POST', '/items', { ...edit('u2'), body: { kind: 'countdown', title: 'Old', date: '2026-11-27' } })).status).toBe(422);
+    const made = (await router.call('POST', '/items', { ...edit('u2'), body: { kind: 'countdown', title: 'Yearly', date: '2026-11-01', yearly: true } })).status;
+    expect(made).toBe(200);
+    expect((await router.call('PATCH', '/items/none', { ...edit('u2'), body: { date: '2026-11-01' } })).status).toBe(404);
+  });
+
+  it('icons must be theme icon keys', async () => {
+    const { router } = await setup();
+    expect((await router.call('POST', '/items', { ...edit('u2'), body: { kind: 'countdown', title: 'x', date: '2026-12-01', icon: 'not-an-icon' } })).status).toBe(422);
+    const ok = await router.call('POST', '/items', { ...edit('u2'), body: { kind: 'countdown', title: 'x', date: '2026-12-01' } });
+    expect(ok.body).toMatchObject({ icon: 'timer' });
+    const bday = await router.call('POST', '/items', { ...edit('u2'), body: { kind: 'birthday', title: 'y', date: '1990-03-05' } });
+    expect(bday.body).toMatchObject({ icon: 'calendar' });
+  });
+
+  it('the pushed snapshot carries no private items', async () => {
+    const { host, router } = await setup();
+    await router.call('POST', '/items', { ...edit('u2'), body: { kind: 'countdown', title: 'Private', date: '2026-12-01' } });
+    await router.call('POST', '/items', { ...edit('u2'), body: { kind: 'countdown', title: 'Public', date: '2026-12-02', visibility: 'shared' } });
+    const last = host.pushed.filter((p) => p.instanceId === 'i1').pop()?.data as { items: Array<{ title: string }> };
+    expect(last.items.map((i) => i.title)).toEqual(['Public']);
+  });
+
+  it('a sent reminder is remembered across a restart', async () => {
+    const { host, router } = await setup(new Date('2027-02-28T07:00:00Z'));
+    await router.call('POST', '/items', { ...edit('u2'), body: { kind: 'birthday', title: 'Leap', date: '2000-02-29' } });
+    await runRefresh(host);
+    expect(host.notified).toHaveLength(1);
+    const restarted = await createMockHostWithSetup(server, {
+      now: new Date('2027-02-28T08:00:00Z'),
+      prepare: (h) => {
+        h.setUsers(USERS);
+        h.setInstances([{ id: 'i1', ownerId: 'u2', pageId: 'p1', settings: {} }]);
+      },
+    });
+    // carry the saved store and rows over to the restarted host
+    await restarted.store.set('reminded', await host.store.get('reminded'));
+    restarted.store.db.run('DELETE FROM m_countdowns_items');
+    for (const row of host.store.db.all<Record<string, unknown>>('SELECT * FROM m_countdowns_items')) {
+      restarted.store.db.run(
+        'INSERT INTO m_countdowns_items (id, owner_id, visibility, kind, title, icon, date, year_of_birth, yearly, source_key, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+        [row['id'], row['owner_id'], row['visibility'], row['kind'], row['title'], row['icon'], row['date'], row['year_of_birth'], row['yearly'], row['source_key'], row['created_at']],
+      );
+    }
+    await server.setup!(restarted);
+    await runRefresh(restarted);
+    expect(restarted.notified).toHaveLength(0);
+  });
+});
+
 describe('countdown.request', () => {
-  it('upserts by sourceKey and updates in place', async () => {
+  it('request with same sourceKey updates', async () => {
     const { host } = await setup();
     await server.on!['countdown.request']!({ sourceKey: 'cal:1', title: 'Launch', at: '2026-12-24T18:00:00Z' }, host);
     await server.on!['countdown.request']!({ sourceKey: 'cal:1', title: 'Launch day', at: '2026-12-25' }, host);
@@ -140,7 +194,7 @@ describe('countdown.request', () => {
     expect(host.pushed.length).toBeGreaterThan(0);
   });
 
-  it('a passed countdown is removed the day after it passes', async () => {
+  it('passed countdown removed next day', async () => {
     const { host } = await setup(new Date('2026-11-27T09:00:00Z'));
     await server.on!['countdown.request']!({ sourceKey: 'cal:2', title: 'Party', at: '2026-11-27' }, host);
     await runRefresh(host);

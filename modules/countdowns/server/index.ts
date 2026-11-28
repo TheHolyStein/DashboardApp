@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { DashError, type HostServices, type ModuleDb } from '@dash/contract';
+import { DashError, ICON_KEYS, type HostServices, type ModuleDb } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { settings, type Snapshot, type WireItem } from '../manifest.js';
+import manifest, { settings, type WireItem } from '../manifest.js';
 import {
   allItems,
   byNext,
@@ -22,20 +22,23 @@ import {
 
 const REMIND_HOUR = 8;
 const REMIND_BEFORE_DAYS = [0, 7];
-const ICON = /^[a-z][a-z0-9-]{0,31}$/;
+const REMINDED_KEY = 'reminded';
+const Icon = z.enum(ICON_KEYS);
 
 const DateField = z.string().refine(isDate, 'not a calendar date (YYYY-MM-DD)');
+/** Countdowns default to a timer, birthdays to a calendar. */
+const defaultIcon = (kind: 'countdown' | 'birthday'): string => (kind === 'birthday' ? 'calendar' : 'timer');
 const NewItem = z.object({
   kind: z.enum(['countdown', 'birthday']),
   title: z.string().trim().min(1).max(80),
-  icon: z.string().regex(ICON).optional(),
+  icon: Icon.optional(),
   date: DateField,
   yearly: z.boolean().optional(),
   visibility: z.enum(['private', 'shared']).default('private'),
 });
 const PatchItem = z.object({
   title: z.string().trim().min(1).max(80).optional(),
-  icon: z.string().regex(ICON).optional(),
+  icon: Icon.optional(),
   date: DateField.optional(),
   yearly: z.boolean().optional(),
   visibility: z.enum(['private', 'shared']).optional(),
@@ -45,7 +48,7 @@ type User = Awaited<ReturnType<HostServices['users']>>[number];
 
 interface State {
   pusher: SnapshotPusher;
-  /** Reminders already sent, key -> the day they were for. Pruned by the job. */
+  /** Reminders already sent, key -> the day they were for. Pruned by the job and persisted in the store. */
   sent: Map<string, string>;
 }
 
@@ -75,14 +78,11 @@ function createServer() {
     const [instances, users] = await wait(Promise.all([host.instances(), host.users()]));
     const now = host.now();
     const items = allItems(host.store.db); // one synchronous read
-    const built = instances.map((inst) => {
+    for (const inst of instances) {
       const zone = zoneOf(users, inst.ownerId);
       const s = settingsOf(inst.settings);
-      const snap: Snapshot = snapshotFor(items, { ownerId: inst.ownerId, timeZone: zone, show: s.show, max: s.max }, dayOf(now, zone));
-      return { inst, snap };
-    });
-    const live = new Set((await wait(host.instances())).map((i) => i.id));
-    for (const { inst, snap } of built) if (live.has(inst.id)) need().pusher.push(inst.id, snap);
+      need().pusher.push(inst.id, snapshotFor(items, { show: s.show, max: s.max }, dayOf(now, zone)));
+    }
   };
 
   /** Only the owner (or an admin, for household items) may change an item they can see. */
@@ -116,8 +116,9 @@ function createServer() {
       CREATE INDEX m_countdowns_items_owner ON m_countdowns_items (owner_id, visibility);`,
       },
     ],
-    setup(host) {
-      state = { pusher: createSnapshotPusher(host), sent: new Map() };
+    async setup(host) {
+      const saved = (await host.store.get<Record<string, string>>(REMINDED_KEY)) ?? {};
+      state = { pusher: createSnapshotPusher(host), sent: new Map(Object.entries(saved)) };
     },
 
     jobs: {
@@ -134,6 +135,8 @@ function createServer() {
         });
 
         const sent = need().sent;
+        const sizeBefore = sent.size;
+        let sentChanged = false;
         for (const item of allItems(db)) {
           if (item.kind !== 'birthday') continue;
           const zone = zoneForItem(users, item);
@@ -146,6 +149,7 @@ function createServer() {
             const key = `${item.id}:${occurrence}:${before}`;
             if (sent.has(key)) continue;
             sent.set(key, today);
+            sentChanged = true;
             host.notify({
               level: 'info',
               title: before === 0 ? `Birthday today: ${item.title}` : `Birthday in ${before} days: ${item.title}`,
@@ -159,6 +163,7 @@ function createServer() {
         }
         const keepFrom = addDays(dayOf(now, homeZoneOf(users)), -2);
         for (const [key, day] of sent) if (day < keepFrom) sent.delete(key);
+        if (sent.size !== sizeBefore || sentChanged) await abortable(signal, host.store.set(REMINDED_KEY, Object.fromEntries(sent)));
 
         await pushAll(host, signal);
       },
@@ -179,7 +184,7 @@ function createServer() {
           visibility: 'shared',
           kind: 'countdown',
           title: req.title.trim().slice(0, 80) || 'Countdown',
-          icon: 'countdown',
+          icon: 'timer',
           date,
           yearOfBirth: null,
           yearly: false,
@@ -216,6 +221,7 @@ function createServer() {
         const { today } = await todayFor(req.user.id);
         const birthday = b.kind === 'birthday';
         if (birthday && b.date >= today) throw new DashError('invalid', 'a birthday must be in the past');
+        if (!birthday && !(b.yearly ?? false) && b.date < today) throw new DashError('invalid', 'a countdown must be in the future');
         const now = host.now();
         const id = newId(now);
         insertItem(db, {
@@ -224,7 +230,7 @@ function createServer() {
           visibility: b.visibility,
           kind: b.kind,
           title: b.title,
-          icon: b.icon ?? b.kind,
+          icon: b.icon ?? defaultIcon(b.kind),
           date: b.date,
           yearOfBirth: birthday ? Number(b.date.slice(0, 4)) : null,
           yearly: birthday ? true : (b.yearly ?? false),
@@ -245,12 +251,14 @@ function createServer() {
         const date = b.date ?? item.date;
         const birthday = item.kind === 'birthday';
         if (birthday && date >= today) throw new DashError('invalid', 'a birthday must be in the past');
+        const yearly = birthday ? true : (b.yearly ?? item.yearly);
+        if (!birthday && !yearly && date < today) throw new DashError('invalid', 'a countdown must be in the future');
         updateItem(db, item.id, {
           title: b.title ?? item.title,
           icon: b.icon ?? item.icon,
           date,
           yearOfBirth: birthday ? Number(date.slice(0, 4)) : null,
-          yearly: birthday ? true : (b.yearly ?? item.yearly),
+          yearly,
           visibility: item.ownerId === null ? 'shared' : (b.visibility ?? item.visibility),
         });
         await pushAll(host);
