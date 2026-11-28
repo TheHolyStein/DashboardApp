@@ -3,8 +3,9 @@
   // A headline click marks it read and opens the detail pane on that item. On a shared page (not the owner) the
   // headlines are plain text: read state is the owner's, shown read-only from the snapshot.
   import type { TileProps } from '@dash/contract';
-  import type { Settings, Snapshot } from '../manifest.js';
-  import { imageSrc, relativeTime } from './format.js';
+  import { untrack } from 'svelte';
+  import type { ItemsData, Settings, Snapshot } from '../manifest.js';
+  import { accepts, imageSrc, relativeTime } from './format.js';
 
   let { data, settings, size, isOwner, t, api, openDetail, stale }: TileProps<Snapshot, Settings> = $props();
 
@@ -14,22 +15,30 @@
     return () => clearInterval(timer);
   });
 
-  let marked = $state.raw<ReadonlySet<string>>(new Set());
+  // {epoch, rev, data} is the single source of truth: pushes and the answer of a read call are applied only when not older.
+  let held = $state.raw<Snapshot | undefined>(untrack(() => data));
+  $effect(() => {
+    const incoming = data;
+    if (incoming && accepts(untrack(() => held), incoming)) held = incoming;
+  });
   let failed = $state(false);
 
-  const needsSetup = $derived(data?.needsSetup === true);
-  const items = $derived(data && !data.needsSetup ? data.items : undefined);
+  const needsSetup = $derived(held?.needsSetup === true);
+  const items = $derived(held && !held.needsSetup ? held.items : undefined);
   const roomy = $derived(size.h >= 3);
   const shown = $derived((items ?? []).slice(0, Math.max(1, Math.min(settings?.count ?? 8, size.h * 2))));
   const showImages = $derived(settings?.showImages === true && size.w >= 3);
-  const isRead = (id: string, read: boolean): boolean => read || marked.has(id);
 
   async function open(id: string, read: boolean): Promise<void> {
     failed = false;
-    if (!isRead(id, read)) {
+    if (!read) {
       try {
-        await api.post('/read', { ids: [id] });
-        marked = new Set([...marked, id]);
+        const res = await api.post<ItemsData>('/read', { ids: [id] });
+        const current = held;
+        if (current && !current.needsSetup && accepts(current, res)) {
+          const readIds = new Set(res.items.filter((i) => i.read).map((i) => i.id));
+          held = { epoch: res.epoch, rev: res.rev, items: current.items.map((i) => ({ ...i, read: i.read || readIds.has(i.id) })) };
+        }
       } catch {
         failed = true; // a rejected promise in a handler is not caught by a boundary
       }
@@ -47,7 +56,7 @@
     {:else}
       <ul>
         {#each shown as item (item.id)}
-          {@const read = isRead(item.id, item.read)}
+          {@const read = item.read}
           {@const src = showImages ? imageSrc(item.imageHash, true) : null}
           <li class:read>
             {#if src}<img {src} alt="" width="48" height="48" loading="lazy" decoding="async" />{/if}

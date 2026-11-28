@@ -41,11 +41,18 @@ export interface FeedItem {
 }
 
 export type TileItem = Pick<FeedItem, 'id' | 'feedTitle' | 'title' | 'publishedAt' | 'imageHash'> & { summary: string; read: boolean };
-/** What the tile needs: the newest items (read state is the tile owner's). */
-export type Snapshot = { needsSetup: true } | { needsSetup?: undefined; items: TileItem[] };
+/** Names a boot and a per-owner revision; a client applies a payload of a new epoch always, of the same epoch when `rev` is not lower. */
+export interface Stamp {
+  epoch: string;
+  rev: number;
+}
+
+/** What the tile needs: the newest items (read state is the tile owner's). `rev` is the owner's counter. */
+export type Snapshot = Stamp & ({ needsSetup: true } | { needsSetup?: undefined; items: TileItem[] });
 
 /** Body of `GET /items`: reader list for the calling user, with the per-feed fetch state. */
-export interface ItemsData {
+/** `rev` is the caller's own counter (unrelated to the snapshot's unless the caller owns the instance). */
+export interface ItemsData extends Stamp {
   items: Array<FeedItem & { read: boolean }>;
   feeds: Array<{ url: string; title: string; error: boolean }>;
 }

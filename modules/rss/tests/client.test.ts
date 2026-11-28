@@ -4,6 +4,7 @@ import { runClientContractSuite } from '@dash/module-kit/client';
 import { loadFixture } from '@dash/module-kit/testing';
 import type { DetailProps, ModuleApi, SettingsProps, TileProps } from '@dash/contract';
 import { identityT } from '@dash/ui';
+import { cleanup, render as tlRender } from '@testing-library/svelte';
 import client from '../client/index.js';
 import { settings as settingsSchema, type ItemsData, type Settings, type Snapshot } from '../manifest.js';
 
@@ -13,9 +14,16 @@ runClientContractSuite(client, { moduleDir, tileFixture: 'tile' });
 const snapshot = loadFixture<Snapshot>(moduleDir, 'tile');
 const defaults = settingsSchema.parse({});
 const FIRST = '1'.repeat(64);
+const readAnswer = (rev: number, epoch = 'e1'): ItemsData => ({
+  epoch,
+  rev,
+  items: [{ id: FIRST, feedTitle: 'Example News', title: 'Council approves new bike lanes', link: null, summary: '', publishedAt: null, imageHash: null, read: true }],
+  feeds: [],
+});
 
 const mounted: Array<() => void> = [];
 afterEach(() => {
+  cleanup();
   for (const u of mounted.splice(0)) u();
   document.body.replaceChildren();
 });
@@ -104,11 +112,38 @@ describe('Tile', () => {
   it('headline click marks read', async () => {
     const calls: Call[] = [];
     const opened: Array<Record<string, string> | undefined> = [];
-    const el = render(client.Tile, tileProps({ api: fakeApi(calls), openDetail: (p) => opened.push(p) }));
+    const el = render(client.Tile, tileProps({ api: fakeApi(calls, { 'POST /read': readAnswer(2) }), openDetail: (p) => opened.push(p) }));
     el.querySelector<HTMLButtonElement>('button.headline')?.click();
     await settle();
     expect(calls).toEqual([{ method: 'POST', path: '/read', body: { ids: [FIRST] } }]);
     expect(opened).toEqual([{ item: FIRST }]);
+    expect(el.querySelectorAll('.dot')).toHaveLength(1);
+  });
+
+  it('a stale push (lower rev) is ignored, an equal or newer one applied, a new epoch always wins', async () => {
+    const mk = (epoch: string, rev: number, read: boolean): Snapshot => ({
+      epoch,
+      rev,
+      items: [{ id: FIRST, feedTitle: 'F', title: 'Headline', publishedAt: null, imageHash: null, summary: '', read }],
+    });
+    const { container, rerender } = tlRender(client.Tile, { props: tileProps({ data: mk('e1', 5, true) }) });
+    const dots = (): number => container.querySelectorAll('.dot').length;
+    expect(dots()).toBe(0);
+    await rerender(tileProps({ data: mk('e1', 4, false) })); // older: ignored
+    expect(dots()).toBe(0);
+    await rerender(tileProps({ data: mk('e1', 5, false) })); // equal: applied
+    expect(dots()).toBe(1);
+    await rerender(tileProps({ data: mk('e1', 6, true) }));
+    expect(dots()).toBe(0);
+    await rerender(tileProps({ data: mk('e2', 1, false) })); // restart: lower rev, new epoch
+    expect(dots()).toBe(1);
+  });
+
+  it('a stale answer of a read call does not undo newer pushed data', async () => {
+    const data: Snapshot = { epoch: 'e1', rev: 9, items: [{ id: FIRST, feedTitle: 'F', title: 'Headline', publishedAt: null, imageHash: null, summary: '', read: false }] };
+    const el = render(client.Tile, tileProps({ data, api: fakeApi([], { 'POST /read': readAnswer(3) }) }));
+    el.querySelector<HTMLButtonElement>('button.headline')?.click();
+    await settle();
     expect(el.querySelectorAll('.dot')).toHaveLength(1);
   });
 
@@ -139,15 +174,17 @@ describe('Tile', () => {
   });
 
   it('needs setup: hint for the owner, other text for others', () => {
-    const owner = render(client.Tile, tileProps({ data: { needsSetup: true } }));
+    const owner = render(client.Tile, tileProps({ data: { epoch: 'e1', rev: 1, needsSetup: true } }));
     expect(owner.textContent).toContain('Open settings to add feeds');
-    const other = render(client.Tile, tileProps({ data: { needsSetup: true }, isOwner: false }));
+    const other = render(client.Tile, tileProps({ data: { epoch: 'e1', rev: 1, needsSetup: true }, isOwner: false }));
     expect(other.textContent).toContain('Not set up yet');
   });
 });
 
 describe('Detail', () => {
   const full: ItemsData = {
+    epoch: 'e1',
+    rev: 1,
     items: [
       { id: FIRST, feedTitle: 'Example News', title: 'Council <img src=x onerror=alert(1)>', link: 'https://news.example.com/a/1', summary: 'Plain summary', publishedAt: '2025-12-31T21:00:00.000Z', imageHash: null, read: false },
       { id: '2'.repeat(64), feedTitle: 'Example News', title: 'Bad link', link: 'javascript:alert(1)', summary: '', publishedAt: null, imageHash: null, read: true },
@@ -171,7 +208,7 @@ describe('Detail', () => {
 
   it('mark read and read later call their routes; read later is an edit control', async () => {
     const calls: Call[] = [];
-    const el = render(client.Detail, detailProps({ api: fakeApi(calls, { 'GET /items': full }) }));
+    const el = render(client.Detail, detailProps({ api: fakeApi(calls, { 'GET /items': full, 'POST /read': { ...full, rev: 2, items: full.items.map((i) => ({ ...i, read: true })) } }) }));
     await settle();
     const buttons = [...el.querySelectorAll<HTMLButtonElement>('button')];
     const later = buttons.find((b) => b.hasAttribute('data-edit'));

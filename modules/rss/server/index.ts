@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BinaryResponse, DashError, type HostServices, type ModuleInstance } from '@dash/contract';
-import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { settings as settingsSchema, type FeedItem, type ItemsData, type Settings, type Snapshot } from '../manifest.js';
+import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
+import manifest, { settings as settingsSchema, type FeedItem, type ItemsData, type Settings, type Snapshot, type Stamp } from '../manifest.js';
 import { storeRemoteImage, imgKey, thumbKey } from './images.js';
 import { decodeFeedBytes, parseFeed, type ParsedItem } from './parse.js';
 
@@ -13,6 +13,7 @@ const IMAGE_CANDIDATES = 30;
 const MAX_IMAGES_PER_RUN = 10;
 const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/rdf+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5';
 const HASH = /^[0-9a-f]{64}$/;
+const REV_PREFIX = 'rev:';
 
 const ReadBody = z.object({ ids: z.array(z.string().regex(HASH)).min(1).max(200) });
 const LaterBody = z.object({ id: z.string().regex(HASH) });
@@ -70,9 +71,20 @@ async function loadFeed(host: HostServices, signal: AbortSignal, url: string): P
 
 function createServer() {
   let pusher: SnapshotPusher | undefined;
+  let epoch = '';
+  /** One revision per data owner (user id), raised right after a change becomes visible; persisted best effort. */
+  const revs = new Map<string, number>();
+  /** JSON of the last content pushed per instance, so a job that changed nothing does not raise the revision. */
+  const lastContent = new Map<string, string>();
   const pusherOf = (): SnapshotPusher => {
     if (!pusher) throw new Error('rss: setup has not run');
     return pusher;
+  };
+  const stampOf = (owner: string): Stamp => ({ epoch, rev: revs.get(owner) ?? 0 });
+  const bump = (host: HostServices, owner: string): void => {
+    const rev = (revs.get(owner) ?? 0) + 1;
+    revs.set(owner, rev);
+    host.store.set(`${REV_PREFIX}${owner}`, rev).catch((err: unknown) => host.log.error('rss: saving the revision failed', { err: String(err) }));
   };
 
   const rowsOf = (host: HostServices, instanceId: string, userId: string, limit: number): ItemRow[] =>
@@ -88,7 +100,7 @@ function createServer() {
     );
 
   /** The tile snapshot: the newest `count` items; read state is the instance owner's. */
-  const snapshotOf = (host: HostServices, instance: ModuleInstance, settings: Settings): Snapshot => {
+  const contentOf = (host: HostServices, instance: ModuleInstance, settings: Settings): Omit<Snapshot, keyof Stamp> => {
     if (settings.feeds.length === 0) return { needsSetup: true };
     const rows = rowsOf(host, instance.id, instance.ownerId, settings.count);
     return {
@@ -104,8 +116,41 @@ function createServer() {
     };
   };
 
-  const pushFor = (host: HostServices, instance: ModuleInstance): void => {
-    pusherOf().push(instance.id, snapshotOf(host, instance, settingsOf(instance)));
+  /**
+   * Pushes the instance's snapshot stamped with the owner's revision. The revision is raised only when the content changed
+   * (or `fresh`: the caller already raised it for this change). The stamp is read before anything else can interleave.
+   */
+  const pushFor = (host: HostServices, instance: ModuleInstance, fresh = false): void => {
+    const content = contentOf(host, instance, settingsOf(instance));
+    const json = JSON.stringify(content);
+    if (!fresh && lastContent.get(instance.id) !== json) bump(host, instance.ownerId);
+    lastContent.set(instance.id, json);
+    pusherOf().push(instance.id, { ...stampOf(instance.ownerId), ...content });
+  };
+
+  const itemsFor = (host: HostServices, instance: ModuleInstance, userId: string): ItemsData => {
+    const stamp = stampOf(userId);
+    const settings = settingsOf(instance);
+    const rows = rowsOf(host, instance.id, userId, MAX_LIST);
+    const state = new Map(
+      host.store.db.all<{ url: string; error: number }>('SELECT url, error FROM m_rss_feeds WHERE instance_id = ?', [instance.id]).map((f) => [f.url, f.error === 1]),
+    );
+    return {
+      ...stamp,
+      items: rows.map(
+        (row): FeedItem & { read: boolean } => ({
+          id: row.id,
+          feedTitle: row.feed_title,
+          title: row.title,
+          link: row.link,
+          summary: settings.showSummary ? row.summary : '',
+          publishedAt: row.published_at,
+          imageHash: settings.showImages ? row.image_hash : null,
+          read: row.read === 1,
+        }),
+      ),
+      feeds: settings.feeds.map((f) => ({ url: f.url, title: f.title, error: state.get(f.url) === true })),
+    };
   };
 
   /** Drops what belongs to feeds that are no longer configured. */
@@ -234,6 +279,13 @@ function createServer() {
 
     async setup(host) {
       pusher = createSnapshotPusher(host);
+      epoch = newId(host.now());
+      revs.clear();
+      lastContent.clear();
+      for (const key of await host.store.keys(REV_PREFIX)) {
+        const rev = await host.store.get<number>(key);
+        if (typeof rev === 'number') revs.set(key.slice(REV_PREFIX.length), rev);
+      }
       // Data of tiles that were removed while this module was not running.
       const live = (await host.instances()).map((i) => i.id);
       const known = host.store.db.all<{ instance_id: string }>('SELECT DISTINCT instance_id FROM m_rss_items UNION SELECT DISTINCT instance_id FROM m_rss_feeds');
@@ -250,6 +302,7 @@ function createServer() {
         host.store.db.run('DELETE FROM m_rss_items WHERE instance_id = ?', [instance.id]);
         host.store.db.run('DELETE FROM m_rss_feeds WHERE instance_id = ?', [instance.id]);
         pusherOf().forget(instance.id);
+        lastContent.delete(instance.id);
       } else if (kind === 'updated') {
         const settings = settingsOf(instance);
         dropOtherFeeds(host, instance.id, settings.feeds.map((f) => f.url));
@@ -263,7 +316,7 @@ function createServer() {
         if (!instance) return;
         const settings = settingsOf(instance);
         if (settings.feeds.length === 0) {
-          pusherOf().push(instance.id, { needsSetup: true } satisfies Snapshot);
+          pushFor(host, instance);
           return;
         }
         const results = await Promise.allSettled(settings.feeds.map((f) => loadFeed(host, signal, f.url)));
@@ -296,41 +349,28 @@ function createServer() {
     routes(r, host) {
       r.get('/items', { level: 'view', instance: 'required' }, (req): ItemsData => {
         if (!req.instance) throw new DashError('not_found', 'Not found');
-        const settings = settingsOf(req.instance);
-        const rows = rowsOf(host, req.instance.id, req.user.id, MAX_LIST);
-        const state = new Map(
-          host.store.db.all<{ url: string; error: number }>('SELECT url, error FROM m_rss_feeds WHERE instance_id = ?', [req.instance.id]).map((f) => [f.url, f.error === 1]),
-        );
-        return {
-          items: rows.map(
-            (row): FeedItem & { read: boolean } => ({
-              id: row.id,
-              feedTitle: row.feed_title,
-              title: row.title,
-              link: row.link,
-              summary: settings.showSummary ? row.summary : '',
-              publishedAt: row.published_at,
-              imageHash: settings.showImages ? row.image_hash : null,
-              read: row.read === 1,
-            }),
-          ),
-          feeds: settings.feeds.map((f) => ({ url: f.url, title: f.title, error: state.get(f.url) === true })),
-        };
+        return itemsFor(host, req.instance, req.user.id);
       });
 
       // Own state only (the caller's read marks), so it is a view-level write. Only ids of items that exist are stored.
-      r.post('/read', { level: 'view', body: ReadBody }, async (req) => {
+      r.post('/read', { level: 'view', instance: 'required' }, async (req) => {
+        if (!req.instance) throw new DashError('not_found', 'Not found');
+        const parsed = ReadBody.safeParse(req.body);
+        if (!parsed.success) throw new DashError('invalid', 'invalid body', parsed.error.issues);
         const at = host.now().toISOString();
-        const ids = [...new Set(req.body.ids)];
+        const ids = [...new Set(parsed.data.ids)];
+        // Only items of the (visible) instance named by the header.
         host.store.db.run(
           `INSERT OR IGNORE INTO m_rss_read (user_id, item_id, at)
-           SELECT DISTINCT ?, id, ? FROM m_rss_items WHERE id IN (${placeholders(ids.length)})`,
-          [req.user.id, at, ...ids],
+           SELECT DISTINCT ?, id, ? FROM m_rss_items WHERE instance_id = ? AND id IN (${placeholders(ids.length)})`,
+          [req.user.id, at, req.instance.id, ...ids],
         );
+        bump(host, req.user.id); // right after the write
+        const answer = itemsFor(host, req.instance, req.user.id);
         for (const instance of await host.instances()) {
-          if (instance.ownerId === req.user.id) pushFor(host, instance);
+          if (instance.ownerId === req.user.id) pushFor(host, instance, true);
         }
-        return { ok: true };
+        return answer;
       });
 
       // The body is parsed after the instance check, so a caller who may not see the instance gets 404, not 422.

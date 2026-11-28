@@ -4,7 +4,7 @@
   import type { DetailProps } from '@dash/contract';
   import { Button } from '@dash/ui';
   import type { ItemsData, Settings, Snapshot } from '../manifest.js';
-  import { imageSrc, relativeTime, safeLink } from './format.js';
+  import { accepts, imageSrc, relativeTime, safeLink } from './format.js';
 
   let { data, level, isOwner, t, api, params, close }: DetailProps<Snapshot, Settings> = $props();
 
@@ -19,7 +19,6 @@
   let loaded = $state.raw<ItemsData | null>(null);
   let loadFailed = $state(false);
   let actionFailed = $state(false);
-  let marked = $state.raw<ReadonlySet<string>>(new Set());
   let queued = $state.raw<ReadonlySet<string>>(new Set());
 
   $effect(() => {
@@ -27,7 +26,7 @@
     api
       .get<ItemsData>('/items')
       .then((d) => {
-        if (live) loaded = d;
+        if (live && accepts(loaded, d)) loaded = d;
       })
       .catch(() => {
         if (live) loadFailed = true;
@@ -43,14 +42,13 @@
   const entries = $derived(loaded ? loaded.items : fromSnapshot);
   const brokenFeeds = $derived((loaded?.feeds ?? []).filter((f) => f.error));
   const needsSetup = $derived(data?.needsSetup === true);
-  const isRead = (e: Entry): boolean => e.read || marked.has(e.id);
 
   async function markRead(id: string): Promise<void> {
     if (!isOwner) return;
     actionFailed = false;
     try {
-      await api.post('/read', { ids: [id] });
-      marked = new Set([...marked, id]);
+      const res = await api.post<ItemsData>('/read', { ids: [id] });
+      if (accepts(loaded, res)) loaded = res;
     } catch {
       actionFailed = true;
     }
@@ -84,7 +82,7 @@
     {:else}
       <ol>
         {#each entries as e (e.id)}
-          {@const read = isRead(e)}
+          {@const read = e.read}
           {@const src = imageSrc(e.imageHash, true)}
           {@const href = safeLink(e.link)}
           <li class:read class:picked={params['item'] === e.id}>

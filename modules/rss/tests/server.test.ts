@@ -131,7 +131,7 @@ describe('fetch job', () => {
   it('no feeds configured pushes needsSetup', async () => {
     const { run, lastSnapshot } = await setup({ feeds: [] });
     await run();
-    expect(lastSnapshot()).toEqual({ needsSetup: true });
+    expect(lastSnapshot()).toMatchObject({ needsSetup: true, rev: 1 });
   });
 });
 
@@ -209,7 +209,7 @@ describe('routes', () => {
     const { run, router, items, lastSnapshot } = await setup({}, new Map([[FEED_A, RSS], [FEED_B, ATOM]]));
     await run();
     const ids = (await items()).items.slice(0, 2).map((i) => i.id);
-    const res = await router.call('POST', '/read', { level: 'view', user: { id: 'u2' }, body: { ids } });
+    const res = await router.call('POST', '/read', { level: 'view', instance: 'i1', user: { id: 'u2' }, body: { ids } });
     expect(res.status).toBe(200);
     expect((await items('u2')).items.filter((i) => i.read).map((i) => i.id)).toEqual(ids);
     expect((await items('u1')).items.some((i) => i.read)).toBe(false);
@@ -218,20 +218,50 @@ describe('routes', () => {
     if (snap.needsSetup) throw new Error('unexpected');
     expect(snap.items.some((i) => i.read)).toBe(false);
 
-    await router.call('POST', '/read', { level: 'view', user: { id: 'u1' }, body: { ids: [ids[0]!] } });
+    await router.call('POST', '/read', { level: 'view', instance: 'i1', user: { id: 'u1' }, body: { ids: [ids[0]!] } });
     const after = lastSnapshot();
     if (after.needsSetup) throw new Error('unexpected');
     expect(after.items.filter((i) => i.read).map((i) => i.id)).toEqual([ids[0]]);
   });
 
+  it('snapshots and responses carry {epoch, rev}; rev is per owner, rises on change only, and a new boot has a new epoch', async () => {
+    const { run, router, items, host, lastSnapshot } = await setup({}, new Map([[FEED_A, RSS], [FEED_B, ATOM]]));
+    await run();
+    const s1 = lastSnapshot();
+    expect(s1.epoch).toMatch(/^[0-9a-f-]{36}$/);
+    expect(s1.rev).toBe(1);
+    await run(); // nothing changed: no new push, no new revision
+    expect(host.pushed).toHaveLength(1);
+    const id = (await items()).items[0]!.id;
+    const read = await router.call('POST', '/read', { level: 'view', instance: 'i1', user: { id: 'u2' }, body: { ids: [id] } });
+    expect(read.body).toMatchObject({ epoch: s1.epoch, rev: 1 }); // u2's own counter
+    expect(lastSnapshot().rev).toBe(1); // the owner's snapshot is unaffected
+    await router.call('POST', '/read', { level: 'view', instance: 'i1', user: { id: 'u1' }, body: { ids: [id] } });
+    expect(lastSnapshot().rev).toBe(2);
+    expect(((await items('u1')) as { rev: number }).rev).toBe(2);
+  });
+
+  it('a new boot gets a new epoch and continues the persisted revision', async () => {
+    const a = await setup({}, new Map([[FEED_A, RSS], [FEED_B, ATOM]]));
+    await a.run();
+    const first = a.lastSnapshot();
+    await new Promise((r) => setTimeout(r, 2));
+    a.host.advance(5);
+    await server.setup!(a.host); // a restart on the same store
+    await a.run();
+    const second = a.lastSnapshot();
+    expect(second.epoch).not.toBe(first.epoch);
+    expect(second.rev).toBeGreaterThanOrEqual(first.rev);
+  });
+
   it('read ignores unknown ids, rejects malformed ones, and old marks are pruned after 60 days', async () => {
     const { run, router, host, items } = await setup({}, new Map([[FEED_A, RSS], [FEED_B, ATOM]]));
     await run();
-    await router.call('POST', '/read', { level: 'view', body: { ids: ['c'.repeat(64)] } });
+    await router.call('POST', '/read', { level: 'view', instance: 'i1', body: { ids: ['c'.repeat(64)] } });
     expect(host.store.db.all('SELECT * FROM m_rss_read')).toHaveLength(0);
-    expect((await router.call('POST', '/read', { level: 'view', body: { ids: ['x'] } })).status).toBe(422);
+    expect((await router.call('POST', '/read', { level: 'view', instance: 'i1', body: { ids: ['x'] } })).status).toBe(422);
     const [first] = (await items()).items;
-    await router.call('POST', '/read', { level: 'view', body: { ids: [first!.id] } });
+    await router.call('POST', '/read', { level: 'view', instance: 'i1', body: { ids: [first!.id] } });
     host.advance(61 * 86_400_000);
     await run();
     expect(host.store.db.all('SELECT * FROM m_rss_read')).toHaveLength(0);
