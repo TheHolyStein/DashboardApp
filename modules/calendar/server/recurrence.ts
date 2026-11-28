@@ -68,8 +68,25 @@ function keyOf(t: ICAL.Time): string {
   return `${new Date(utc).toISOString().slice(0, 19)}Z`;
 }
 
-/** Start instants (UTC ms) of the instances a master generates, in order, until `stopMs` or `limit` is reached. */
-function* instances(master: ResourceEvent, stopMs: number): Generator<{ startMs: number; key: string }> {
+/**
+ * For a COUNT-less HOURLY rule, DTSTART moved forward by whole intervals to about two days before `fromMs`, so an old
+ * series does not burn its iteration budget before it reaches the window. The wall-clock phase is unchanged, so the
+ * generated instances (BYDAY, BYHOUR, ... filters included) are the same ones; only those before the new start are not seen.
+ */
+function skipAhead(master: ResourceEvent, fromMs: number): ICAL.Time {
+  const t0 = master.dtstart;
+  const rule: unknown = master.vevent.getFirstPropertyValue('rrule');
+  if (!(rule instanceof ICAL.Recur) || rule.freq !== 'HOURLY' || rule.count != null || master.parsed.allDay) return t0;
+  const stepMs = Math.max(1, rule.interval || 1) * 3_600_000;
+  const steps = Math.floor((fromMs - 2 * DAY_MS - wallMsOf(t0)) / stepMs);
+  if (steps <= 0) return t0;
+  const t = t0.clone();
+  t.addDuration(ICAL.Duration.fromSeconds(steps * stepMs / 1000));
+  return t;
+}
+
+/** Start instants (UTC ms) of the instances a master generates, in order, until `stopMs`; `info.truncated` is set when the iteration cap ended it early. */
+function* instances(master: ResourceEvent, stopMs: number, fromMs = Number.NEGATIVE_INFINITY, info?: { truncated: boolean }): Generator<{ startMs: number; key: string }> {
   const t0 = master.dtstart;
   const allDay = master.parsed.allDay;
   const startOf = (t: ICAL.Time): number =>
@@ -78,7 +95,7 @@ function* instances(master: ResourceEvent, stopMs: number): Generator<{ startMs:
     yield { startMs: master.startMs, key: '' };
     return;
   }
-  const it = new ICAL.RecurExpansion({ component: master.vevent, dtstart: t0 });
+  const it = new ICAL.RecurExpansion({ component: master.vevent, dtstart: Number.isFinite(fromMs) ? skipAhead(master, fromMs) : t0 });
   for (let steps = 0; steps < MAX_STEPS; steps++) {
     const t = it.next();
     if (!t) return;
@@ -87,16 +104,19 @@ function* instances(master: ResourceEvent, stopMs: number): Generator<{ startMs:
     if (startMs > stopMs + DAY_MS) return;
     yield { startMs, key: keyOf(t) };
   }
+  if (info) info.truncated = true;
 }
 
 /**
  * Occurrences overlapping `[from, to)` of the events' resources, sorted by start. Events of one resource (master and
  * overrides) may be passed as several rows; they are read from the stored ICS once. The window is capped at 400 days
- * and the result at `max` entries (default 2000). Cancelled events and cancelled overrides are left out.
+ * and the result at `max` entries (default 2000); `info.truncated` is set when the window, `max` or the per-series
+ * iteration cap cut the result short. Cancelled events and cancelled overrides are left out.
  */
-export function expand(events: StoredEvent[], from: Date, to: Date, max: number = MAX_OCCURRENCES): Occurrence[] {
+export function expand(events: StoredEvent[], from: Date, to: Date, max: number = MAX_OCCURRENCES, info?: { truncated: boolean }): Occurrence[] {
   const fromMs = from.getTime();
   const toMs = Math.min(to.getTime(), fromMs + MAX_RANGE_DAYS * DAY_MS);
+  if (info && to.getTime() > toMs) info.truncated = true;
   if (!(toMs > fromMs) || max <= 0) return [];
   const toYear = new Date(toMs).getUTCFullYear() + 1;
 
@@ -123,12 +143,15 @@ export function expand(events: StoredEvent[], from: Date, to: Date, max: number 
 
     if (master && !master.cancelled) {
       const duration = master.endMs - master.startMs;
-      for (const inst of instances(master, toMs)) {
+      for (const inst of instances(master, toMs, fromMs, info)) {
         if (inst.key !== '' && overridden.has(inst.key)) continue;
         const endMs = inst.startMs + duration;
         if (inWindow(inst.startMs, endMs)) {
           found.push(occurrenceOf(row.calendar_id, master, master, { startMs: inst.startMs, endMs, recurrenceId: inst.key, isOverride: false }));
-          if (found.length >= max) break;
+          if (found.length >= max) {
+            if (info) info.truncated = true;
+            break;
+          }
         }
       }
     }
@@ -156,11 +179,16 @@ export function seriesEnd(master: ResourceEvent): number | null {
   const rdateOnly = rule === null || rule === undefined;
   if (!bounded && !rdateOnly) return null;
   const duration = master.endMs - master.startMs;
+  const until = rule instanceof ICAL.Recur && rule.until ? rule.until.toUnixTime() * 1000 : Number.NEGATIVE_INFINITY;
   let last: number | null = null;
   let count = 0;
-  for (const inst of instances(master, Number.MAX_SAFE_INTEGER - DAY_MS)) {
-    last = inst.startMs;
-    count++;
+  // Skipping ahead to the UNTIL is only a shortcut: when it finds no instance (a sparse BYDAY/BYMONTH rule), iterate from the start.
+  for (const from of [until, Number.NEGATIVE_INFINITY]) {
+    for (const inst of instances(master, Number.MAX_SAFE_INTEGER - DAY_MS, from)) {
+      last = inst.startMs;
+      count++;
+    }
+    if (last !== null || from === Number.NEGATIVE_INFINITY) break;
   }
   // The iteration cap ends a series of unbounded length early; do not mistake that for its end.
   if (count >= MAX_STEPS) return null;

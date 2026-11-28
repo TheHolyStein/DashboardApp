@@ -75,6 +75,7 @@ function parseComponent(text: string): ICAL.Component {
 
 const DAY_MS = 86_400_000;
 const MAX_ICS_BYTES = 1_000_000;
+const MAX_RRULE_COUNT = 10_000;
 
 function invalid(message: string): DashError {
   return new DashError('invalid', message);
@@ -213,6 +214,9 @@ function readEvent(ve: ICAL.Component): ResourceEvent {
   let rrule: string | null = null;
   if (rruleValue !== null && rruleValue !== undefined) {
     if (!(rruleValue instanceof ICAL.Recur) || !rruleValue.freq) throw invalid('bad RRULE');
+    // A rule that fires every minute or second gives no useful calendar and costs seconds to expand.
+    if (rruleValue.freq === 'SECONDLY' || rruleValue.freq === 'MINUTELY') throw invalid('RRULE frequencies below hourly are not supported');
+    if (rruleValue.count != null && rruleValue.count > MAX_RRULE_COUNT) throw invalid(`RRULE COUNT is limited to ${MAX_RRULE_COUNT}`);
     rrule = rruleValue.toString();
   }
   const hasRdate = ve.hasProperty('rdate');
@@ -329,7 +333,9 @@ export function toVEvent(input: EventInput, uid: string, now: Date): string {
 
   if (named) {
     const year = new Date(startWall).getUTCFullYear();
-    vcal.addSubcomponent(parseComponent(intlVTimezone(tzid, year - 2, year + 2, true)));
+    // A series runs past year + 2: irregular zones (RDATE lists) must be written far enough, regular ones carry yearly RRULEs.
+    const lastYear = input.rrule ? Math.max(year + 2, 2050) : year + 2;
+    vcal.addSubcomponent(parseComponent(intlVTimezone(tzid, year - 2, lastYear, true)));
   }
 
   const timeProp = (name: string, wall: number): ICAL.Property => timeProperty(name, wall, allDay, tzid);

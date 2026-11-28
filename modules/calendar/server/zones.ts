@@ -217,7 +217,7 @@ export function intlVTimezone(tzid: string, fromYear: number, toYear: number, ru
     );
     const rule = rules && list.length >= 2 ? commonRule(list) : null;
     if (rule) lines.push(`RRULE:FREQ=YEARLY;BYMONTH=${rule.month};BYDAY=${rule.byday}`);
-    else for (const e of list.slice(1)) lines.push(`RDATE:${localText(e.local)}`);
+    else for (const e of list) lines.push(`RDATE:${localText(e.local)}`);
     lines.push(`END:${kind}`);
   }
   lines.push('END:VTIMEZONE');
