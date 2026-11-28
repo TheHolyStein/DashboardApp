@@ -6,7 +6,8 @@ export type SeriesName = (typeof SERIES)[number];
 
 /** The live reading. Percentages are 0..100 with one decimal; `tempC` is null without a thermal zone. */
 export type Snapshot = {
-  cpuPct: number;
+  /** Null until a second /proc/stat reading exists to measure against. */
+  cpuPct: number | null;
   memPct: number;
   tempC: number | null;
   diskPct: number;

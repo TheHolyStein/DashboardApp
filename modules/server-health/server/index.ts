@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { DashError, type HostServices } from '@dash/contract';
 import { createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
@@ -28,8 +29,8 @@ const HistoryQuery = z.object({
 
 interface State {
   pusher: SnapshotPusher;
-  /** Previous /proc/stat text, so CPU load is the share since the last reading. */
-  stat: string;
+  /** Previous /proc/stat text per job, so each job's CPU load is the share since its own last reading. */
+  stat: Record<'sample' | 'watch', string>;
   tempRuns: number;
   memRuns: number;
   /** Alerts that have already notified and whose condition has not cleared since. */
@@ -45,10 +46,26 @@ export function createServer(sources: Sources = defaultSources()) {
     return state;
   };
 
-  const read = async (s: State): Promise<Snapshot> => {
-    const { snapshot, stat } = await readSnapshot(sources, s.stat);
-    s.stat = stat;
+  const read = async (s: State, job: 'sample' | 'watch'): Promise<Snapshot> => {
+    const { snapshot, stat } = await readSnapshot(sources, s.stat[job]);
+    s.stat[job] = stat;
     return snapshot;
+  };
+
+  /** One transaction per job run. Without a CPU reading (no previous /proc/stat yet) or a thermal zone, that series is skipped. */
+  const storeSamples = (host: HostServices, snap: Snapshot): void => {
+    const t = host.now().getTime();
+    const rows: Array<[SeriesName, number]> = [
+      ['mem', snap.memPct],
+      ['disk', snap.diskPct],
+    ];
+    if (snap.cpuPct !== null) rows.push(['cpu', snap.cpuPct]);
+    if (snap.tempC !== null) rows.push(['temp', snap.tempC]);
+    host.store.db.transaction(() => {
+      for (const [series, v] of rows) {
+        host.store.db.run('INSERT OR REPLACE INTO m_server_health_samples (series, res, t, v) VALUES (?, ?, ?, ?)', [series, RAW, t, v]);
+      }
+    });
   };
 
   /** Notifies when `on` turns true; stays quiet until it has been false again. `dedupeKey` also folds repeats after a restart. */
@@ -85,32 +102,29 @@ export function createServer(sources: Sources = defaultSources()) {
       },
     ],
 
-    setup(host) {
-      state = { pusher: createSnapshotPusher(host), stat: '', tempRuns: 0, memRuns: 0, active: new Set() };
+    async setup(host) {
+      // Best effort: a first reading now, so the first run of each job has a window to measure against.
+      let stat = '';
+      try {
+        stat = await readFile(`${sources.procDir}/stat`, 'utf8');
+      } catch {
+        // the first run of each job then reports no CPU value
+      }
+      state = { pusher: createSnapshotPusher(host), stat: { sample: stat, watch: stat }, tempRuns: 0, memRuns: 0, active: new Set() };
     },
 
     jobs: {
       sample: async ({ host }) => {
         const s = need();
-        const snap = await read(s);
-        const t = host.now().getTime();
-        const rows: Array<[SeriesName, number]> = [
-          ['cpu', snap.cpuPct],
-          ['mem', snap.memPct],
-          ['disk', snap.diskPct],
-        ];
-        if (snap.tempC !== null) rows.push(['temp', snap.tempC]);
-        host.store.db.transaction(() => {
-          for (const [series, v] of rows) {
-            host.store.db.run('INSERT OR REPLACE INTO m_server_health_samples (series, res, t, v) VALUES (?, ?, ?, ?)', [series, RAW, t, v]);
-          }
-        });
+        const snap = await read(s, 'sample');
+        storeSamples(host, snap);
         s.pusher.push(null, snap);
       },
 
       watch: async ({ host }) => {
         const s = need();
-        const snap = await read(s);
+        const snap = await read(s, 'watch');
+        storeSamples(host, snap); // keeps history at 5-minute resolution while nobody views the tile
         const now = host.now().getTime();
 
         alert(host, s, 'disk', snap.diskPct > DISK_WARN_PCT, {
@@ -142,23 +156,24 @@ export function createServer(sources: Sources = defaultSources()) {
         });
       },
 
-      // Rolls raw samples into one-minute averages and those into one-hour averages (always for complete buckets, so the
-      // coarser tiers fill continuously), then drops what is past its tier's retention: raw 24 h, minutes 30 d, hours 365 d.
+      // Rolls every complete minute of raw samples into a one-minute average and every complete hour of those into a
+      // one-hour average (buckets that already exist are kept), and only then drops what is past its tier's retention:
+      // raw 24 h, minutes 30 d, hours 365 d. Rolling up everything first means a stopped job loses no data.
       compact: ({ host }) => {
         const now = host.now().getTime();
         const db = host.store.db;
         // Bucket widths are inlined constants: a bound JS number is a REAL to SQLite and would make `t / ?` fractional.
-        const rollUp = (from: number, to: number, width: number, lo: number, hi: number): void => {
+        const rollUp = (from: number, to: number, width: number, before: number): void => {
           db.run(
-            `INSERT OR REPLACE INTO m_server_health_samples (series, res, t, v)
+            `INSERT OR IGNORE INTO m_server_health_samples (series, res, t, v)
              SELECT series, ${to}, (t / ${width}) * ${width}, AVG(v) FROM m_server_health_samples
-             WHERE res = ${from} AND t >= ? AND t < ? GROUP BY series, t / ${width}`,
-            [lo, hi],
+             WHERE res = ${from} AND t < ? GROUP BY series, t / ${width}`,
+            [before],
           );
         };
         db.transaction(() => {
-          rollUp(RAW, MINUTE, MIN, floorTo(now - 25 * HOUR, MIN), floorTo(now, MIN));
-          rollUp(MINUTE, HOURLY, HOUR, floorTo(now - 72 * HOUR, HOUR), floorTo(now, HOUR));
+          rollUp(RAW, MINUTE, MIN, floorTo(now, MIN));
+          rollUp(MINUTE, HOURLY, HOUR, floorTo(now, HOUR));
           db.run('DELETE FROM m_server_health_samples WHERE res = ? AND t < ?', [RAW, floorTo(now - DAY, MIN)]);
           db.run('DELETE FROM m_server_health_samples WHERE res = ? AND t < ?', [MINUTE, floorTo(now - 30 * DAY, HOUR)]);
           db.run('DELETE FROM m_server_health_samples WHERE res = ? AND t < ?', [HOURLY, now - 365 * DAY]);
@@ -168,34 +183,38 @@ export function createServer(sources: Sources = defaultSources()) {
     },
 
     routes(r, host) {
-      // The finest tier that still holds `from`: raw for the last 24 h, minutes for 30 d, hours beyond. At most 600 points.
+      // Starts at the tier that still holds `from` (raw for the last 24 h, minutes for 30 d, hours beyond) and, after the
+      // last rolled-up bucket of a tier, continues with the next finer tier, so the newest data is never missing.
+      // One query averages everything into at most 600 equal time slices.
       r.get('/history', { level: 'view', query: HistoryQuery }, (req): History => {
         const now = host.now().getTime();
         const to = req.query.to ?? now;
         const from = req.query.from ?? to - DAY;
         if (from >= to) throw new DashError('invalid', '`from` must be before `to`');
+        const db = host.store.db;
+        const { series } = req.query;
         const age = now - from;
-        const res = age <= DAY ? RAW : age <= 30 * DAY ? MINUTE : HOURLY;
-        const rows = host.store.db.all<{ t: number; v: number }>(
-          'SELECT t, v FROM m_server_health_samples WHERE series = ? AND res = ? AND t >= ? AND t <= ? ORDER BY t',
-          [req.query.series, res, from, to],
-        );
-        if (rows.length <= MAX_POINTS) return { series: req.query.series, points: rows.map((p): [number, number] => [p.t, p.v]) };
-        // Too many for one chart: average into at most 600 equal time slices (width rounded up so the last slice is index 599).
-        const width = Math.floor((to - from) / MAX_POINTS) + 1;
-        const slices = new Map<number, { t: number; v: number; n: number }>();
-        for (const p of rows) {
-          const i = Math.floor((p.t - from) / width);
-          const a = slices.get(i) ?? { t: 0, v: 0, n: 0 };
-          a.t += p.t;
-          a.v += p.v;
-          a.n += 1;
-          slices.set(i, a);
+        const start = age <= DAY ? RAW : age <= 30 * DAY ? MINUTE : HOURLY;
+        const widthOf = [1, MIN, HOUR];
+
+        const parts: string[] = [];
+        const params: unknown[] = [];
+        let lo = from;
+        for (let res = start; res >= RAW; res--) {
+          parts.push('(res = ? AND t >= ? AND t <= ?)');
+          params.push(res, lo, to);
+          const last = db.get<{ t: number | null }>('SELECT MAX(t) AS t FROM m_server_health_samples WHERE series = ? AND res = ? AND t >= ? AND t <= ?', [series, res, lo, to]);
+          if (last?.t != null) lo = last.t + (widthOf[res] ?? 1);
         }
-        const points = [...slices.entries()]
-          .sort((a, b) => a[0] - b[0])
-          .map(([, a]): [number, number] => [Math.round(a.t / a.n), Math.round((a.v / a.n) * 10) / 10]);
-        return { series: req.query.series, points };
+        // from/to are validated integers; they and the slice width are inlined so SQLite divides as integers.
+        const width = Math.floor((to - from) / MAX_POINTS) + 1;
+        const rows = db.all<{ t: number; v: number }>(
+          `SELECT CAST(AVG(t) AS INTEGER) AS t, AVG(v) AS v FROM m_server_health_samples
+           WHERE series = ? AND (${parts.join(' OR ')})
+           GROUP BY (t - ${Math.trunc(from)}) / ${width} ORDER BY t`,
+          [series, ...params],
+        );
+        return { series, points: rows.map((p): [number, number] => [p.t, Math.round(p.v * 10) / 10]) };
       });
     },
   });

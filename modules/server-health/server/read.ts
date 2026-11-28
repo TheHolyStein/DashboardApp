@@ -143,7 +143,7 @@ export async function readSnapshot(src: Sources, prevStat: string): Promise<{ sn
   return {
     stat,
     snapshot: {
-      cpuPct: cpuPct(prevStat, stat),
+      cpuPct: prevStat === '' ? null : cpuPct(prevStat, stat),
       memPct: memPct(meminfo),
       tempC,
       diskPct: diskPct(fsStat),

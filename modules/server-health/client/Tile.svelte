@@ -12,7 +12,7 @@
 <div class="sh" class:stale>
   {#if data}
     <dl class="main">
-      <div><dt>{t('m.server-health.cpu', 'CPU')}</dt><dd data-value>{formatPct(data.cpuPct, locale)}</dd></div>
+      <div><dt>{t('m.server-health.cpu', 'CPU')}</dt><dd data-value>{data.cpuPct === null ? '-' : formatPct(data.cpuPct, locale)}</dd></div>
       <div><dt>{t('m.server-health.mem', 'Memory')}</dt><dd data-value>{formatPct(data.memPct, locale)}</dd></div>
       <div><dt>{t('m.server-health.temp', 'Temp')}</dt><dd data-value>{formatTemp(data.tempC, locale)}</dd></div>
       <div><dt>{t('m.server-health.disk', 'Disk')}</dt><dd data-value>{formatPct(data.diskPct, locale)}</dd></div>

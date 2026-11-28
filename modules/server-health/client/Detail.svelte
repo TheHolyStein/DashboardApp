@@ -80,7 +80,7 @@
 
   {#each order as series (series)}
     {@const h = history[series]}
-    {@const now = data ? { cpu: formatPct(data.cpuPct, locale), mem: formatPct(data.memPct, locale), temp: formatTemp(data.tempC, locale), disk: formatPct(data.diskPct, locale) }[series] : ''}
+    {@const now = data ? { cpu: data.cpuPct === null ? '-' : formatPct(data.cpuPct, locale), mem: formatPct(data.memPct, locale), temp: formatTemp(data.tempC, locale), disk: formatPct(data.diskPct, locale) }[series] : ''}
     <section aria-labelledby={`sh-${series}`}>
       <h4 id={`sh-${series}`}>{names[series]} <span data-value>{now}</span></h4>
       {#if h}
