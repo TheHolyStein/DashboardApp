@@ -221,6 +221,8 @@ describe('instance-scoped routes', () => {
     r.get('/req', { level: 'view', instance: 'required' }, (req) => ({ id: req.instance?.id, s: req.instance?.settings, h: req.headers['x-dash-instance'] ?? null }));
     r.get('/opt', { level: 'view', instance: 'optional' }, (req) => ({ id: req.instance?.id ?? null }));
     r.get('/none', { level: 'view' }, (req) => ({ i: req.instance ?? null }));
+    r.get('/q', { level: 'view', instance: 'required', query: z.object({ n: z.coerce.number() }) }, (req) => ({ n: req.query.n }));
+    r.post('/b', { level: 'edit', instance: 'required', body: z.object({ v: z.string() }) }, (req) => ({ v: req.body.v }));
   });
   async function setup(): Promise<ModuleEnv> {
     const e = await env([inst, serverFor('other')]);
@@ -255,6 +257,17 @@ describe('instance-scoped routes', () => {
       bodies.push(res.body);
     }
     expect(new Set(bodies).size).toBe(1);
+  });
+  it('required: an invisible instance is 404 before body/query validation (422 only for a visible one)', async () => {
+    const e = await setup();
+    for (const id of ['i-own', 'nope', undefined]) {
+      const q = await get(e, '/api/m/inst/q?n=abc', 'bob', id);
+      expect(q.statusCode).toBe(404);
+      const b = await e.app.inject({ method: 'POST', url: '/api/m/inst/b', headers: { ...as('bob'), ...(id ? { 'x-dash-instance': id } : {}) }, payload: { v: 1 } });
+      expect(b.statusCode).toBe(404);
+    }
+    expect((await get(e, '/api/m/inst/q?n=abc', 'bob', 'i-shared')).statusCode).toBe(422);
+    expect((await get(e, '/api/m/inst/q?n=3', 'bob', 'i-shared')).json()).toEqual({ n: 3 });
   });
   it('optional: absent gives null, present and visible resolves, present and hidden 404', async () => {
     const e = await setup();
