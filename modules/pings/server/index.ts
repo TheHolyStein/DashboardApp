@@ -1,77 +1,186 @@
 import { z } from 'zod';
-import { DashError } from '@dash/contract';
-import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest from '../manifest.js';
+import { DashError, type HostServices, type ModuleInstance } from '@dash/contract';
+import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
+import manifest, {
+  config as configSchema,
+  settings as settingsSchema,
+  type Config,
+  type DetailData,
+  type HistoryData,
+  type Settings,
+  type Snapshot,
+  type Target,
+} from '../manifest.js';
+import { advance, emptyState, pingTarget, type TargetState } from './check.js';
+import { compact, DAY, dropSeriesNotIn, history, insertRaw, SAMPLES_SQL, uptime } from './samples.js';
 
-// Typed route body: with `body: NewItem`, `req.body` is z.infer<typeof NewItem> (the server answers 422 first).
-const NewItem = z.object({ label: z.string().trim().min(1).max(80) });
+const STATE_PREFIX = 'state:';
 
-interface Row {
-  id: string;
-  label: string;
+const DetailQuery = z.object({ id: z.string().min(1).max(40) });
+const HistoryQuery = z
+  .object({
+    series: z.string().regex(/^(ms|up):[a-z0-9][a-z0-9-]{0,39}$/),
+    from: z.coerce.number().int().nonnegative(),
+    to: z.coerce.number().int().nonnegative(),
+  })
+  .refine((q) => q.to > q.from, { message: 'to must be after from' });
+
+/** Parsed inside the handler, after the instance check, so a caller who may not see the instance gets 404 rather than 422. */
+function parseQuery<S extends z.ZodType>(schema: S, query: unknown): z.infer<S> {
+  const parsed = schema.safeParse(query ?? {});
+  if (!parsed.success) throw new DashError('invalid', 'invalid query', parsed.error.issues);
+  return parsed.data;
 }
 
-// Per-host state (the snapshot pusher, caches) lives in this closure and is created in `setup`, never at module scope.
 function createServer() {
   let pusher: SnapshotPusher | undefined;
   const pusherOf = (): SnapshotPusher => {
-    if (!pusher) throw new Error('setup has not run');
+    if (!pusher) throw new Error('pings: setup has not run');
     return pusher;
+  };
+
+  const readConfig = async (host: HostServices, signal: AbortSignal): Promise<Config> => {
+    const raw = await abortable(signal, host.config<unknown>());
+    const parsed = configSchema.safeParse(raw ?? {});
+    return parsed.success ? parsed.data : configSchema.parse({});
+  };
+
+  const settingsOf = (instance: ModuleInstance): Settings => {
+    const parsed = settingsSchema.safeParse(instance.settings ?? {});
+    return parsed.success ? parsed.data : settingsSchema.parse({});
+  };
+
+  /** Empty `targetIds` shows every target. */
+  const visibleTargets = (config: Config, settings: Settings): Target[] =>
+    settings.targetIds.length === 0 ? config.targets : config.targets.filter((t) => settings.targetIds.includes(t.id));
+
+  const readState = async (host: HostServices, signal: AbortSignal, id: string): Promise<TargetState> =>
+    (await abortable(signal, host.store.get<TargetState>(STATE_PREFIX + id))) ?? emptyState();
+
+  const snapshotOf = (targets: Target[], states: Map<string, TargetState>): Snapshot => ({
+    targets: targets.map((t) => {
+      const s = states.get(t.id) ?? emptyState();
+      return { id: t.id, name: t.name, icon: t.icon, up: s.up, ms: s.ms, since: s.since };
+    }),
+  });
+
+  const pushAll = async (host: HostServices, signal: AbortSignal, config: Config, states: Map<string, TargetState>): Promise<void> => {
+    const instances = await abortable(signal, host.instances<unknown>());
+    for (const instance of instances) pusherOf().push(instance.id, snapshotOf(visibleTargets(config, settingsOf(instance)), states));
   };
 
   return defineServer({
     manifest,
-    // One migration may hold several statements (the table and its index). Ids ascend from 1; never edit a shipped one.
     migrations: [
-      {
-        id: 1,
-        up: `CREATE TABLE m_pings_items (
-        id TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX m_pings_items_created ON m_pings_items (created_at);`,
-      },
+      { id: 1, up: SAMPLES_SQL + '\nCREATE INDEX m_pings_samples_t ON m_pings_samples (res, t);' },
     ],
-    // jobs: { refresh: async ({ host, signal }) => { await abortable(signal, host.http.fetch(...)); } },   // keys must match manifest.jobs
-    // Runs once after migrations, before the first job, route or event handler. A throw marks the module failed.
+
     setup(host) {
       pusher = createSnapshotPusher(host);
     },
-    // teardown(host) { ... },   // optional: runs on shutdown before the database closes
+
+    onInstanceChange(kind, instance) {
+      if (kind === 'removed') pusherOf().forget(instance.id);
+      return Promise.resolve();
+    },
+
+    jobs: {
+      check: async ({ host, signal }) => {
+        const config = await readConfig(host, signal);
+        const results = await Promise.all(config.targets.map((t) => pingTarget(host, signal, t)));
+        const now = host.now();
+        const nowIso = now.toISOString();
+
+        const states = new Map<string, TargetState>();
+        const flips: Array<{ target: Target; flip: 'down' | 'up' }> = [];
+        const samples: Array<{ series: string; v: number }> = [];
+        for (const [i, target] of config.targets.entries()) {
+          const result = results[i];
+          if (!result) continue;
+          const { state, flip } = advance(await readState(host, signal, target.id), result, nowIso);
+          states.set(target.id, state);
+          if (flip) flips.push({ target, flip });
+          samples.push({ series: `up:${target.id}`, v: result.ok ? 1 : 0 });
+          if (result.ms !== null) samples.push({ series: `ms:${target.id}`, v: result.ms });
+        }
+
+        // State and samples first, so a crash between here and the alerts can at worst lose an alert, never repeat one.
+        for (const [id, state] of states) await abortable(signal, host.store.set(STATE_PREFIX + id, state));
+        insertRaw(host.store.db, now.getTime(), samples);
+
+        // Forget targets that are no longer configured.
+        const known = new Set(config.targets.map((t) => STATE_PREFIX + t.id));
+        for (const key of await abortable(signal, host.store.keys(STATE_PREFIX))) {
+          if (!known.has(key)) await abortable(signal, host.store.delete(key));
+        }
+
+        for (const { target, flip } of flips) {
+          if (flip === 'down') {
+            host.bus.publish('device.offline', { kind: 'ping', id: target.id, name: target.name });
+            if (target.alert) {
+              host.notify({
+                level: 'warn',
+                title: `${target.name} is down`,
+                titleKey: 'm.pings.notify.down',
+                vars: { name: target.name },
+                dedupeKey: `pings:${target.id}`,
+              });
+            }
+          } else if (target.alert) {
+            host.notify({
+              level: 'info',
+              title: `${target.name} is back up`,
+              titleKey: 'm.pings.notify.up',
+              vars: { name: target.name },
+              dedupeKey: `pings:${target.id}`,
+            });
+          }
+        }
+
+        await pushAll(host, signal, config, states);
+      },
+
+      compact: async ({ host, signal }) => {
+        const config = await readConfig(host, signal);
+        compact(host.store.db, host.now().getTime());
+        dropSeriesNotIn(host.store.db, config.targets.map((t) => t.id));
+      },
+    },
+
     routes(r, host) {
-      const snapshot = (): { value: number; label: string } => {
-        const rows = host.store.db.all<Row>(
-          'SELECT id, label FROM m_pings_items ORDER BY created_at DESC, id DESC',
-        );
-        return { value: rows.length, label: rows[0]?.label ?? 'Example' };
+      const signal = new AbortController().signal;
+      /** The configured target `id`, if the caller's instance shows it; else 404. */
+      const targetOf = async (instance: ModuleInstance | null, id: string): Promise<Target> => {
+        if (!instance) throw new DashError('not_found', 'Not found');
+        const config = await readConfig(host, signal);
+        const target = visibleTargets(config, settingsOf(instance)).find((t) => t.id === id);
+        if (!target) throw new DashError('not_found', 'Not found');
+        return target;
       };
 
-      r.get('/items', { level: 'view' }, () =>
-        host.store.db.all<Row>(
-          'SELECT id, label FROM m_pings_items ORDER BY created_at DESC, id DESC LIMIT 100',
-        ),
-      );
-      // Instance-scoped: the shell sends the tile's instance id as `x-dash-instance`; the server checks the caller may see that
-      // instance's page and answers 404 otherwise. Never take an instance id from the query or body. `req.instance` is typed
-      // nullable (null only without the option), so guard it; its `settings` are the stored value: parse them with the manifest schema.
-      r.get('/instance', { level: 'view', instance: 'required' }, (req) => {
-        if (!req.instance) throw new DashError('not_found', 'Not found');
-        return { instanceId: req.instance.id, settings: manifest.settings.parse(req.instance.settings) };
+      r.get('/detail', { level: 'view', instance: 'required' }, async (req): Promise<DetailData> => {
+        const target = await targetOf(req.instance, parseQuery(DetailQuery, req.query).id);
+        const state = await readState(host, signal, target.id);
+        const now = host.now().getTime();
+        const db = host.store.db;
+        return {
+          id: target.id,
+          name: target.name,
+          kind: target.kind,
+          up: state.up,
+          ms: state.ms,
+          since: state.since,
+          uptime: {
+            h24: uptime(db, `up:${target.id}`, DAY, now),
+            d30: uptime(db, `up:${target.id}`, 30 * DAY, now),
+          },
+        };
       });
-      r.post('/items', { level: 'edit', body: NewItem }, (req) => {
-        const id = newId(host.now()); // uuid v7, time-ordered; time comes from host.now()
-        host.store.db.run(
-          'INSERT INTO m_pings_items (id, label, created_at) VALUES (?, ?, ?)',
-          [id, req.body.label, host.now().toISOString()],
-        );
-        pusherOf().push(null, snapshot()); // false (nothing sent) when the snapshot did not change
-        return { id };
-      });
-      r.delete('/items/:id', { level: 'edit' }, (req) => {
-        host.store.db.run('DELETE FROM m_pings_items WHERE id = ?', [req.params['id']]);
-        pusherOf().push(null, snapshot());
-        return undefined; // 204, no body
+
+      r.get('/history', { level: 'view', instance: 'required' }, async (req): Promise<HistoryData> => {
+        const q = parseQuery(HistoryQuery, req.query);
+        await targetOf(req.instance, q.series.slice(q.series.indexOf(':') + 1));
+        return { series: q.series, points: history(host.store.db, q.series, q.from, q.to, host.now().getTime()) };
       });
     },
   });
