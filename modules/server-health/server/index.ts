@@ -28,6 +28,7 @@ const HistoryQuery = z.object({
 });
 
 interface State {
+  sources: Sources;
   pusher: SnapshotPusher;
   /** Previous /proc/stat text per job, so each job's CPU load is the share since its own last reading. */
   stat: Record<'sample' | 'watch', string>;
@@ -39,7 +40,8 @@ interface State {
 
 const floorTo = (t: number, unit: number): number => Math.floor(t / unit) * unit;
 
-export function createServer(sources: Sources = defaultSources()) {
+/** `overrides` replaces parts of the real machine (tests inject /proc, /sys and statfs); the data dir always comes from the host. */
+export function createServer(overrides: Partial<Sources> = {}) {
   let state: State | undefined;
   const need = (): State => {
     if (!state) throw new Error('server-health: setup has not run');
@@ -47,7 +49,7 @@ export function createServer(sources: Sources = defaultSources()) {
   };
 
   const read = async (s: State, job: 'sample' | 'watch'): Promise<Snapshot> => {
-    const { snapshot, stat } = await readSnapshot(sources, s.stat[job]);
+    const { snapshot, stat } = await readSnapshot(s.sources, s.stat[job]);
     s.stat[job] = stat;
     return snapshot;
   };
@@ -103,6 +105,7 @@ export function createServer(sources: Sources = defaultSources()) {
     ],
 
     async setup(host) {
+      const sources: Sources = { ...defaultSources(host.paths.dataDir), ...overrides };
       // Best effort: a first reading now, so the first run of each job has a window to measure against.
       let stat = '';
       try {
@@ -110,7 +113,7 @@ export function createServer(sources: Sources = defaultSources()) {
       } catch {
         // the first run of each job then reports no CPU value
       }
-      state = { pusher: createSnapshotPusher(host), stat: { sample: stat, watch: stat }, tempRuns: 0, memRuns: 0, active: new Set() };
+      state = { sources, pusher: createSnapshotPusher(host), stat: { sample: stat, watch: stat }, tempRuns: 0, memRuns: 0, active: new Set() };
     },
 
     jobs: {

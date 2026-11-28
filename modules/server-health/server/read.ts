@@ -38,12 +38,12 @@ async function statfsNearest(path: string): Promise<StatFs> {
   }
 }
 
-/** The single place that reads the environment: the data dir is `DASH_DATA_DIR` (the host has no accessor), like the core's default. */
-export function defaultSources(env: Record<string, string | undefined> = process.env): Sources {
+/** The real machine: /proc, /sys, the statfs of the data dir and this process's RSS. `dataDir` comes from `host.paths.dataDir`. */
+export function defaultSources(dataDir: string): Sources {
   return {
     procDir: '/proc',
     sysDir: '/sys',
-    dataDir: env['DASH_DATA_DIR'] || './.data',
+    dataDir,
     statfs: statfsNearest,
     rssBytes: () => process.memoryUsage().rss,
   };

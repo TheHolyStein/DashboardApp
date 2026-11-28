@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createMockHostWithSetup, createMockRouter, runServerContractSuite } from '@dash/module-kit/testing';
+import { applyMigrations, createMockHost, createMockRouter, runServerContractSuite } from '@dash/module-kit/testing';
 import server, { createServer } from '../server/index.js';
 import type { Sources } from '../server/read.js';
 
@@ -29,15 +29,16 @@ async function boot(opts: { noStat?: boolean } = {}) {
   else writeFileSync(`${root}/proc/stat`, stat(0, 1000));
   mkdirSync(`${root}/data`);
   const disk = { bsize: 4096, blocks: 10000, bfree: 5000, bavail: 5000 }; // 50 %
-  const sources: Sources = {
+  const sources: Partial<Sources> = {
     procDir: `${root}/proc`,
     sysDir: `${root}/sys`,
-    dataDir: `${root}/data`,
     statfs: () => Promise.resolve({ ...disk }),
     rssBytes: () => 100 * 1048576,
   };
   const srv2 = createServer(sources);
-  const host = await createMockHostWithSetup(srv2, { now: NOW });
+  const host = createMockHost(srv2.manifest, { now: NOW, dataDir: `${root}/data` });
+  applyMigrations(host, srv2.migrations ?? []);
+  await srv2.setup?.(host);
   const run = (name: 'sample' | 'watch' | 'compact'): Promise<void> => {
     const fn = srv2.jobs?.[name];
     if (!fn) throw new Error(`no job ${name}`);
