@@ -1,4 +1,6 @@
 {
+  "epoch": "00000000-0000-7000-8000-000000000001",
+  "rev": 3,
   "items": [
     { "id": "b1", "title": "Mia", "icon": "birthday", "date": "2027-03-05", "days": 97, "kind": "birthday", "turns": 37 },
     { "id": "c1", "title": "Trip", "icon": "countdown", "date": "2026-12-10", "days": 12, "kind": "countdown", "turns": null },

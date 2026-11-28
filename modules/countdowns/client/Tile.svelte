@@ -1,31 +1,48 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { TileProps } from '@dash/contract';
-  import type { Settings, Snapshot, WireItem } from '../manifest.js';
-  import { countdownWords } from './format.js';
+  import type { ItemList, Settings, Snapshot } from '../manifest.js';
+  import { countdownWords, newer } from './format.js';
 
   // Read-only. The snapshot holds shared items only (it goes to every viewer of a shared page). The owner also sees their
   // own private items: their tile fetches them through the items route, the same settings applied.
-  let { data, stale, t, locale, isOwner, api, settings }: TileProps<Snapshot, Settings> = $props();
+  let { data: pushed, stale, t, locale, isOwner, api, settings }: TileProps<Snapshot, Settings> = $props();
 
   type Row = { id: string; title: string; days: number; turns: number | null; date: string };
-  let own = $state.raw<Row[] | null>(null);
+
+  // A snapshot older than the one on screen (a late or reordered push) is ignored; a new server epoch always wins.
+  let data = $state.raw<Snapshot | undefined>(untrack(() => pushed));
+  $effect.pre(() => {
+    const next = pushed;
+    untrack(() => {
+      if (next) data = newer(data, next);
+    });
+  });
+
+  // The owner's list from the items route has its own { epoch, rev }, unrelated to the snapshot's: kept apart.
+  let held = $state.raw<ItemList | null>(null);
 
   async function loadOwn(): Promise<void> {
     try {
-      const { items } = await api.get<{ items: WireItem[] }>('/items');
-      own = items
-        .filter((w) => w.days >= 0 && (settings.show === 'all' || (settings.show === 'birthdays' ? w.kind === 'birthday' : w.kind === 'countdown')))
-        .slice(0, settings.max)
-        .map((w) => ({ id: w.id, title: w.title, days: w.days, turns: w.turns, date: w.nextDate }));
+      held = newer(held, await api.get<ItemList>('/items'));
     } catch {
-      own = null; // the snapshot stays on screen; a failed fetch is not an error for a read-only tile
+      // the list on screen stays; a failed fetch is not an error for a read-only tile
     }
   }
 
   $effect(() => {
     void data; // reload the owner's list whenever a new snapshot arrives
-    if (isOwner) void loadOwn();
+    if (isOwner) untrack(() => void loadOwn());
   });
+
+  const own = $derived<Row[] | null>(
+    held
+      ? held.items
+          .filter((w) => w.days >= 0 && (settings.show === 'all' || (settings.show === 'birthdays' ? w.kind === 'birthday' : w.kind === 'countdown')))
+          .slice(0, settings.max)
+          .map((w) => ({ id: w.id, title: w.title, days: w.days, turns: w.turns, date: w.nextDate }))
+      : null,
+  );
 
   const rows = $derived<Row[] | undefined>(own ?? data?.items);
   const number = $derived(new Intl.NumberFormat(locale));

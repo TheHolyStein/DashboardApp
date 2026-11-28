@@ -1,18 +1,27 @@
 <script lang="ts">
   // Countdowns detail: the owner lists, adds and removes items (the controls carry data-edit and exist only at level edit
   // for the owner). On a shared page (`isOwner` false) only the owner's snapshot is shown and no caller route is called.
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { DetailProps } from '@dash/contract';
   import { Button, serial } from '@dash/ui';
-  import type { Settings, Snapshot, WireItem } from '../manifest.js';
-  import { countdownWords, formatDay } from './format.js';
+  import type { ItemList, Settings, Snapshot } from '../manifest.js';
+  import { countdownWords, formatDay, newer } from './format.js';
 
-  let { data, level, isOwner, api, t, locale }: DetailProps<Snapshot, Settings> = $props();
+  let { data: pushed, level, isOwner, api, t, locale }: DetailProps<Snapshot, Settings> = $props();
 
   const canEdit = $derived(level === 'edit' && isOwner);
   const number = $derived(new Intl.NumberFormat(locale));
 
-  let items = $state.raw<WireItem[]>([]);
+  // Newest snapshot wins (a late push is ignored, a new epoch always wins); the owner's list is kept apart.
+  let data = $state.raw<Snapshot | undefined>(untrack(() => pushed));
+  $effect.pre(() => {
+    const next = pushed;
+    untrack(() => {
+      if (next) data = newer(data, next);
+    });
+  });
+  let held = $state.raw<ItemList | null>(null);
+  const items = $derived(held?.items ?? []);
   let loaded = $state(false);
   let failed = $state(false);
   let busy = $state(false);
@@ -24,7 +33,7 @@
 
   async function load(): Promise<void> {
     try {
-      items = (await api.get<{ items: WireItem[] }>('/items')).items;
+      held = newer(held, await api.get<ItemList>('/items'));
       failed = false;
     } catch {
       failed = true; // a svelte:boundary does not catch async errors: report them here

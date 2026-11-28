@@ -6,6 +6,7 @@ import type { ModuleApi } from '@dash/contract';
 import { identityT } from '@dash/ui';
 import client from '../client/index.js';
 import type { Settings, Snapshot, WireItem } from '../manifest.js';
+import { reactiveProps } from './reactive.svelte.js';
 
 const moduleDir = import.meta.dirname + '/..';
 runClientContractSuite(client, { moduleDir, tileFixture: 'tile', detailFixture: 'detail' });
@@ -41,6 +42,8 @@ const wire = (over: Partial<WireItem> & { id: string; title: string }): WireItem
   nextDate: '2026-12-10', days: 12, turns: null, ...over,
 });
 
+const stamp = (rev: number, epoch = fixture.epoch) => ({ epoch, rev });
+
 async function settle(): Promise<void> {
   for (let i = 0; i < 2; i++) {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -57,7 +60,34 @@ describe('Tile', () => {
 
   test('shows loading before the first snapshot and an empty note for none', () => {
     expect(show(client.Tile, { ...common, data: undefined, level: 'view', api: asApi(fakeApi()) }).textContent).toContain('Loading');
-    expect(show(client.Tile, { ...common, data: { items: [] }, level: 'view', api: asApi(fakeApi()) }).textContent).toContain('Nothing coming up');
+    expect(show(client.Tile, { ...common, data: { ...fixture, items: [] }, level: 'view', api: asApi(fakeApi()) }).textContent).toContain('Nothing coming up');
+  });
+});
+
+describe('ordering', () => {
+  const titles = (root: HTMLElement) => [...root.querySelectorAll('li [data-user]')].map((e) => e.textContent);
+  const snap = (rev: number, epoch: string, title: string): Snapshot => ({ ...fixture, rev, epoch, items: [{ ...fixture.items[0]!, id: title, title }] });
+
+  function tile(isOwner: boolean) {
+    const target = document.body.appendChild(document.createElement('div'));
+    const props = reactiveProps({ ...common, mode: 'day' as const, data: snap(5, 'e1', 'First'), level: 'view' as const, isOwner, api: asApi(fakeApi()) });
+    const instance = mount(client.Tile, { target, props });
+    mounted.push(() => void unmount(instance));
+    flushSync();
+    return { target, props };
+  }
+
+  test('a stale push is ignored, a newer one and a new epoch are applied', async () => {
+    const { target, props } = tile(false);
+    props.data = snap(4, 'e1', 'Stale');
+    await settle();
+    expect(titles(target)).toEqual(['First']);
+    props.data = snap(6, 'e1', 'Newer');
+    await settle();
+    expect(titles(target)).toEqual(['Newer']);
+    props.data = snap(1, 'e2', 'Restarted'); // a restart wins even with a lower rev
+    await settle();
+    expect(titles(target)).toEqual(['Restarted']);
   });
 });
 
@@ -66,6 +96,7 @@ describe('Tile for the owner', () => {
     const api = fakeApi({
       get: vi.fn(() =>
         Promise.resolve({
+          ...stamp(1),
           items: [
             wire({ id: 'p1', title: 'Private trip', days: 3, nextDate: '2026-12-01', mine: true }),
             wire({ id: 'p2', title: 'Private birthday', kind: 'birthday', days: 5, nextDate: '2026-12-03', turns: 40, mine: true }),
@@ -101,7 +132,7 @@ describe('Detail', () => {
 
   test('the owner lists items, adds one and reloads the list', async () => {
     const items = [wire({ id: 'a', title: 'Trip' })];
-    const get = vi.fn(() => Promise.resolve({ items }));
+    const get = vi.fn(() => Promise.resolve({ ...stamp(1), items }));
     const post = vi.fn(() => Promise.resolve(wire({ id: 'b', title: 'Launch' })));
     const root = show(client.Detail, { ...common, data: fixture, level: 'edit', api: asApi(fakeApi({ get, post })), params: {}, close: () => undefined });
     await settle();
@@ -122,7 +153,7 @@ describe('Detail', () => {
 
   test('a failed add shows an alert and keeps the typed title', async () => {
     const api = fakeApi({
-      get: vi.fn(() => Promise.resolve({ items: [] })),
+      get: vi.fn(() => Promise.resolve({ ...stamp(1), items: [] })),
       post: vi.fn(() => Promise.reject(new Error('offline'))),
     });
     const root = show(client.Detail, { ...common, data: fixture, level: 'edit', api: asApi(api), params: {}, close: () => undefined });
@@ -138,7 +169,7 @@ describe('Detail', () => {
 
   test('delete is offered only for the owner’s own items', async () => {
     const items = [wire({ id: 'mine', title: 'Trip' }), wire({ id: 'theirs', title: 'Party', mine: false, visibility: 'shared' })];
-    const api = fakeApi({ get: vi.fn(() => Promise.resolve({ items })), delete: vi.fn(() => Promise.resolve(undefined)) });
+    const api = fakeApi({ get: vi.fn(() => Promise.resolve({ ...stamp(1), items })), delete: vi.fn(() => Promise.resolve(undefined)) });
     const root = show(client.Detail, { ...common, data: fixture, level: 'edit', api: asApi(api), params: {}, close: () => undefined });
     await settle();
     const buttons = root.querySelectorAll<HTMLButtonElement>('li button');

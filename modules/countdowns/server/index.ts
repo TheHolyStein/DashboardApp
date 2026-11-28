@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DashError, ICON_KEYS, type HostServices, type ModuleDb } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { settings, type WireItem } from '../manifest.js';
+import manifest, { settings, type ItemList, type Snapshot } from '../manifest.js';
 import {
   allItems,
   byNext,
@@ -23,6 +23,7 @@ import {
 const REMIND_HOUR = 8;
 const REMIND_BEFORE_DAYS = [0, 7];
 const REMINDED_KEY = 'reminded';
+const REV_KEY = 'rev';
 const Icon = z.enum(ICON_KEYS);
 
 const DateField = z.string().refine(isDate, 'not a calendar date (YYYY-MM-DD)');
@@ -48,6 +49,13 @@ type User = Awaited<ReturnType<HostServices['users']>>[number];
 
 interface State {
   pusher: SnapshotPusher;
+  /** Boot id; a restart always wins on the client, even with a lower rev. */
+  epoch: string;
+  /**
+   * One revision for all countdown data (shared items reach every owner's snapshot, so there is no per-owner data to
+   * number apart). Raised in the same synchronous step in which a change becomes visible, right after the write.
+   */
+  rev: number;
   /** Reminders already sent, key -> the day they were for. Pruned by the job and persisted in the store. */
   sent: Map<string, string>;
 }
@@ -60,6 +68,13 @@ function createServer() {
   const need = (): State => {
     if (!state) throw new Error('countdowns: setup has not run');
     return state;
+  };
+
+  const stamp = (): { epoch: string; rev: number } => ({ epoch: need().epoch, rev: need().rev });
+  /** Synchronous: call it right after the change it stands for is visible; the value is saved best effort. */
+  const bump = (host: HostServices): void => {
+    const rev = ++need().rev;
+    host.store.set(REV_KEY, rev).catch((err: unknown) => host.log.error('countdowns: saving the revision failed', { err: String(err) }));
   };
 
   const zoneOf = (users: User[], userId: string | null): string => users.find((u) => u.id === userId)?.timeZone ?? 'UTC';
@@ -75,13 +90,14 @@ function createServer() {
   /** Pushes each placed instance its snapshot, built from its owner's zone and settings. */
   const pushAll = async (host: HostServices, signal?: AbortSignal): Promise<void> => {
     const wait = <T>(p: Promise<T>): Promise<T> => (signal ? abortable(signal, p) : p);
+    const st = stamp(); // before the first await
     const [instances, users] = await wait(Promise.all([host.instances(), host.users()]));
     const now = host.now();
     const items = allItems(host.store.db); // one synchronous read
     for (const inst of instances) {
       const zone = zoneOf(users, inst.ownerId);
       const s = settingsOf(inst.settings);
-      need().pusher.push(inst.id, snapshotFor(items, { show: s.show, max: s.max }, dayOf(now, zone)));
+      need().pusher.push(inst.id, { ...st, ...snapshotFor(items, { show: s.show, max: s.max }, dayOf(now, zone)) } satisfies Snapshot);
     }
   };
 
@@ -118,7 +134,13 @@ function createServer() {
     ],
     async setup(host) {
       const saved = (await host.store.get<Record<string, string>>(REMINDED_KEY)) ?? {};
-      state = { pusher: createSnapshotPusher(host), sent: new Map(Object.entries(saved)) };
+      const rev = await host.store.get<number>(REV_KEY);
+      state = {
+        pusher: createSnapshotPusher(host),
+        epoch: newId(host.now()),
+        rev: typeof rev === 'number' && Number.isInteger(rev) && rev >= 0 ? rev : 0,
+        sent: new Map(Object.entries(saved)),
+      };
     },
 
     jobs: {
@@ -128,11 +150,16 @@ function createServer() {
         const now = host.now();
         const db = host.store.db;
 
+        let removed = 0;
         db.transaction(() => {
           for (const item of allItems(db)) {
-            if (item.kind === 'countdown' && !item.yearly && item.date < dayOf(now, zoneForItem(users, item))) deleteItem(db, item.id);
+            if (item.kind === 'countdown' && !item.yearly && item.date < dayOf(now, zoneForItem(users, item))) {
+              deleteItem(db, item.id);
+              removed++;
+            }
           }
         });
+        if (removed > 0) bump(host);
 
         const sent = need().sent;
         const sizeBefore = sent.size;
@@ -191,6 +218,7 @@ function createServer() {
           sourceKey: req.sourceKey,
           createdAt: now.toISOString(),
         });
+        bump(host);
         await pushAll(host);
       },
     },
@@ -207,13 +235,14 @@ function createServer() {
         return { zone, today: dayOf(host.now(), zone) };
       };
 
-      r.get('/items', { level: 'view' }, async (req): Promise<{ items: WireItem[] }> => {
+      r.get('/items', { level: 'view' }, async (req): Promise<ItemList> => {
+        const st = stamp(); // before the first await
         const { today } = await todayFor(req.user.id);
         const items = visibleItems(db, req.user.id)
           .map((i) => wireOf(i, req.user.id, today))
           .filter((w) => w.days >= 0)
           .sort(byNext);
-        return { items };
+        return { ...st, items };
       });
 
       r.post('/items', { level: 'edit', body: NewItem }, async (req) => {
@@ -237,10 +266,11 @@ function createServer() {
           sourceKey: null,
           createdAt: now.toISOString(),
         });
+        bump(host);
         await pushAll(host);
         const item = getItem(db, id);
         if (!item) throw new DashError('upstream', 'the item was not saved');
-        return wireOf(item, req.user.id, today);
+        return { ...wireOf(item, req.user.id, today), ...stamp() };
       });
 
       r.patch('/items/:id', { level: 'edit', body: PatchItem }, async (req) => {
@@ -261,18 +291,20 @@ function createServer() {
           yearly,
           visibility: item.ownerId === null ? 'shared' : (b.visibility ?? item.visibility),
         });
+        bump(host);
         await pushAll(host);
         const next = getItem(db, item.id);
         if (!next) throw new DashError('not_found', 'Not found');
-        return wireOf(next, req.user.id, today);
+        return { ...wireOf(next, req.user.id, today), ...stamp() };
       });
 
       r.delete('/items/:id', { level: 'edit' }, async (req) => {
         const item = visibleOrNotFound(db, req.params['id'] ?? '', req.user.id);
         if (!canEdit(item, req.user.id, req.user.role)) throw new DashError('forbidden', 'Not allowed');
         deleteItem(db, item.id);
+        bump(host);
         await pushAll(host);
-        return undefined; // 204
+        return undefined; // 204: the caller reloads the list, which is stamped
       });
     },
   });

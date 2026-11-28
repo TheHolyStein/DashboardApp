@@ -13,3 +13,9 @@ export function countdownWords(days: number, t: Translate): { label: string; cou
   if (days === 1) return { label: t('m.countdowns.tomorrow', 'Tomorrow'), count: null };
   return { label: t('m.countdowns.days', 'days'), count: days };
 }
+
+/** A new server epoch (a restart) always wins, even with a lower rev; within one epoch only `rev >=` is applied. */
+export function newer<T extends { epoch: string; rev: number }>(held: T | null | undefined, incoming: T): T {
+  if (!held || incoming.epoch !== held.epoch || incoming.rev >= held.rev) return incoming;
+  return held;
+}

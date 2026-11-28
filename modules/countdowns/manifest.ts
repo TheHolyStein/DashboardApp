@@ -15,8 +15,14 @@ export type ItemKind = 'countdown' | 'birthday';
 
 /** What the tile needs: the next items of the instance owner, with days left and (birthdays) the age turned. */
 export type Snapshot = {
+  /** Boot id of the server and the module-wide revision (raised on every change): the client keeps the newer one. */
+  epoch: string;
+  rev: number;
   items: Array<{ id: string; title: string; icon: string; date: string; days: number; kind: string; turns: number | null }>;
 };
+
+/** The answer of GET /items: the caller's visible items at `{ epoch, rev }`. */
+export type ItemList = { epoch: string; rev: number; items: WireItem[] };
 
 /** An item as the items route answers it, computed for the caller. `mine` replaces the owner id, which others never see. */
 export interface WireItem {

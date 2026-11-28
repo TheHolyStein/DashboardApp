@@ -122,7 +122,7 @@ export function wireOf(item: Item, viewerId: string, today: string): WireItem {
  * The tile snapshot of one instance: shared items that have not passed yet, soonest first, capped at `max`. Key order is
  * fixed so the pusher can compare JSON text.
  */
-export function snapshotFor(items: Item[], view: SnapshotView, today: string): Snapshot {
+export function snapshotFor(items: Item[], view: SnapshotView, today: string): Pick<Snapshot, 'items'> {
   const rows = items
     .filter((i) => i.visibility === 'shared' && (view.show === 'all' || (view.show === 'birthdays' ? i.kind === 'birthday' : i.kind === 'countdown')))
     .map((i) => wireOf(i, i.ownerId ?? '', today))

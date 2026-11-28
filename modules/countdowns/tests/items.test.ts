@@ -184,6 +184,45 @@ describe('fix round 1 rules', () => {
   });
 });
 
+describe('ordering', () => {
+  type Stamped = { epoch: string; rev: number };
+  const last = (host: MockHost): Stamped => host.pushed.filter((p) => p.instanceId === 'i1').pop()?.data as Stamped;
+
+  it('every change raises the rev; snapshots, the list and mutation answers carry { epoch, rev }', async () => {
+    const { host, router } = await setup();
+    const a = await router.call('POST', '/items', { ...edit('u2'), body: { kind: 'countdown', title: 'A', date: '2026-12-01', visibility: 'shared' } });
+    const b = await router.call('POST', '/items', { ...edit('u2'), body: { kind: 'countdown', title: 'B', date: '2026-12-02' } });
+    const stampA = a.body as Stamped;
+    const stampB = b.body as Stamped;
+    expect(stampB.epoch).toBe(stampA.epoch);
+    expect(stampB.rev).toBeGreaterThan(stampA.rev);
+    const list = (await router.call('GET', '/items', view('u2'))).body as Stamped;
+    expect(list).toMatchObject({ epoch: stampA.epoch, rev: stampB.rev });
+    expect(last(host)).toMatchObject({ epoch: stampA.epoch, rev: stampB.rev });
+    await router.call('DELETE', `/items/${(a.body as { id: string }).id}`, edit('u2'));
+    expect(last(host).rev).toBe(stampB.rev + 1);
+  });
+
+  it('a restart makes a new epoch', async () => {
+    const body = { kind: 'countdown', title: 'A', date: '2026-12-01', visibility: 'shared' };
+    const one = await setup();
+    await one.router.call('POST', '/items', { ...edit('u2'), body });
+    const first = last(one.host).epoch;
+    const two = await setup(new Date('2026-11-28T10:00:00Z')); // the module state is rebuilt by setup
+    await two.router.call('POST', '/items', { ...edit('u2'), body });
+    expect(last(two.host).epoch).not.toBe(first);
+  });
+
+  it('a request and the removal of a passed countdown raise the rev', async () => {
+    const { host } = await setup(new Date('2026-11-27T09:00:00Z'));
+    await server.on!['countdown.request']!({ sourceKey: 'cal:9', title: 'Party', at: '2026-11-27' }, host);
+    const before = last(host).rev;
+    host.setNow(new Date('2026-11-28T09:00:00Z'));
+    await runRefresh(host);
+    expect(last(host).rev).toBe(before + 1);
+  });
+});
+
 describe('countdown.request', () => {
   it('request with same sourceKey updates', async () => {
     const { host } = await setup();
