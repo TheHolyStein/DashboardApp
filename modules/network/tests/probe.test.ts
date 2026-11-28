@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { counterDelta, decideOnline, parseDefaultRoute, throughput, allowedTargets } from '../server/probe.js';
 import { DashError } from '@dash/contract';
 import { setup } from './helpers.js';
-import { config } from '../manifest.js';
+import { config, isPrivateIPv4 } from '../manifest.js';
 
 describe('decideOnline', () => {
   it('single failure does not flip', () => {
@@ -90,5 +90,42 @@ describe('config', () => {
     expect(config.parse({ router: { kind: 'fritzbox', host: '192.168.0.1' }, lanHosts: ['evil'] }).lanHosts).toEqual(['192.168.0.1']);
     expect(config.parse({}).lanHosts).toEqual([]);
     expect(config.parse({ router: { kind: 'none', host: '10.0.0.1' } }).lanHosts).toEqual([]);
+  });
+});
+
+describe('gateway probe', () => {
+  it('accepts RFC 1918 IPv4 only in the schema', () => {
+    for (const ok of ['10.0.0.1', '172.16.0.1', '172.31.255.254', '192.168.178.1']) expect(isPrivateIPv4(ok)).toBe(true);
+    for (const bad of ['8.8.8.8', '172.32.0.1', '169.254.1.1', '127.0.0.1', '192.168.1', '192.168.1.256', 'router.local', '::1']) {
+      expect(isPrivateIPv4(bad), bad).toBe(false);
+    }
+    expect(config.safeParse({ gateway: '8.8.8.8' }).success).toBe(false);
+    expect(config.safeParse({ gateway: 'evil.example' }).success).toBe(false);
+    expect(config.safeParse({ gateway: '192.168.0.254' }).success).toBe(true);
+    expect(config.safeParse({}).success).toBe(true);
+  });
+
+  it('a public gateway (from the route table) is not probed and leaves no gateway sample', async () => {
+    const { host, sys, job } = await setup();
+    const reached: string[] = [];
+    sys.tcpReach = (ip) => {
+      reached.push(ip);
+      return Promise.resolve(true);
+    };
+    sys.files.set('/proc/net/route', 'Iface\tDestination\tGateway\tFlags\nenp1\t00000000\t08080808\t0003\n'); // 8.8.8.8
+    await job('probe');
+    expect(reached).toEqual([]);
+    expect(host.store.db.all('SELECT 1 FROM m_network_samples WHERE series = ?', ['gateway'])).toEqual([]);
+  });
+
+  it('a private gateway is probed', async () => {
+    const { sys, job } = await setup();
+    const reached: string[] = [];
+    sys.tcpReach = (ip) => {
+      reached.push(ip);
+      return Promise.resolve(true);
+    };
+    await job('probe');
+    expect(reached).toEqual(['192.168.0.1']);
   });
 });

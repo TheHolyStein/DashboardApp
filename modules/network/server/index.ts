@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DashError, type HostServices } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { SERIES, type Config, type DevicesResponse, type HistoryResponse, type Outage, type Snapshot } from '../manifest.js';
+import manifest, { isPrivateIPv4, SERIES, type Config, type DevicesResponse, type HistoryResponse, type Outage, type Snapshot } from '../manifest.js';
 import { readConfig } from './config.js';
 import { applyScan, countPresent, listDevices, MIGRATION_DEVICES, nameDevice, pruneDevices, unnameDevice } from './devices.js';
 import { normalizeMac } from './oui.js';
@@ -119,7 +119,8 @@ export function createServer(sys: Sys = realSys) {
 
         const route = parseDefaultRoute((await abortable(signal, sys.readText('/proc/net/route'))) ?? '');
         const gateway = config.gateway || route?.gateway;
-        if (gateway) {
+        // Raw TCP goes to a private IPv4 only; anything else is skipped and the gateway stays unknown (no sample).
+        if (gateway && isPrivateIPv4(gateway)) {
           const up = await abortable(signal, sys.tcpReach(gateway, [80, 443, 53], 1500));
           samples.push({ series: 'gateway', t: nowMs, v: up ? 1 : 0 });
         }

@@ -4,6 +4,15 @@ import { defineManifest } from '@dash/module-kit';
 /** Hosts the manifest allows for latency probes (outbound rules are static; probeTargets outside this list are ignored). */
 export const PROBE_HOSTS = ['1.1.1.1', '9.9.9.9'] as const;
 
+/** A dotted-quad IPv4 address in RFC 1918 space (10/8, 172.16/12, 192.168/16): the only gateways the module opens sockets to. */
+export function isPrivateIPv4(ip: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (!m) return false;
+  const [a, b, c, d] = m.slice(1).map(Number) as [number, number, number, number];
+  if ([a, b, c, d].some((n) => n > 255)) return false;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 const lanHost = z.string().trim().min(1).max(253);
 
 /**
@@ -11,7 +20,13 @@ const lanHost = z.string().trim().min(1).max(253);
  */
 export const config = z
   .object({
-  gateway: z.string().trim().max(64).default('').meta({ label: 'Gateway (empty = auto-detect)' }),
+  gateway: z
+    .string()
+    .trim()
+    .max(64)
+    .refine((v) => v === '' || isPrivateIPv4(v), 'Enter a private IPv4 address (10.x, 172.16-31.x or 192.168.x) or leave empty')
+    .default('')
+    .meta({ label: 'Gateway (empty = auto-detect)' }),
   probeTargets: z.array(z.string().trim().min(1).max(64)).max(4).default([...PROBE_HOSTS]).meta({ label: 'Probe targets' }),
   dnsName: z.string().trim().min(1).max(253).default('example.com').meta({ label: 'DNS test name' }),
   speedtest: z
