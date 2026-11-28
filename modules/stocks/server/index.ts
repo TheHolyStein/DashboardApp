@@ -1,80 +1,211 @@
 import { z } from 'zod';
-import { DashError } from '@dash/contract';
-import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest from '../manifest.js';
+import { DashError, type HostServices, type ModuleInstance } from '@dash/contract';
+import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
+import manifest, {
+  RANGES,
+  settings as settingsSchema,
+  symbol,
+  type HistoryData,
+  type SearchData,
+  type Settings,
+  type Snapshot,
+  type ThresholdsData,
+} from '../manifest.js';
+import { createFinnhub } from './finnhub.js';
+import { createLimiter, realSleep, type QuoteProvider, type Sleep } from './provider.js';
+import { applyPrices, symbolsWithThresholds, THRESHOLDS_SQL, thresholdsOf } from './thresholds.js';
 
-// Typed route body: with `body: NewItem`, `req.body` is z.infer<typeof NewItem> (the server answers 422 first).
-const NewItem = z.object({ label: z.string().trim().min(1).max(80) });
+const MAX_SPARK_POINTS = 40;
+const MAX_THRESHOLDS_PER_USER = 30;
 
-interface Row {
-  id: string;
-  label: string;
+const HistoryQuery = z.object({ symbol, range: z.enum(RANGES) });
+const SearchQuery = z.object({ q: z.string().trim().min(1).max(40) });
+const ThresholdBody = z.object({
+  symbol,
+  direction: z.enum(['above', 'below']),
+  price: z.number().positive().finite(),
+});
+const ThresholdKey = z.object({ symbol, direction: z.enum(['above', 'below']) });
+
+type Entry = Snapshot['quotes'][number];
+
+/** Keeps the newest point and at most `max` evenly spaced ones. */
+function thin(points: Array<[number, number]>, max: number): Array<[number, number]> {
+  if (points.length <= max) return points;
+  const out: Array<[number, number]> = [];
+  for (let i = 0; i < max; i++) {
+    const p = points[Math.round((i * (points.length - 1)) / (max - 1))];
+    if (p) out.push(p);
+  }
+  return out;
 }
 
-// Per-host state (the snapshot pusher, caches) lives in this closure and is created in `setup`, never at module scope.
-function createServer() {
+export interface StocksDeps {
+  /** Monotonic ms clock for the rate limiter (default `performance.now`). */
+  now?: () => number;
+  sleep?: Sleep;
+  provider?: (limiter: ReturnType<typeof createLimiter>) => QuoteProvider;
+}
+
+export function createStocksServer(deps: StocksDeps = {}) {
   let pusher: SnapshotPusher | undefined;
+  let provider: QuoteProvider | undefined;
+  /** Last good entry per symbol: a symbol that fails once keeps its previous values. */
+  const last = new Map<string, Entry>();
+
   const pusherOf = (): SnapshotPusher => {
-    if (!pusher) throw new Error('setup has not run');
+    if (!pusher) throw new Error('stocks: setup has not run');
     return pusher;
+  };
+  const providerOf = (): QuoteProvider => {
+    if (!provider) throw new Error('stocks: setup has not run');
+    return provider;
+  };
+
+  const settingsOf = (instance: ModuleInstance): Settings => {
+    const parsed = settingsSchema.safeParse(instance.settings ?? {});
+    return parsed.success ? parsed.data : settingsSchema.parse({});
+  };
+
+  /** Fetches each symbol once, one after another (the limiter spaces the requests). Returns prices of the symbols that worked. */
+  async function fetchAll(host: HostServices, signal: AbortSignal, symbols: string[], withSpark: ReadonlySet<string>): Promise<{ failed: number }> {
+    let failed = 0;
+    for (const sym of symbols) {
+      if (signal.aborted) break;
+      try {
+        const q = await providerOf().quote(host, sym, signal);
+        let spark = last.get(sym)?.spark ?? [];
+        if (withSpark.has(sym)) {
+          try {
+            spark = thin(await providerOf().history(host, sym, '1d', signal), MAX_SPARK_POINTS);
+          } catch (e) {
+            if (signal.aborted) throw e;
+            host.log.warn('stocks: sparkline failed', { symbol: sym });
+          }
+        }
+        last.set(sym, { symbol: sym, price: q.price, changePct: q.prevClose === 0 ? 0 : (q.price - q.prevClose) / q.prevClose, spark });
+      } catch (e) {
+        if (signal.aborted) throw e;
+        failed++;
+        host.log.warn('stocks: quote failed', { symbol: sym, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    return { failed };
+  }
+
+  const pricesOf = (symbols: string[]): Map<string, number> => {
+    const m = new Map<string, number>();
+    for (const s of symbols) {
+      const e = last.get(s);
+      if (e) m.set(s, e.price);
+    }
+    return m;
   };
 
   return defineServer({
     manifest,
-    // One migration may hold several statements (the table and its index). Ids ascend from 1; never edit a shipped one.
-    migrations: [
-      {
-        id: 1,
-        up: `CREATE TABLE m_stocks_items (
-        id TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX m_stocks_items_created ON m_stocks_items (created_at);`,
-      },
-    ],
-    // jobs: { refresh: async ({ host, signal }) => { await abortable(signal, host.http.fetch(...)); } },   // keys must match manifest.jobs
-    // Runs once after migrations, before the first job, route or event handler. A throw marks the module failed.
+    migrations: [{ id: 1, up: THRESHOLDS_SQL }],
+
     setup(host) {
       pusher = createSnapshotPusher(host);
+      const limiter = createLimiter({ now: deps.now ?? (() => performance.now()), sleep: deps.sleep ?? realSleep });
+      provider = deps.provider ? deps.provider(limiter) : createFinnhub(limiter);
     },
-    // teardown(host) { ... },   // optional: runs on shutdown before the database closes
+
+    onInstanceChange(kind, instance) {
+      if (kind === 'removed') pusherOf().forget(instance.id);
+      return Promise.resolve();
+    },
+
+    jobs: {
+      quotes: async ({ host, signal }) => {
+        const instances = await abortable(signal, host.instances<unknown>());
+        if (!(await abortable(signal, host.secrets.get('apiKey')))) {
+          for (const i of instances) pusherOf().push(i.id, { needsSetup: true, quotes: [] } satisfies Snapshot);
+          return;
+        }
+        // The union of every instance's symbols, each fetched once; sparklines only where some instance shows them.
+        const all = new Set<string>();
+        const spark = new Set<string>();
+        const parsed = instances.map((i) => ({ instance: i, settings: settingsOf(i) }));
+        for (const { settings } of parsed) {
+          for (const s of settings.symbols) {
+            all.add(s);
+            if (settings.showSparkline) spark.add(s);
+          }
+        }
+        for (const s of symbolsWithThresholds(host)) all.add(s);
+        const symbols = [...all];
+        const { failed } = await fetchAll(host, signal, symbols, spark);
+        // Nothing worked and nothing is remembered: keep the last snapshot instead of pushing an empty one.
+        if (symbols.length > 0 && failed === symbols.length && symbols.every((s) => !last.has(s))) {
+          throw new DashError('upstream', 'stocks: no quote could be fetched');
+        }
+        applyPrices(host, pricesOf(symbols));
+        for (const { instance, settings } of parsed) {
+          const quotes = settings.symbols.flatMap((s) => {
+            const e = last.get(s);
+            return e ? [{ ...e, spark: settings.showSparkline ? e.spark : [] }] : [];
+          });
+          pusherOf().push(instance.id, { quotes } satisfies Snapshot);
+        }
+      },
+
+      // Runs without viewers: only symbols that have a threshold, so alerts fire (and re-arm) while nobody looks.
+      watch: async ({ host, signal }) => {
+        if (!(await abortable(signal, host.secrets.get('apiKey')))) return;
+        const symbols = symbolsWithThresholds(host);
+        if (symbols.length === 0) return;
+        const { failed } = await fetchAll(host, signal, symbols, new Set());
+        if (failed === symbols.length && symbols.every((s) => !last.has(s))) throw new DashError('upstream', 'stocks: no quote could be fetched');
+        applyPrices(host, pricesOf(symbols));
+      },
+    },
+
     routes(r, host) {
-      const snapshot = (): { value: number; label: string } => {
-        const rows = host.store.db.all<Row>(
-          'SELECT id, label FROM m_stocks_items ORDER BY created_at DESC, id DESC',
-        );
-        return { value: rows.length, label: rows[0]?.label ?? 'Example' };
+      const signal = new AbortController().signal;
+      const needKey = async (): Promise<void> => {
+        if (!(await host.secrets.get('apiKey'))) throw new DashError('upstream', 'stocks: no API key set');
       };
 
-      r.get('/items', { level: 'view' }, () =>
-        host.store.db.all<Row>(
-          'SELECT id, label FROM m_stocks_items ORDER BY created_at DESC, id DESC LIMIT 100',
-        ),
-      );
-      // Instance-scoped: the shell sends the tile's instance id as `x-dash-instance`; the server checks the caller may see that
-      // instance's page and answers 404 otherwise. Never take an instance id from the query or body. `req.instance` is typed
-      // nullable (null only without the option), so guard it; its `settings` are the stored value: parse them with the manifest schema.
-      r.get('/instance', { level: 'view', instance: 'required' }, (req) => {
-        if (!req.instance) throw new DashError('not_found', 'Not found');
-        return { instanceId: req.instance.id, settings: manifest.settings.parse(req.instance.settings) };
+      r.get('/history', { level: 'view', query: HistoryQuery }, async (req): Promise<HistoryData> => {
+        await needKey();
+        const points = await providerOf().history(host, req.query.symbol, req.query.range, signal);
+        return { symbol: req.query.symbol, range: req.query.range, points };
       });
-      r.post('/items', { level: 'edit', body: NewItem }, (req) => {
-        const id = newId(host.now()); // uuid v7, time-ordered; time comes from host.now()
-        host.store.db.run(
-          'INSERT INTO m_stocks_items (id, label, created_at) VALUES (?, ?, ?)',
-          [id, req.body.label, host.now().toISOString()],
+
+      r.get('/search', { level: 'view', query: SearchQuery }, async (req): Promise<SearchData> => {
+        await needKey();
+        return { results: await providerOf().search(host, req.query.q, signal) };
+      });
+
+      r.get('/thresholds', { level: 'edit' }, (req): ThresholdsData => ({ thresholds: thresholdsOf(host, req.user.id) }));
+
+      // One threshold per symbol and direction; saving it again moves the line and arms it.
+      r.put('/thresholds', { level: 'edit', body: ThresholdBody }, (req): ThresholdsData => {
+        const { symbol: sym, direction, price } = req.body;
+        const db = host.store.db;
+        const exists = db.get('SELECT 1 AS x FROM m_stocks_thresholds WHERE user_id = ? AND symbol = ? AND direction = ?', [req.user.id, sym, direction]);
+        const count = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_stocks_thresholds WHERE user_id = ?', [req.user.id])?.n ?? 0;
+        if (!exists && count >= MAX_THRESHOLDS_PER_USER) throw new DashError('conflict', `at most ${MAX_THRESHOLDS_PER_USER} thresholds`);
+        db.run(
+          `INSERT INTO m_stocks_thresholds (user_id, symbol, direction, price, armed) VALUES (?, ?, ?, ?, 1)
+           ON CONFLICT (user_id, symbol, direction) DO UPDATE SET price = excluded.price, armed = 1`,
+          [req.user.id, sym, direction, price],
         );
-        pusherOf().push(null, snapshot()); // false (nothing sent) when the snapshot did not change
-        return { id };
+        return { thresholds: thresholdsOf(host, req.user.id) };
       });
-      r.delete('/items/:id', { level: 'edit' }, (req) => {
-        host.store.db.run('DELETE FROM m_stocks_items WHERE id = ?', [req.params['id']]);
-        pusherOf().push(null, snapshot());
-        return undefined; // 204, no body
+
+      r.delete('/thresholds', { level: 'edit', query: ThresholdKey }, (req) => {
+        host.store.db.run('DELETE FROM m_stocks_thresholds WHERE user_id = ? AND symbol = ? AND direction = ?', [
+          req.user.id,
+          req.query.symbol,
+          req.query.direction,
+        ]);
+        return undefined;
       });
     },
   });
 }
 
-export default createServer();
+export default createStocksServer();

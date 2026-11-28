@@ -1,27 +1,14 @@
 # Stocks (`stocks`)
 
-TODO: what this module shows, where its data comes from, which settings it has.
+Share prices with the day's change and a sparkline, plus alerts when a price crosses a line you set.
 
-- `manifest.ts`: id, tile sizes, jobs, events, outbound hosts. Imported by server and client.
-- `server/index.ts`: migrations, jobs, routes, event handlers.
-- `client/`: `Tile.svelte` (dashboard tile) and `Detail.svelte` (opened view).
-- `fixtures/`: recorded API responses and tile data used by tests (no live network).
-- `tests/`: contract suites from `@dash/module-kit/testing` and `@dash/module-kit/client` (production files import only the light `@dash/module-kit`). Run `pnpm --filter @dash/module-stocks test`.
-
-Rules: import only `@dash/contract`, `@dash/module-kit`, `@dash/ui` and your own files; every visible string goes
-through `t(key, fallback)`; every mutating element carries `data-edit`; time comes from `host.now()`.
-
-## Conventions this template follows (contract v2)
-
-- i18n keys are `m.<id>.*`; formatted numbers, times and dates go in `<span data-value>` instead of a `t()` placeholder.
-- `newId(host.now())` for ids, `createSnapshotPusher(host)` to push a snapshot only when it changed.
-- Route bodies and queries are typed: `body: Schema` gives `req.body` as `z.infer<typeof Schema>`; handlers may return a value, a promise, or `undefined` (204).
-- One migration may create a table and its index. The table prefix is `m_<id with - as _>_`.
-- The shell makes the whole tile (and its title button) open `Detail.svelte`; set `detail: false` in `client/index.ts` to opt out.
-
-## Shared pages show the owner's data
-
-A page can be shared. Everyone who may view a shared page sees the snapshots of the instances on it, and those snapshots are
-produced from the owner's settings and secrets. Put only what the owner is willing to show every viewer into a snapshot, never
-tokens or private details, and do not return the owner's data from a `view` route for someone who is not allowed to see the page.
-
+- Data: Finnhub (`finnhub.io`, free tier, 30 requests/minute). The API key is the module secret `apiKey`, set by an admin
+  on the module settings screen; it is read with `host.secrets` and sent only as the `X-Finnhub-Token` header.
+- Instance settings: `symbols` (1-15, `^[A-Z0-9.\-:]{1,15}$`), `showSparkline`. Scope is `user`: each instance belongs to its owner.
+- Jobs: `quotes` (300 s, only while viewed) fetches the union of all instances' symbols once and pushes one snapshot per
+  instance; `watch` (900 s, always) fetches symbols that have alerts so they fire without viewers.
+- Alerts: `m_stocks_thresholds` (one per user, symbol and direction). A crossing publishes `stock.threshold`, notifies only
+  its owner, and disarms; the alert re-arms when the price returns across the line.
+- Routes: `GET /history?symbol&range` and `GET /search?q` (view); `GET/PUT/DELETE /thresholds` (edit).
+- `changePct` in the snapshot is a fraction: `(price - prevClose) / prevClose`.
+- Requests are queued: at least 500 ms apart and at most 30 per 60 s. Fixtures in `fixtures/` are used by all tests.
