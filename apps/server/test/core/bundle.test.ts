@@ -1,6 +1,6 @@
 // Builds the production bundle and boots it as a separate process (slow).
 import { execFile, spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -86,4 +86,30 @@ describe('production bundle', () => {
       if (child.exitCode === null) child.kill('SIGKILL');
     }
   }, 60_000);
+
+  it('module and theme dependencies stay external and resolve from apps/server', () => {
+    const deps = new Set<string>();
+    for (const group of ['modules', 'themes']) {
+      const dir = join(serverDir, '../..', group);
+      if (!existsSync(dir)) continue;
+      for (const name of readdirSync(dir)) {
+        const file = join(dir, name, 'package.json');
+        if (!existsSync(file)) continue;
+        const pkg = JSON.parse(readFileSync(file, 'utf8')) as { dependencies?: Record<string, string> };
+        for (const d of Object.keys(pkg.dependencies ?? {})) if (!d.startsWith('@dash/')) deps.add(d);
+      }
+    }
+    expect(deps.has('sharp')).toBe(true);
+    const files = readdirSync(join(serverDir, 'dist')).filter((f) => f.endsWith('.js'));
+    for (const d of deps) {
+      // Node resolves a bare import from dist/ through apps/server/node_modules (then the workspace root's).
+      const found = [join(serverDir, 'node_modules'), join(serverDir, '../../node_modules')].some((nm) => existsSync(join(nm, d, 'package.json')));
+      expect(found, `${d} resolvable at runtime`).toBe(true);
+    }
+    const code = files.map((f) => readFileSync(join(serverDir, 'dist', f), 'utf8')).join('\n');
+    // Imported, not inlined: sharp's own source (its native loader) must not be in the bundle.
+    expect(code).toMatch(/from\s*["']sharp["']|require\(["']sharp["']\)/);
+    expect(code).not.toContain('@img/sharp-');
+    expect(code).not.toMatch(/Could not load the "sharp" module/);
+  });
 });
