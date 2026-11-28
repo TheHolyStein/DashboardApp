@@ -1,6 +1,6 @@
 import ICAL from 'ical.js';
-import { readResource, wallString, type ResourceEvent } from './ical.js';
-import { utcToWall, wallMsOf, wallToUtc } from './zones.js';
+import { readResource, wallString, type Resource, type ResourceEvent } from './ical.js';
+import { ianaOffset, isIanaZone, utcToWall, wallMsOf, wallToUtc } from './zones.js';
 import type { StoredEvent } from './events-repo.js';
 
 export interface Occurrence {
@@ -85,6 +85,31 @@ function skipAhead(master: ResourceEvent, fromMs: number): ICAL.Time {
   return t;
 }
 
+const resourceCache = new Map<string, Resource | null>();
+const RESOURCE_CACHE_SIZE = 256;
+
+/** The parsed resource of a stored row, kept by etag (parsing and building zone tables dominate a range read); null when unreadable. Never mutated by expansion. */
+function cachedResource(row: StoredEvent, toYear: number): Resource | null {
+  const key = row.etag === '' ? undefined : `${row.calendar_id}\u0000${row.uid}\u0000${row.etag}\u0000${toYear}`;
+  if (key !== undefined && resourceCache.has(key)) {
+    const hit = resourceCache.get(key) ?? null;
+    resourceCache.delete(key); // refresh recency
+    resourceCache.set(key, hit);
+    return hit;
+  }
+  let resource: Resource | null;
+  try {
+    resource = readResource(row.ics, { toYear });
+  } catch {
+    resource = null;
+  }
+  if (key !== undefined) {
+    resourceCache.set(key, resource);
+    if (resourceCache.size > RESOURCE_CACHE_SIZE) resourceCache.delete(resourceCache.keys().next().value as string);
+  }
+  return resource;
+}
+
 /** Start instants (UTC ms) of the instances a master generates, in order, until `stopMs`; `info.truncated` is set when the iteration cap ended it early. */
 function* instances(master: ResourceEvent, stopMs: number, fromMs = Number.NEGATIVE_INFINITY, info?: { truncated: boolean }): Generator<{ startMs: number; key: string }> {
   const t0 = master.dtstart;
@@ -113,7 +138,14 @@ function* instances(master: ResourceEvent, stopMs: number, fromMs = Number.NEGAT
  * and the result at `max` entries (default 2000); `info.truncated` is set when the window, `max` or the per-series
  * iteration cap cut the result short. Cancelled events and cancelled overrides are left out.
  */
-export function expand(events: StoredEvent[], from: Date, to: Date, max: number = MAX_OCCURRENCES, info?: { truncated: boolean }): Occurrence[] {
+export interface ExpandInfo {
+  /** Out: set when the window, `max` or the per-series iteration cap cut the result short. */
+  truncated: boolean;
+  /** In: the viewer's IANA zone. All-day and floating occurrences are matched against the window by wall clock in it (default UTC). */
+  timeZone?: string;
+}
+
+export function expand(events: StoredEvent[], from: Date, to: Date, max: number = MAX_OCCURRENCES, info?: ExpandInfo): Occurrence[] {
   const fromMs = from.getTime();
   const toMs = Math.min(to.getTime(), fromMs + MAX_RANGE_DAYS * DAY_MS);
   if (info && to.getTime() > toMs) info.truncated = true;
@@ -126,16 +158,19 @@ export function expand(events: StoredEvent[], from: Date, to: Date, max: number 
     if (!resources.has(key)) resources.set(key, row);
   }
 
-  const inWindow = (startMs: number, endMs: number): boolean => startMs < toMs && Math.max(endMs, startMs + 1) > fromMs;
+  const viewer = info?.timeZone !== undefined && isIanaZone(info.timeZone) ? info.timeZone : 'UTC';
+  const fromWall = fromMs + ianaOffset(viewer, fromMs) * 1000;
+  const toWall = toMs + ianaOffset(viewer, toMs) * 1000;
+  // All-day and floating events have no instant: their wall clock is compared with the window's wall clock in the viewer's zone.
+  const inWindow = (startMs: number, endMs: number, floating: boolean): boolean =>
+    floating
+      ? startMs < toWall && Math.max(endMs, startMs + 1) > fromWall
+      : startMs < toMs && Math.max(endMs, startMs + 1) > fromMs;
   const out: Occurrence[] = [];
 
   for (const row of resources.values()) {
-    let resource;
-    try {
-      resource = readResource(row.ics, { toYear });
-    } catch {
-      continue; // an unreadable stored resource must not take the whole range down
-    }
+    const resource = cachedResource(row, toYear);
+    if (!resource) continue; // an unreadable stored resource must not take the whole range down
     const master = resource.events.find((e) => e.parsed.recurrenceId === '');
     const overrides = resource.events.filter((e) => e.parsed.recurrenceId !== '');
     const overridden = new Set(overrides.map((e) => e.parsed.recurrenceId));
@@ -146,7 +181,7 @@ export function expand(events: StoredEvent[], from: Date, to: Date, max: number 
       for (const inst of instances(master, toMs, fromMs, info)) {
         if (inst.key !== '' && overridden.has(inst.key)) continue;
         const endMs = inst.startMs + duration;
-        if (inWindow(inst.startMs, endMs)) {
+        if (inWindow(inst.startMs, endMs, master.parsed.timeZone === 'floating')) {
           found.push(occurrenceOf(row.calendar_id, master, master, { startMs: inst.startMs, endMs, recurrenceId: inst.key, isOverride: false }));
           if (found.length >= max) {
             if (info) info.truncated = true;
@@ -157,7 +192,7 @@ export function expand(events: StoredEvent[], from: Date, to: Date, max: number 
     }
     for (const ov of overrides) {
       if (ov.cancelled || (master?.cancelled ?? false)) continue;
-      if (inWindow(ov.startMs, ov.endMs)) {
+      if (inWindow(ov.startMs, ov.endMs, ov.parsed.timeZone === 'floating')) {
         found.push(occurrenceOf(row.calendar_id, ov, master, { startMs: ov.startMs, endMs: ov.endMs, recurrenceId: ov.parsed.recurrenceId, isOverride: true }));
       }
     }

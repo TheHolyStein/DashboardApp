@@ -88,6 +88,17 @@ describe('calendar access', () => {
     expect(accessLevel(db, cal.id, 'stranger')).toBe('none');
   });
 
+  it('a non-owner learns nothing about which user ids exist', async () => {
+    const { db, router } = await setup();
+    const cal = createCalendar(db, 'owner', { name: 'Home', color: '#112233' }, { now: NOW });
+    share(db, cal.id, 'owner', 'friend', 'edit');
+    const probe = (user: string, target: string) =>
+      router.call('PUT', `/calendars/${cal.id}/shares`, { level: 'edit', user: { id: user }, body: { shares: [{ userId: target, level: 'view' }] } });
+    expect((await probe('friend', 'no-such-user')).status).toBe(403);
+    expect((await probe('friend', 'stranger')).status).toBe(403);
+    expect((await probe('stranger', 'no-such-user')).status).toBe(404);
+  });
+
   it('module level view caps calendar edit share to read-only', async () => {
     const { db, router } = await setup();
     const cal = createCalendar(db, 'owner', { name: 'Home', color: '#112233' }, { now: NOW });

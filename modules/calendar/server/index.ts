@@ -173,6 +173,7 @@ function createServer() {
       // Replaces the calendar's whole share list.
       r.put('/calendars/:id/shares', { level: 'edit', body: Shares }, async (req) => {
         const calendarId = req.params['id'] ?? '';
+        assertOwner(db, calendarId, req.user.id); // before the user check: a non-owner must not probe which user ids exist
         const known = new Set((await host.users()).map((u) => u.id));
         const wanted = new Map<string, ShareLevel>();
         for (const s of req.body.shares) {

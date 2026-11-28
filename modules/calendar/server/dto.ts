@@ -143,7 +143,7 @@ export interface Seen {
  */
 export function occurrencesFor(
   db: ModuleDb,
-  opts: { userId: UserId; level: 'view' | 'edit'; from: Date; to: Date; calendarIds?: string[]; users: UserLite[] },
+  opts: { userId: UserId; level: 'view' | 'edit'; from: Date; to: Date; calendarIds?: string[]; users: UserLite[]; timeZone?: string },
 ): Seen[] {
   let calendars: CalendarRow[] = visibleCalendars(db, opts.userId);
   if (opts.calendarIds && opts.calendarIds.length > 0) {
@@ -163,7 +163,7 @@ export function occurrencesFor(
   );
 
   const out: Seen[] = [];
-  for (const o of expand(rows, opts.from, opts.to)) {
+  for (const o of expand(rows, opts.from, opts.to, undefined, opts.timeZone === undefined ? undefined : { truncated: false, timeZone: opts.timeZone })) {
     const m = meta.get(`${o.calendarId}\u0000${o.uid}`);
     const cal = byId.get(o.calendarId);
     if (!m || !cal) continue;

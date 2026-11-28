@@ -76,6 +76,12 @@ function parseComponent(text: string): ICAL.Component {
 const DAY_MS = 86_400_000;
 const MAX_ICS_BYTES = 1_000_000;
 const MAX_RRULE_COUNT = 10_000;
+/** Components (VEVENTs: master plus overrides) in one resource. */
+export const MAX_RESOURCE_EVENTS = 1000;
+/** EXDATE and RDATE values on one event. */
+const MAX_DATE_LIST = 2000;
+/** Zone tables are built for at most this many years: each year costs ~365 Intl lookups per zone. */
+const MAX_ZONE_YEARS = 60;
 
 function invalid(message: string): DashError {
   return new DashError('invalid', message);
@@ -116,11 +122,13 @@ function yearSpan(ics: string): [number, number] {
   let hi = -Infinity;
   for (const m of ics.matchAll(/(?:^|[:;=,])(\d{4})[01]\d[0-3]\d(?:T[0-2]\d[0-5]\d[0-6]\dZ?)?(?=$|[,;\r\n])/gm)) {
     const y = Number(m[1]);
-    if (y < 1900 || y > 2200) continue;
+    if (y < 1970 || y > 2100) continue;
     lo = Math.min(lo, y);
     hi = Math.max(hi, y);
   }
-  return lo > hi ? [2000, 2040] : [lo - 1, hi + 1];
+  if (lo > hi) return [2000, 2040];
+  // A file that mentions 1970 and 2100 does not get a table for every year in between: the latest MAX_ZONE_YEARS count.
+  return [Math.max(lo, hi - MAX_ZONE_YEARS) - 1, hi + 1];
 }
 
 /** Date-time properties of a VEVENT that may carry a TZID. */
@@ -137,7 +145,7 @@ function tzidsOf(root: ICAL.Component): Set<string> {
 
 function parseRoot(ics: string, toYear?: number): ICAL.Component {
   if (typeof ics !== 'string' || ics.trim() === '') throw invalid('empty calendar data');
-  if (ics.length > MAX_ICS_BYTES) throw invalid('calendar data is too large');
+  if (ics.length > MAX_ICS_BYTES || Buffer.byteLength(ics, 'utf8') > MAX_ICS_BYTES) throw invalid('calendar data is too large');
   let root: ICAL.Component;
   try {
     root = parseComponent(ics);
@@ -201,6 +209,8 @@ function readEvent(ve: ICAL.Component): ResourceEvent {
   const endWall = allDay ? endMs : utcToWall(zone, endMs);
 
   const exdates: string[] = [];
+  if (ve.getAllProperties('rrule').length > 1) throw invalid('more than one RRULE');
+  if (ve.getAllProperties('exdate').length + ve.getAllProperties('rdate').length > MAX_DATE_LIST) throw invalid('too many EXDATE / RDATE values');
   for (const prop of ve.getAllProperties('exdate')) {
     for (const v of prop.getValues() as unknown[]) {
       if (!(v instanceof ICAL.Time)) throw invalid('bad EXDATE');
@@ -265,6 +275,7 @@ export function readResource(ics: string, opts: { toYear?: number } = {}): Resou
   const root = parseRoot(ics, opts.toYear);
   const vevents = root.getAllSubcomponents('vevent');
   if (vevents.length === 0) throw invalid('no VEVENT in the calendar data');
+  if (vevents.length > MAX_RESOURCE_EVENTS) throw invalid(`a resource may hold at most ${MAX_RESOURCE_EVENTS} components`);
   const events: ResourceEvent[] = [];
   const seen = new Set<string>();
   try {
