@@ -5,7 +5,7 @@ export { default as ArtTile } from './ArtTile.svelte';
 export { default as ClockExtras } from './ClockExtras.svelte';
 export { default as WeatherLines } from './WeatherLines.svelte';
 export { default as MoonLines } from './MoonLines.svelte';
-export { identityT as identityTranslate } from '../context.js';
+export { identityT as identityTranslate, useT } from '../context.js';
 export * from './data.js';
 export * from './wall-clock.js';
 export * from './now.svelte.js';
