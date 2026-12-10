@@ -84,3 +84,23 @@ describe('PUT with a UTF-8 BOM', () => {
     expect(Buffer.from(got.body as string, 'utf8').equals(body)).toBe(true);
   });
 });
+
+describe('a restart inside the debounce window', () => {
+  it('still derives what the unfinished writes asked for', async () => {
+    const dav = await davSetup();
+    const cal = await personal(dav.router, 'u1');
+    const res = await dav.call('u1', 'PUT', eventPath('dani', cal, 'restart-1'), { body: vevent('restart-1', 'Dentist @dani !remind 30m') });
+    expect(res.status).toBe(201);
+    // the server stops before the 500 ms timer fires, then starts again
+    await server.teardown!(dav.host);
+    await sleep(700);
+    expect(todoRequests(dav)).toEqual([]);
+    expect(dav.host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_calendar_reminders')?.n).toBe(0);
+    expect(await dav.host.store.get('reconcilePending')).toBe(true);
+    await server.setup!(dav.host);
+    await vi.waitFor(() => expect(todoRequests(dav)).toContain('Dentist @dani'), { timeout: 3000 });
+    await vi.waitFor(() => expect(dav.host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_calendar_reminders')?.n).toBe(1), { timeout: 3000 });
+    // and the marker is gone once it ran
+    await vi.waitFor(async () => expect(await dav.host.store.get('reconcilePending')).toBeUndefined(), { timeout: 3000 });
+  });
+});

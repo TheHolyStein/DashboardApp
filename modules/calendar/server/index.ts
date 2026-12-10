@@ -103,17 +103,40 @@ function createServer() {
     const host = latestHost;
     if (!host || flushing || dirty.size === 0) return; // a finished run starts the next one itself
     const batch = [...dirty.values()];
+    const seen = generation;
     dirty.clear();
     flushing = true;
     refresh(host, targeted(batch))
+      .then(() => clearStored(host, seen))
       .catch((err: unknown) => host.log.error('calendar: refresh after a write failed', { err: String(err) }))
       .finally(() => {
         flushing = false;
         if (dirty.size > 0) debounceTimer = setTimeout(flush, 0);
       });
   };
+  // The marks above live in memory; this key survives a restart, so a stop inside the window does not leave the
+  // derived items waiting for the next full derive job. `generation` tells a finished run whether newer marks arrived.
+  const PENDING_KEY = 'reconcilePending';
+  let generation = 0;
+  // The host whose store holds the marker right now (null: none), so a set is written once per pending period.
+  let pendingStored: HostServices | null = null;
+  const markStored = (host: HostServices): void => {
+    generation++;
+    if (pendingStored === host) return;
+    pendingStored = host;
+    host.store.set(PENDING_KEY, true).catch(() => {
+      if (pendingStored === host) pendingStored = null;
+    });
+  };
+  const clearStored = (host: HostServices, seen: number): void => {
+    if (seen !== generation) return;
+    if (pendingStored === host) pendingStored = null;
+    host.store.delete(PENDING_KEY).catch(() => undefined);
+  };
+  let startTimer: ReturnType<typeof setTimeout> | null = null;
   const deferredAfterWrite: AfterWrite = (host, changes) => {
     latestHost = host;
+    markStored(host);
     for (const c of changes) {
       host.bus.publish('calendar.event.changed', c);
       dirty.set(`${c.calendarId}\u0000${c.uid}`, c);
@@ -144,11 +167,25 @@ function createServer() {
   return defineServer({
     manifest,
     migrations,
-    setup(host) {
+    async setup(host) {
       views = createViews(host);
+      // Writes that were marked but not yet reconciled when the server last stopped: one full run, right after start.
+      if ((await host.store.get<boolean>(PENDING_KEY)) === true) {
+        pendingStored = host;
+        const seen = generation;
+        startTimer = setTimeout(() => {
+          startTimer = null;
+          refresh(host)
+            .then(() => clearStored(host, seen))
+            .catch((err: unknown) => host.log.error('calendar: refresh after start failed', { err: String(err) }));
+        }, 0);
+      }
     },
     teardown() {
       clearTimers();
+      if (startTimer) clearTimeout(startTimer);
+      startTimer = null;
+      pendingStored = null;
       dirty.clear();
       views = null;
     },

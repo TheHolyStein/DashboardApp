@@ -95,7 +95,11 @@ function skipAhead(master: ResourceEvent, fromMs: number): ICAL.Time {
   const steps = Math.floor((fromMs - marginMs - wallMsOf(t0)) / stepMs);
   if (steps <= 0) return t0;
   const t = t0.clone();
-  t.addDuration(ICAL.Duration.fromSeconds(steps * stepMs / 1000));
+  // adjust() moves the wall-clock fields by whole days and hours and resets the time's cached state. addDuration()
+  // leaves a stale day-of-week behind, which the iterator then reads (it put weekly series on the wrong weekday).
+  const hours = rule.freq === 'HOURLY' ? steps * interval : 0;
+  const days = rule.freq === 'HOURLY' ? 0 : steps * interval * (rule.freq === 'WEEKLY' ? 7 : 1);
+  t.adjust(days + Math.floor(hours / 24), hours % 24, 0, 0);
   return t;
 }
 
@@ -126,7 +130,7 @@ export function cachedResource(row: StoredEvent, toYear: number, onUnreadable?: 
 }
 
 /** Start instants (UTC ms) of the instances a master generates, in order, until `stopMs`; `info.truncated` is set when the iteration cap ended it early. */
-function* instances(master: ResourceEvent, stopMs: number, fromMs = Number.NEGATIVE_INFINITY, info?: { truncated: boolean }): Generator<{ startMs: number; key: string }> {
+function* instances(master: ResourceEvent, stopMs: number, fromMs = Number.NEGATIVE_INFINITY, info?: { truncated: boolean; noSkip?: boolean }): Generator<{ startMs: number; key: string }> {
   const t0 = master.dtstart;
   const allDay = master.parsed.allDay;
   const startOf = (t: ICAL.Time): number =>
@@ -135,7 +139,7 @@ function* instances(master: ResourceEvent, stopMs: number, fromMs = Number.NEGAT
     yield { startMs: master.startMs, key: '' };
     return;
   }
-  const it = new ICAL.RecurExpansion({ component: master.vevent, dtstart: Number.isFinite(fromMs) ? skipAhead(master, fromMs) : t0 });
+  const it = new ICAL.RecurExpansion({ component: master.vevent, dtstart: Number.isFinite(fromMs) && !info?.noSkip ? skipAhead(master, fromMs) : t0 });
   for (let steps = 0; steps < MAX_STEPS; steps++) {
     const t = it.next();
     if (!t) return;
@@ -158,6 +162,8 @@ export interface ExpandInfo {
   truncated: boolean;
   /** In: the viewer's IANA zone. All-day and floating occurrences are matched against the window by wall clock in it (default UTC). */
   timeZone?: string;
+  /** In (tests): iterate every series from its own start, never skipping ahead. */
+  noSkip?: boolean;
   /** In: called when a stored resource cannot be read (e.g. it breaks a limit added after it was stored); once per stored version. */
   onUnreadable?: (row: StoredEvent, err: unknown) => void;
 }
