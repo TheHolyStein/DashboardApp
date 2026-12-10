@@ -152,3 +152,40 @@ describe('module runtime services', () => {
     expect(s.services.snapshots.get('demo', null)?.data).toEqual({ hello: 'world' });
   });
 });
+
+describe('links wiring', () => {
+  it('toggling a module through the admin route reaches the links (chores-calendar flips showChores)', async () => {
+    const s = await boot();
+    const now = (): Date => new Date();
+    await createUser(
+      { db: s.db, audit: createAudit(s.db, now), now, applyChange: (id, m) => s.services.auth.applyUserChange(id, m) },
+      { name: 'Admin', password: PASSWORD, role: 'admin' },
+    );
+    const login = await fetch(`${s.address}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Admin', password: PASSWORD }),
+    });
+    const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const me = (await (await fetch(`${s.address}/api/me`, { headers: { cookie } })).json()) as { csrf: string };
+    const flag = (): unknown => {
+      const raw = s.db.prepare("SELECT value FROM kv WHERE module_id = 'calendar' AND key = 'showChores'").pluck().get() as string | undefined;
+      return raw === undefined ? undefined : JSON.parse(raw);
+    };
+    const until = async (want: unknown): Promise<void> => {
+      for (let i = 0; i < 50 && flag() !== want; i++) await new Promise((r) => setTimeout(r, 20));
+      expect(flag()).toBe(want);
+    };
+    const toggle = (enabled: boolean): Promise<Response> =>
+      fetch(`${s.address}/api/admin/modules/todo/enabled`, {
+        method: 'PUT',
+        headers: { cookie, 'content-type': 'application/json', 'x-csrf': me.csrf },
+        body: JSON.stringify({ enabled }),
+      });
+    await until(true); // written at start
+    expect((await toggle(false)).status).toBe(200);
+    await until(false);
+    expect((await toggle(true)).status).toBe(200);
+    await until(true);
+  });
+});

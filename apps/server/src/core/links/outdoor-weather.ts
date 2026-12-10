@@ -15,26 +15,34 @@ const DAY_MS = 86_400_000;
 /** A summary from before yesterday (UTC, which covers every time zone) is stale; its `date` is the user's own day. */
 const isStale = (day: Day, nowMs: number): boolean => day.date < new Date(nowMs - DAY_MS).toISOString().slice(0, 10);
 
-/** Keys end with the event's start; those from more than two days ago can go. */
-const keyStart = (key: string): number => Date.parse(key.slice(key.lastIndexOf('|') + 1));
+/** An announced event: its key and when it ends. An entry goes only once its event is over by a margin. */
+interface Seen { key: string; end: number }
+const MARGIN_MS = DAY_MS;
+
+/** Reads the stored entries; an older state held plain keys ending with the event's start (end unknown: start + a day). */
+function loadSeen(ctx: LinkContext, nowMs: number): { all: Seen[]; kept: Seen[] } {
+  const raw = ctx.state.get<Array<Seen | string>>('notified') ?? [];
+  const all = raw.map((e): Seen => (typeof e === 'string' ? { key: e, end: Date.parse(e.slice(e.lastIndexOf('|') + 1)) + DAY_MS } : e));
+  return { all, kept: all.filter((e) => !(e.end + MARGIN_MS < nowMs)) };
+}
 
 function evaluate(ctx: LinkContext, userId: string, day: Day, weather: Weather): void {
   const { pollenLevel } = ctx.options as z.infer<typeof options>;
   const nowMs = ctx.now().getTime();
   if (isStale(day, nowMs)) return;
-  const notified = (ctx.state.get<string[]>('notified') ?? []).filter((k) => !(keyStart(k) < nowMs - 2 * DAY_MS));
-  const fresh: string[] = [];
+  const { all, kept: notified } = loadSeen(ctx, nowMs);
+  const fresh: Seen[] = [];
   for (const ev of day.events) {
     if (!ev.tags.includes('outdoor')) continue;
     const endMs = Date.parse(ev.end);
     if (!(endMs > nowMs)) continue; // already over
     // By event, not by day: an event over midnight is in two summaries.
     const key = `${userId}|${ev.uid}|${ev.start}`;
-    if (notified.includes(key) || fresh.includes(key)) continue;
+    if (notified.some((e) => e.key === key) || fresh.some((e) => e.key === key)) continue;
     const rain = weather.nextPrecip !== null && Date.parse(weather.nextPrecip.at) < endMs;
     const pollen = weather.pollenMax !== null && weather.pollenMax >= pollenLevel;
     if (!rain && !pollen) continue;
-    fresh.push(key);
+    fresh.push({ key, end: endMs });
     ctx.notify({
       level: 'info',
       title: `${ev.title}: ${rain ? 'rain is expected' : 'high pollen'}`,
@@ -44,7 +52,7 @@ function evaluate(ctx: LinkContext, userId: string, day: Day, weather: Weather):
       dedupeKey: `links.outdoor.${key}`,
     });
   }
-  if (fresh.length > 0 || notified.length !== (ctx.state.get<string[]>('notified') ?? []).length) {
+  if (fresh.length > 0 || notified.length !== all.length) {
     ctx.state.set('notified', [...notified, ...fresh].slice(-MAX_NOTIFIED));
   }
 }
@@ -68,8 +76,7 @@ export const outdoorWeatherLink: Link = {
       const nowMs = ctx.now().getTime();
       const days = Object.fromEntries(Object.entries(ctx.state.get<Record<string, Day>>('days') ?? {}).filter(([, d]) => !isStale(d, nowMs)));
       ctx.state.set('days', days);
-      const all = ctx.state.get<string[]>('notified') ?? [];
-      const kept = all.filter((k) => !(keyStart(k) < nowMs - 2 * DAY_MS));
+      const { all, kept } = loadSeen(ctx, nowMs);
       if (kept.length !== all.length) ctx.state.set('notified', kept);
       for (const [userId, day] of Object.entries(days)) evaluate(ctx, userId, day, weather);
     },

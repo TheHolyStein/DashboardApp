@@ -93,3 +93,18 @@ it('outdoor-weather forgets old notified keys', async () => {
   await env.emit('weather.updated', rain);
   expect(env.state.get('outdoor-weather\u0000notified')).toEqual([]);
 });
+
+it('outdoor-weather: a multi-day event that started days ago notifies once across weather updates', async () => {
+  const env = mk();
+  const trip = {
+    userId: 'u1', date: '2026-11-12',
+    events: [{ uid: 'trip', title: 'Trip', start: '2026-11-09T08:00:00Z', end: '2026-11-15T18:00:00Z', allDay: false, tags: ['outdoor'] }],
+  };
+  await env.emit('calendar.day.summary', trip);
+  for (let i = 0; i < 4; i++) await env.emit('weather.updated', wx({ nextPrecip: { at: `2026-11-13T1${i}:00:00Z`, mm: 1 } }));
+  expect(env.notes).toHaveLength(1);
+  // and the key goes only once the event is over by a day
+  env.clock.now = new Date('2026-11-17T10:00:00Z');
+  await env.emit('weather.updated', wx());
+  expect(env.state.get('outdoor-weather\u0000notified')).toEqual([]);
+});
