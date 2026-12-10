@@ -26,10 +26,10 @@ setup() {
 #!/bin/sh
 echo "cli $*" >>"$CALLS"
 case "$1" in
-  create) [ -f "$DASH_DATA_DIR/dashboard.sqlite" ] && sqlite3 "$DASH_DATA_DIR/dashboard.sqlite" ".backup '$2/dashboard.sqlite'" && echo "$2/dashboard.sqlite" ;;
+  create) [ -z "${STUB_CREATE_SLEEP:-}" ] || exec sleep 30; [ -f "$DASH_DATA_DIR/dashboard.sqlite" ] && sqlite3 "$DASH_DATA_DIR/dashboard.sqlite" ".backup '$2/dashboard.sqlite'" && echo "$2/dashboard.sqlite" ;;
   verify) [ "$(sqlite3 "$2" 'PRAGMA integrity_check' 2>/dev/null)" = ok ] ;;
   prune) ;;
-  prune-remote) cat >"$STATE/remote-list" ;;
+  prune-remote) [ -z "${STUB_PRUNE_REMOTE_FAIL:-}" ] || exit 1; cat >"$STATE/remote-list" ;;
   notify) echo "$*" >>"$STATE/notices" ;;
 esac
 EOS
@@ -37,16 +37,17 @@ EOS
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; -r|-i) shift ;; -d) ;; *) in="$1" ;; esac; shift; done
 [ -z "${STUB_AGE_FAIL:-}" ] || exit 1
 cp "$in" "$out"'
-  stub_plain rsync '[ -z "${STUB_RSYNC_FAIL:-}" ] || exit 23
+  stub_plain rsync '[ -z "${STUB_RSYNC_SLEEP:-}" ] || exec sleep 30
+[ -z "${STUB_RSYNC_FAIL:-}" ] || exit 23
 case " $* " in
   *" --list-only "*) ls -1 "$STATE/nas" | sed "s/^/-rw------- 10 2026\/12\/10 03:30:00 /" ;;
   *" --delete "*) for a; do case "$a" in --include=*) rm -f "$STATE/nas/${a#--include=}" ;; esac; done ;;
   *) f=""; for a; do [ -f "$a" ] && f="$a"; done; cp "$f" "$STATE/nas/" ;;
 esac'
-  stub_plain systemctl 'true'
+  stub_plain systemctl 'case "$1" in start) [ -z "${STUB_START_FAIL:-}" ] ;; esac'
+  stub_plain sync "exec $(command -v sync) \"\$@\""
   stub_plain chown 'true'
   stub_plain curl '[ -z "${STUB_HEALTH_FAIL:-}" ]'
-  stub_plain mountpoint '[ -z "${STUB_NOT_MOUNTED:-}" ]'
   chmod +x "$BIN/cli"
   export CALLS STATE
 }
@@ -153,22 +154,44 @@ EOF
   ! grep -q -- '--delete' "$CALLS"
 }
 
-@test "mounted-path target refuses a path that is not a mount point" {
+# A directory on another file system than the data directory (tmpfs); skip where there is none.
+shm_dir() {
+  SHM="$(mktemp -d /dev/shm/dashbk.XXXXXX 2>/dev/null)" || skip "no /dev/shm"
+  [ "$(stat -c %d "$SHM")" != "$(stat -c %d "$DATA")" ] || skip "/dev/shm is on the same device as the test data"
+}
+teardown() { [ -z "${SHM:-}" ] || rm -rf "$SHM"; }
+
+path_env() {
+  printf 'BACKUP_TARGET=path\nBACKUP_MOUNT_PATH=%s\nBACKUP_AGE_RECIPIENT=age1qqqqqqqqqqqqqqqqqqqqqqqqqq\n' "$1" >"$CONF/backup.env"
+}
+
+@test "mounted-path target: a plain directory on the data file system is refused even with the marker" {
   mkdir "$STATE/mnt"
-  printf 'BACKUP_TARGET=path\nBACKUP_MOUNT_PATH=%s\nBACKUP_AGE_RECIPIENT=age1qqqqqqqqqqqqqqqqqqqqqqqqqq\n' "$STATE/mnt" >"$CONF/backup.env"
-  STUB_NOT_MOUNTED=1 run_backup
+  : >"$STATE/mnt/.dashboard-backup-target"
+  path_env "$STATE/mnt"
+  run_backup
   [ "$status" -ne 0 ]
-  [ -z "$(ls -A "$STATE/mnt")" ]
+  [ ! -e "$STATE/mnt/$(archives).age" ]
   [ "$(archives | wc -l)" -eq 1 ]
 }
 
-@test "mounted-path target gets the encrypted copy" {
-  mkdir "$STATE/mnt"
-  printf 'BACKUP_TARGET=path\nBACKUP_MOUNT_PATH=%s\nBACKUP_AGE_RECIPIENT=age1qqqqqqqqqqqqqqqqqqqqqqqqqq\n' "$STATE/mnt" >"$CONF/backup.env"
+@test "mounted-path target: a share without the marker file is refused" {
+  shm_dir
+  path_env "$SHM"
+  run_backup
+  [ "$status" -ne 0 ]
+  [ -z "$(ls -A "$SHM")" ]
+  [[ "$output" == *".dashboard-backup-target"* ]]
+}
+
+@test "mounted-path target gets the encrypted copy (other device and marker)" {
+  shm_dir
+  : >"$SHM/.dashboard-backup-target"
+  path_env "$SHM"
   run_backup
   echo "$output"
   [ "$status" -eq 0 ]
-  [ -f "$STATE/mnt/$(archives).age" ]
+  [ -f "$SHM/$(archives).age" ]
 }
 
 @test "restore round-trips a database and keeps pre-restore copy" {
@@ -308,9 +331,184 @@ install_backup_units() {
   printf 'BACKUP_TARGET=path\nBACKUP_MOUNT_PATH=/mnt/nas\nBACKUP_AGE_RECIPIENT=age1qqqqqqqqqqqqqqqqqqqqqq\n' >"$CONF/backup.env"
   install_backup_units
   [ "$status" -eq 0 ]
-  grep -qx 'ReadWritePaths=/mnt/nas' "$ROOT/etc/systemd/system/dashboard-backup.service.d/mount.conf"
+  grep -qx 'ReadWritePaths=-/mnt/nas' "$ROOT/etc/systemd/system/dashboard-backup.service.d/mount.conf"
   : >"$CONF/backup.env"
   install_backup_units
   [ "$status" -eq 0 ]
   [ ! -e "$ROOT/etc/systemd/system/dashboard-backup.service.d/mount.conf" ]
+}
+
+# ---- review round 1 ----
+
+# A big archive whose forbidden member comes first: `grep -q` exiting early used to make the check fail open.
+big_archive() { # <command run in the staging dir> <out>
+  w="$BATS_TEST_TMPDIR/big"
+  mkdir -p "$w/in/blobs/m"
+  cp "$DATA/dashboard.sqlite" "$w/in/dashboard.sqlite"
+  seq 1 30000 | (cd "$w/in/blobs/m" && xargs touch)
+  (cd "$w/in" && eval "$1")
+  tar --sort=name -C "$w/in" -cf - . | zstd -q -o "$2"
+}
+
+@test "restore refuses a link even when it comes first in a large archive" {
+  big_archive 'ln -s /etc/passwd 0link' "$BATS_TEST_TMPDIR/dash-20261210T033000Z.tar.zst"
+  run_restore "$BATS_TEST_TMPDIR/dash-20261210T033000Z.tar.zst"
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"links"* ]]
+  ! grep -q '^systemctl stop' "$CALLS"
+}
+
+@test "restore refuses secret.key even when it comes first in a large archive" {
+  big_archive 'echo k >0secret.key; mkdir -p 0d; echo k >0d/secret.key' "$BATS_TEST_TMPDIR/dash-20261210T033000Z.tar.zst"
+  run_restore "$BATS_TEST_TMPDIR/dash-20261210T033000Z.tar.zst"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"secret.key"* ]]
+  ! grep -q '^systemctl stop' "$CALLS"
+}
+
+@test "scripts are executable in the repository" {
+  command -v git >/dev/null && git -C "$DEPLOY_SRC" rev-parse --git-dir >/dev/null 2>&1 || skip "not a repository checkout"
+  run git -C "$DEPLOY_SRC" ls-files -s -- backup/backup.sh backup/restore.sh
+  echo "$output"
+  [ "$(grep -c '^100755' <<<"$output")" -eq 2 ]
+}
+
+@test "restore: a failure after the stop prints the way back, with sudo, and uses mv not cp" {
+  run_backup
+  arc="$DATA/backups/$(archives)"
+  sqlite3 "$DATA/dashboard.sqlite" "UPDATE t SET v='changed'"
+  printf '#!/bin/sh\nexit 1\n' >"$BIN/cp"
+  chmod +x "$BIN/cp"
+  STUB_START_FAIL=1 run_restore "$arc"
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"To go back"* ]]
+  [[ "$output" == *"sudo systemctl stop dashboard.service"* ]]
+  [[ "$output" == *"sudo mv "*"pre-restore-"* ]]
+  [[ "$output" == *"sudo systemctl start dashboard.service"* ]]
+}
+
+@test "restore: sets owner in staging before the stop and creates the lock owned by the service user" {
+  run_backup
+  rm -f "$DATA/backups/.lock"
+  run_restore "$DATA/backups/$(archives)"
+  [ "$status" -eq 0 ]
+  grep -q "^chown dashboard:dashboard .*/backups/.lock" "$CALLS"
+  stop="$(grep -n '^systemctl stop' "$CALLS" | head -1 | cut -d: -f1)"
+  own="$(grep -n '^chown .*dashboard.sqlite' "$CALLS" | head -1 | cut -d: -f1)"
+  [ "$own" -lt "$stop" ]
+}
+
+@test "restore keeps working with a relative archive path" {
+  run_backup
+  cd "$DATA/backups"
+  run_restore "$(archives)"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "an unreadable backup.env is an error, not 'no target'" {
+  printf 'BACKUP_TARGET=path\n' >"$CONF/backup.env"
+  chmod 000 "$CONF/backup.env"
+  [ ! -r "$CONF/backup.env" ] || { chmod 600 "$CONF/backup.env"; skip "running as root"; }
+  run_backup
+  chmod 600 "$CONF/backup.env"
+  [ "$status" -ne 0 ]
+  grep -q '^notify Backup failed' "$STATE/notices"
+}
+
+rsync_env() {
+  cat >"$CONF/backup.env" <<EOT
+BACKUP_TARGET=rsync
+BACKUP_AGE_RECIPIENT=age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq
+BACKUP_RSYNC_DEST=$1
+BACKUP_SSH_KEY=/etc/dashboard/backup_key
+BACKUP_KNOWN_HOSTS=/etc/dashboard/backup_known_hosts
+EOT
+}
+
+@test "a rsync destination without a trailing slash gets one; an empty directory part is refused" {
+  rsync_env "nasuser@nas.example:backups"
+  run_backup
+  [ "$status" -eq 0 ]
+  grep -q 'nasuser@nas.example:backups/$' "$CALLS"
+  rsync_env "nasuser@nas.example:"
+  run_backup
+  [ "$status" -ne 0 ]
+}
+
+@test "rsync and ssh get timeouts" {
+  rsync_env "nasuser@nas.example:backups/"
+  run_backup
+  [ "$status" -eq 0 ]
+  grep -q -- '--timeout=' "$CALLS"
+  grep -q 'ConnectTimeout=' "$CALLS"
+  grep -q 'ServerAliveInterval=' "$CALLS"
+}
+
+@test "a hanging NAS fails the off-box step, still prunes locally, and notifies" {
+  rsync_env "nasuser@nas.example:backups/"
+  STUB_RSYNC_SLEEP=1 DASH_BACKUP_OFFBOX_TIMEOUT=1 run_backup
+  [ "$status" -ne 0 ]
+  [ "$(archives | wc -l)" -eq 1 ]
+  grep -q '^cli prune' "$CALLS"
+  grep -q 'off-box copy' "$STATE/notices"
+}
+
+@test "SIGTERM (systemd stop or timeout) ends non-zero and notifies" {
+  STUB_CREATE_SLEEP=1 DASH_ROOT="$ROOT" PATH="$BIN:$PATH" DASH_BACKUP_CLI="$BIN/cli" CALLS="$CALLS" STATE="$STATE" \
+    setsid bash "$DEPLOY_SRC/backup/backup.sh" >/dev/null 2>&1 &
+  pid=$!
+  sleep 1
+  kill -TERM -- "-$pid"
+  wait "$pid" && rc=0 || rc=$?
+  [ "$rc" -ne 0 ]
+  grep -q '^notify Backup failed' "$STATE/notices"
+}
+
+@test "files that vanish while tar reads the blobs do not fail the backup (real tar, exit status 1)" {
+  for i in $(seq 1 60); do echo "$i" >"$DATA/blobs/mod/victim-$i"; done
+  printf '#!/bin/sh\nrm -f "%s"/blobs/mod/victim-*\n' "$DATA" >"$BATS_TEST_TMPDIR/rmv.sh"
+  chmod +x "$BATS_TEST_TMPDIR/rmv.sh"
+  TAR_OPTIONS="--checkpoint=1 --checkpoint-action=exec=$BATS_TEST_TMPDIR/rmv.sh" run_backup
+  echo "$output"
+  [[ "$output" == *"File removed before we read it"* ]]
+  [ "$status" -eq 0 ]
+  zstd -dc "$DATA/backups/$(archives)" | tar -tf - | grep -qx 'blobs/mod/abc'
+}
+
+@test "the archive is synced to disk before it is renamed" {
+  run_backup
+  [ "$status" -eq 0 ]
+  grep -q '^sync .*\.dash-.*\.tar\.zst\.tmp' "$CALLS"
+}
+
+@test "a failing remote prune fails the run (not swallowed by process substitution)" {
+  rsync_env "nasuser@nas.example:backups/"
+  STUB_PRUNE_REMOTE_FAIL=1 run_backup
+  [ "$status" -ne 0 ]
+  grep -q 'off-box' "$STATE/notices"
+}
+
+@test "backup.sh works when started from a directory the service user cannot enter" {
+  mkdir "$BATS_TEST_TMPDIR/locked"
+  DASH_ROOT="$ROOT" PATH="$BIN:$PATH" DASH_BACKUP_CLI="$BIN/cli" CALLS="$CALLS" STATE="$STATE" \
+    run bash -c 'cd "$1" && chmod 000 . && bash "$2"; rc=$?; chmod 755 . 2>/dev/null; exit $rc' _ "$BATS_TEST_TMPDIR/locked" "$DEPLOY_SRC/backup/backup.sh"
+  chmod 755 "$BATS_TEST_TMPDIR/locked"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "install_nightly_backup keeps the existing drop-in and warns when backup.env is invalid" {
+  stub_plain systemctl 'case "$1" in is-enabled) [ -e "$STATE/enabled" ] ;; enable) touch "$STATE/enabled" ;; esac'
+  mkdir -p "$ROOT/mnt/nas"
+  printf 'BACKUP_TARGET=path\nBACKUP_MOUNT_PATH=/mnt/nas\nBACKUP_AGE_RECIPIENT=age1qqqqqqqqqqqqqqqqqqqqqq\n' >"$CONF/backup.env"
+  install_backup_units
+  [ -f "$ROOT/etc/systemd/system/dashboard-backup.service.d/mount.conf" ]
+  printf 'BACKUP_TARGET=bogus\n' >"$CONF/backup.env"
+  install_backup_units
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARNING"* ]]
+  [ -f "$ROOT/etc/systemd/system/dashboard-backup.service.d/mount.conf" ]
 }

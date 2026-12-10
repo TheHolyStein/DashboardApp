@@ -5,6 +5,9 @@ const LOCAL = /^dash-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.tar\.zst$/;
 const REMOTE = /^dash-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.tar\.zst\.age$/;
 const DAY_MS = 86_400_000;
 export const REMOTE_RETENTION_DAYS = 30;
+const REMOTE_MIN_KEPT = 7;
+const DAYS_KEPT = 7;
+const WEEKS_KEPT = 4;
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 
@@ -41,41 +44,47 @@ export interface Retention {
 }
 
 /**
- * Keeps the newest archive of each of the last 7 UTC days that have one, the newest of each of the last 4 ISO
- * weeks that have one, and always the newest archive overall. Names that are not archives are not returned.
+ * Walks the archives newest first and keeps the newest archive of each of the first 7 distinct UTC days and of
+ * the first 4 distinct ISO weeks that actually occur. The clock is deliberately not an input: a long gap or a
+ * wrong system clock must never make good archives look old. Always kept: the newest archive by name and
+ * `current`, the archive the running backup has just made (with a wrong clock it need not be the newest).
+ * Names that are not archives are not returned.
  */
-export function chooseRetention(names: readonly string[], now: Date): Retention {
+export function chooseRetention(names: readonly string[], current?: string): Retention {
   const items = names
     .map((name) => ({ name, t: parse(name, LOCAL) }))
     .filter((x): x is { name: string; t: Date } => x.t !== null)
     .sort((a, b) => b.t.getTime() - a.t.getTime() || (a.name < b.name ? 1 : -1));
   const days = new Set<string>();
   const weeks = new Set<string>();
-  for (let i = 0; i < 7; i++) days.add(dayKey(new Date(now.getTime() - i * DAY_MS)));
-  for (let i = 0; i < 4; i++) weeks.add(weekKey(new Date(now.getTime() - i * 7 * DAY_MS)));
-  const seenDay = new Set<string>();
-  const seenWeek = new Set<string>();
   const keep: string[] = [];
   const remove: string[] = [];
   items.forEach(({ name, t }, i) => {
     const dk = dayKey(t);
     const wk = weekKey(t);
-    let k = i === 0;
-    if (days.has(dk) && !seenDay.has(dk)) k = true;
-    if (weeks.has(wk) && !seenWeek.has(wk)) k = true;
-    if (days.has(dk)) seenDay.add(dk);
-    if (weeks.has(wk)) seenWeek.add(wk);
+    let k = i === 0 || name === current;
+    if (!days.has(dk) && days.size < DAYS_KEPT) {
+      days.add(dk);
+      k = true;
+    }
+    if (!weeks.has(wk) && weeks.size < WEEKS_KEPT) {
+      weeks.add(wk);
+      k = true;
+    }
     (k ? keep : remove).push(name);
   });
   return { keep, remove };
 }
 
-/** Remote copies older than 30 days (by the time stamp in the name), never the newest one. */
+/**
+ * Remote copies older than 30 days (by the time stamp in the name). The newest 7 copies are kept whatever their
+ * age, so a long gap or a wrong clock cannot empty the NAS.
+ */
 export function expiredRemote(names: readonly string[], now: Date): string[] {
   const items = names
     .map((name) => ({ name, t: parse(name, REMOTE) }))
     .filter((x): x is { name: string; t: Date } => x.t !== null)
     .sort((a, b) => b.t.getTime() - a.t.getTime());
   const limit = now.getTime() - REMOTE_RETENTION_DAYS * DAY_MS;
-  return items.slice(1).filter((x) => x.t.getTime() < limit).map((x) => x.name);
+  return items.slice(REMOTE_MIN_KEPT).filter((x) => x.t.getTime() < limit).map((x) => x.name);
 }

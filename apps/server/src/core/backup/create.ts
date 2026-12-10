@@ -34,8 +34,10 @@ const defaultFree = (dir: string): number => {
 export async function createBackupCopy(o: CopyOptions): Promise<{ file: string; bytes: number }> {
   if (!existsSync(o.dbFile)) throw new Error(`cannot open ${o.dbFile}: it does not exist`);
   const dbBytes = statSync(o.dbFile).size + (existsSync(`${o.dbFile}-wal`) ? statSync(`${o.dbFile}-wal`).size : 0);
-  // The copy (1x) plus the archive (at most 1x database + blobs) plus 10 % headroom.
-  const needed = Math.ceil((2 * dbBytes + dirSize(o.blobsDir)) * 1.1);
+  // The database copy (1x), the archive (at most database + blobs) and the encrypted copy of the archive in the
+  // work directory (the same again), plus 10 % headroom.
+  const blobBytes = dirSize(o.blobsDir);
+  const needed = Math.ceil((3 * dbBytes + 2 * blobBytes) * 1.1);
   const free = (o.freeBytes ?? defaultFree)(o.backupsDir);
   if (free < needed) throw new Error(`not enough free space for a backup: ${free} bytes free, ${needed} needed`);
 
@@ -43,8 +45,9 @@ export async function createBackupCopy(o: CopyOptions): Promise<{ file: string; 
   const db = new BetterSqlite3(o.dbFile, { fileMustExist: true });
   try {
     db.pragma('busy_timeout = 5000');
-    // Large steps: the copy restarts whenever another connection writes between two steps.
-    await db.backup(dest, { progress: () => 2000 });
+    // One single step: SQLite restarts a copy whenever another connection writes between two steps, so a busy
+    // database could never finish. In WAL mode a single step reads one consistent snapshot and writers go on.
+    await db.backup(dest, { progress: () => 2_000_000_000 });
   } finally {
     db.close();
   }

@@ -8,7 +8,7 @@ One file per night in `/var/lib/dashboard/backups`: `dash-<UTC date and time>.ta
 
 The backup checks its own database copy (`PRAGMA integrity_check`) before it counts. The file is written under a temporary name (starting with a dot) and renamed at the end, so a half-written file is never taken for a backup.
 
-Local retention: the newest backup of each of the last 7 days, plus the newest of each of the last 4 weeks. The newest backup is never deleted. A night that fails deletes nothing.
+Local retention: the newest backup of each of the 7 newest days that have one, plus the newest of each of the 4 newest weeks that have one. This counts the backups that exist, not the calendar, so a long pause or a wrong clock cannot delete good backups; the backup just made and the newest are never deleted. If the local backup fails, nothing is deleted. If only the copy to the NAS fails, the local backup is kept and local retention still runs (a long NAS outage must not fill the disk); the NAS side is then left alone. On the NAS, copies older than 30 days are removed, but the newest 7 stay whatever their age.
 
 The backups folder also holds files named `pre-...sqlite` and `pre-...rev`. They belong to the installer (the backup before an update). The nightly backup never touches them.
 
@@ -71,16 +71,18 @@ The file is plain `KEY=value` lines (nothing in it is run as a command):
 
 ### 3a. Target `rsync` over SSH
 
-Make a dedicated SSH key without a passphrase (the nightly job cannot type one) and give it to a dedicated, restricted NAS user:
+Make a dedicated SSH key without a passphrase (the nightly job cannot type one). The private key belongs to `dashboard` with mode 0600, because `ssh` refuses keys that other users can read:
 
 ```
-sudo install -m 0700 -o dashboard -g dashboard -d /etc/dashboard/.tmp-ssh   # only if you want a scratch folder
-sudo -u dashboard ssh-keygen -t ed25519 -N '' -C dashboard-backup -f /tmp/backup_key
-sudo install -m 0600 -o dashboard -g dashboard /tmp/backup_key /etc/dashboard/backup_key
-sudo rm /tmp/backup_key /tmp/backup_key.pub.unused 2>/dev/null; true
+sudo ssh-keygen -t ed25519 -N '' -C dashboard-backup -f /root/backup_key
+sudo install -m 0600 -o dashboard -g dashboard /root/backup_key /etc/dashboard/backup_key
+sudo cat /root/backup_key.pub
+sudo rm /root/backup_key /root/backup_key.pub
 ```
 
-(`ssh` refuses keys that other users can read, so the key belongs to `dashboard` with mode 0600. Print the public key with `sudo cat /etc/dashboard/backup_key.pub` after copying it the same way, or generate the pair on your PC and copy only the private half over.)
+The `cat` line prints the public key (one line starting with `ssh-ed25519`). Copy it for the NAS (next step) before the `rm` line removes the files; the private half stays only in `/etc/dashboard/backup_key`. Run the four lines one at a time.
+
+Give your rsync destination a folder: `BACKUP_RSYNC_DEST=user@host:folder/` (a missing trailing slash is added for you; an empty folder name is refused).
 
 On the NAS, create a user for this (for example `dashboard-backup`) that may only use rsync, in a folder of its own. How depends on the NAS. On a Debian-like NAS the best way is a forced command in that user's `~/.ssh/authorized_keys`, for example:
 
@@ -104,13 +106,19 @@ Remote cleanup (30 days) works with an rsync-only account: the job syncs an empt
 
 ### 3b. Target `path` (NAS mounted on the Futro)
 
-Set `BACKUP_TARGET=path` and `BACKUP_MOUNT_PATH=/mnt/nas/dashboard`. Mount the share there (fstab, `nofail`). The job copies only when that folder is really a mount point; if the NAS is not mounted it fails instead of filling the local disk.
+Set `BACKUP_TARGET=path` and `BACKUP_MOUNT_PATH=/mnt/nas/dashboard`. Mount the share there (fstab, `nofail`), and then create a marker file ON the share, once:
 
-The backup runs in a sandbox that can write only to `/var/lib/dashboard`. `install.sh` reads `backup.env` and writes a drop-in `/etc/systemd/system/dashboard-backup.service.d/mount.conf` that adds your mount folder. After you change `BACKUP_MOUNT_PATH`, run `sudo /opt/dashboard/deploy/install.sh` once more (it changes nothing else), or write the same drop-in by hand:
+```
+sudo touch /mnt/nas/dashboard/.dashboard-backup-target
+```
+
+The job copies only when that marker exists and the folder is on a different file system than `/var/lib/dashboard`. If the NAS is not mounted, the folder is a plain directory without the marker (and on the local disk), and the job fails with a notice instead of filling the local disk. (A plain `mountpoint` check cannot be used: inside the backup's sandbox every writable folder looks like a mount point.)
+
+The backup runs in a sandbox that can write only to `/var/lib/dashboard`. `install.sh` reads `backup.env` and writes a drop-in `/etc/systemd/system/dashboard-backup.service.d/mount.conf` that adds your folder (`ReadWritePaths=-<folder>`; the dash lets the unit start, and the local backup run, even when the folder is missing). After you change `BACKUP_MOUNT_PATH`, run `sudo /opt/dashboard/deploy/install.sh` once more. If `backup.env` is invalid, `install.sh` warns and keeps the existing drop-in. Or write the drop-in by hand:
 
 ```
 [Service]
-ReadWritePaths=/mnt/nas/dashboard
+ReadWritePaths=-/mnt/nas/dashboard
 ```
 
 then `sudo systemctl daemon-reload`.

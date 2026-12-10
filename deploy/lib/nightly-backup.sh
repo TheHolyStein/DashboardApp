@@ -4,7 +4,7 @@
 BACKUP_UNITS=(dashboard-backup.service dashboard-backup.timer)
 
 install_nightly_backup() {
-  local u changed=0 dropin dropdir mount_path=""
+  local u changed=0 dropin dropdir mount_path="" env_ok
   # shellcheck source=../backup/env.sh
   . "$DEPLOY_DIR/backup/env.sh"
   for u in "${BACKUP_UNITS[@]}"; do
@@ -15,13 +15,20 @@ install_nightly_backup() {
   # A mounted-path target needs write access through the sandbox: generate the drop-in from backup.env.
   dropdir="$(rp "$SYSTEMD_DIR_ABS/dashboard-backup.service.d")"
   dropin="$dropdir/mount.conf"
-  if load_backup_env 2>/dev/null && [ "$BACKUP_TARGET" = path ]; then
-    mount_path="$BACKUP_MOUNT_PATH"
+  env_ok=1
+  if load_backup_env; then
+    [ "$BACKUP_TARGET" = path ] && mount_path="$BACKUP_MOUNT_PATH"
+  else
+    env_ok=0
+    warn "backup.env is invalid (see above): keeping the existing dashboard-backup.service.d/mount.conf as it is. Fix the file and run install.sh again."
   fi
-  if [ -n "$mount_path" ]; then
+  if [ "$env_ok" = 0 ]; then
+    :
+  elif [ -n "$mount_path" ]; then
     [ -d "$(rp "$mount_path")" ] || warn "backup target $mount_path does not exist yet; the backup will fail until the NAS is mounted there."
     make_tmp
-    printf '[Service]\nReadWritePaths=%s\n' "$mount_path" >"$TMP_DIR/mount.conf"
+    # '-': a missing directory must not stop the unit from starting (the local backup still has to run)
+    printf '[Service]\nReadWritePaths=-%s\n' "$mount_path" >"$TMP_DIR/mount.conf"
     install_file "$TMP_DIR/mount.conf" "$dropin" 0644 root root
     [ "$FILE_CHANGED" = 1 ] && changed=1
   elif [ -e "$dropin" ]; then

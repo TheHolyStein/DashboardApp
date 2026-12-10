@@ -2,7 +2,8 @@
 //
 //   create <stagingDir>        online-backup the database into <stagingDir>/dashboard.sqlite and check it
 //   verify <file.sqlite>       PRAGMA integrity_check on a database file (used by restore.sh)
-//   prune                      local retention: delete dash-*.tar.zst outside 7 daily + 4 weekly; prints what it deleted
+//   prune [--keep <name>]      local retention: delete dash-*.tar.zst outside the newest 7 days + 4 weeks (counted over the
+//                              archives that exist, not from the clock); --keep names the archive just made; prints what it deleted
 //   prune-remote               reads remote file names on stdin, prints the ones to delete (30 days, never the newest)
 //   notify <title> <body>      critical notification for every enabled admin (a row, written directly)
 //
@@ -57,7 +58,8 @@ export async function backupMain(args: string[], env: NodeJS.ProcessEnv, io: Bac
       }
       case 'prune': {
         if (!existsSync(backupsDir)) return 0;
-        const victims = chooseRetention(readdirSync(backupsDir), now()).remove;
+        const k = rest.indexOf('--keep');
+        const victims = chooseRetention(readdirSync(backupsDir), k >= 0 ? rest[k + 1] : undefined).remove;
         for (const n of victims) {
           unlinkSync(join(backupsDir, n));
           out(`${n}\n`);
