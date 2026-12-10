@@ -26,7 +26,8 @@ export default defineConfig({
       devOptions: { enabled: false },
     }),
   ],
-  server: { proxy: { '/api': 'http://127.0.0.1:8787' } },
+  // Explicit IPv4 loopback: the default 'localhost' can bind [::1] only, which refuses 127.0.0.1 and IPv4 tunnels.
+  server: { host: '127.0.0.1', proxy: { '/api': 'http://127.0.0.1:8787' } },
   // Theme fonts and images are emitted as files, never data: URIs (the server CSP has no font-src data:).
   build: { outDir: 'dist', assetsDir: 'assets', sourcemap: false, assetsInlineLimit: 0 },
 });
