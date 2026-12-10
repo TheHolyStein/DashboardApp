@@ -26,6 +26,11 @@ async function run(cmd: string, args: string[], timeout = 10_000): Promise<{ std
   }
 }
 
+/** Finished backups only: pre-update `.sqlite` copies and nightly `dash-<stamp>.tar.zst` archives. Temporary files start with a dot. */
+function isBackupFile(name: string): boolean {
+  return name.endsWith('.sqlite') || /^dash-\d{8}T\d{6}Z\.tar\.zst$/.test(name);
+}
+
 function openReadOnly(config: AppConfig): BetterSqlite3.Database {
   return new BetterSqlite3(join(config.dataDir, 'dashboard.sqlite'), { readonly: true, fileMustExist: true });
 }
@@ -78,7 +83,7 @@ export function createProbes(config: AppConfig, env: NodeJS.ProcessEnv): DoctorP
       if (!existsSync(dir)) return null;
       for (const f of readdirSync(dir)) {
         const st = statSync(join(dir, f));
-        if (f.endsWith('.sqlite') && st.isFile() && st.mtimeMs > newest) newest = st.mtimeMs;
+        if (isBackupFile(f) && st.isFile() && st.mtimeMs > newest) newest = st.mtimeMs;
       }
       return newest === 0 ? null : new Date(newest);
     },

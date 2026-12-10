@@ -1,0 +1,42 @@
+[Unit]
+Description=Home Dashboard nightly backup
+Documentation=file:///opt/dashboard/docs/ops/backup-restore.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=dashboard
+WorkingDirectory=/opt/dashboard
+EnvironmentFile=/etc/dashboard/env
+ExecStart=/opt/dashboard/deploy/backup/backup.sh
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h
+
+# Sandbox, as dashboard.service. Reading the live WAL database needs write access to its directory, hence
+# ReadWritePaths=/var/lib/dashboard. A mounted-path target adds its directory through the drop-in
+# dashboard-backup.service.d/mount.conf, which install.sh generates from /etc/dashboard/backup.env.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dashboard
+ReadOnlyPaths=/etc/dashboard
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

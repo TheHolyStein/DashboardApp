@@ -101,7 +101,7 @@ const DEFS: Def[] = [
     id: 'backup', label: 'Last backup', onError: 'WARN',
     run: async (p, now) => {
       const t = await p.lastBackup();
-      if (t === null) return out('WARN', 'no backups yet (the installer makes one before each update)');
+      if (t === null) return out('WARN', 'no backups yet (the nightly backup and the installer make them)');
       const hours = (now.getTime() - t.getTime()) / HOUR_MS;
       const text = `${hours.toFixed(1)} h ago`;
       return hours < THRESHOLDS.backupMaxAgeHours ? out('OK', text) : out('WARN', `${text} (limit ${THRESHOLDS.backupMaxAgeHours} h)`);
