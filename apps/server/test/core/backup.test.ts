@@ -140,6 +140,26 @@ describe('retention', () => {
     expect(r.keep).toContain(all[all.length - 1]);
   });
 
+  it('archives stamped in the future (clock was ahead) never take day or week slots once 7 real ones exist', () => {
+    const future = Array.from({ length: 7 }, (_, i) => at(`2036-01-0${i + 1}T03:30:00Z`));
+    const real = Array.from({ length: 10 }, (_, i) => at(`2026-12-${String(i + 1).padStart(2, '0')}T03:30:00Z`));
+    const current = real[9] as string;
+    const r = chooseRetention([...future, ...real], current);
+    expect([...r.keep].sort()).toEqual(real.slice(3).sort()); // Dec 4-10; Dec 1-3 are outside 7 days and the same week as Dec 6
+    expect([...r.remove].sort()).toEqual([...future, ...real.slice(0, 3)].sort());
+    expect(r.keep).toContain(current);
+  });
+
+  it('future-stamped archives are kept while fewer than 7 real ones exist, and the run\'s own archive always is', () => {
+    const future = Array.from({ length: 7 }, (_, i) => at(`2036-01-0${i + 1}T03:30:00Z`));
+    const real = Array.from({ length: 3 }, (_, i) => at(`2026-12-0${i + 1}T03:30:00Z`));
+    const r = chooseRetention([...future, ...real], real[2]);
+    expect(r.remove).toEqual([]);
+    const r2 = chooseRetention([...future, ...real, at('2026-12-04T03:30:00Z'), at('2026-12-05T03:30:00Z'), at('2026-12-06T03:30:00Z'), at('2026-12-07T03:30:00Z')], at('2026-12-07T03:30:00Z'));
+    expect(r2.remove).toEqual(expect.arrayContaining(future));
+    expect(r2.keep).toContain(at('2026-12-07T03:30:00Z'));
+  });
+
   it('ignores names that are not ours and never removes the newest', () => {
     const odd = ['pre-1.0.0-abc-20261001T000000Z.sqlite', 'notes.txt', '.dash-20261210T033000Z.tar.zst.tmp'];
     const old = at('2025-01-01T00:00:00Z');

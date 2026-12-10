@@ -71,8 +71,9 @@ fi
 
 [ -d "$BACKUPS" ] || die "$BACKUPS does not exist (run install.sh first)"
 
-# One run at a time. The lock file is ours; stale temporary files are cleaned only while holding the lock.
-exec 9>>"$BACKUPS/.lock"
+# One run at a time. The lock is on the backups directory itself (no lock file that could be replaced by a link);
+# stale temporary files are cleaned only while holding it.
+exec 9<"$BACKUPS"
 flock -n 9 || die "another backup or restore is running"
 find "$BACKUPS" -maxdepth 1 \( -name '.work.*' -o -name '.dash-*.tmp' \) -exec rm -rf -- {} +
 

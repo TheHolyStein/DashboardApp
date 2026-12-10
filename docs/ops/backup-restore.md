@@ -133,7 +133,7 @@ Expected: `backup finished`, a new `dash-....tar.zst` locally and a `dash-....ta
 
 ## Restore
 
-A restore puts the data back as of the backup. Everything written since is gone. The current data is not deleted: it is moved to `/var/lib/dashboard/pre-restore-<time>/`.
+A restore puts the data back as of the backup. Everything written since is gone. The current data is not deleted: it is moved to `/var/lib/dashboard-pre-restore-<time>/` (next to the data folder, owned by root, so the dashboard user cannot reach it).
 
 1. Pick the archive: `sudo ls -lh /var/lib/dashboard/backups` (the newest `dash-....tar.zst`), or the `.tar.zst.age` file from the NAS copied to the box (for a new box this is the only source; install the dashboard first with `install.sh`).
 2. Restore. For a local `.tar.zst`:
@@ -151,7 +151,7 @@ A restore puts the data back as of the backup. Everything written since is gone.
 The script first unpacks and checks everything without touching the dashboard: archive readable, no absolute paths, `..` or links in it, no `secret.key`, database passes `integrity_check`. A problem stops it with a message and changes nothing. Only then does it stop the service, move the current data aside, put the restored files in place, start the service (new database migrations run when it starts) and wait for the health check.
 
 3. If the health check fails the script prints the exact commands to go back to the previous data. Run them one line at a time.
-4. After a good restore, run `sudo /opt/dashboard/deploy/doctor.sh`, and delete `/var/lib/dashboard/pre-restore-<time>` when you are sure you do not need it.
+4. After a good restore, run `sudo /opt/dashboard/deploy/doctor.sh`, and delete `/var/lib/dashboard-pre-restore-<time>` when you are sure you do not need it.
 
 If this is a new box with a different `secret.key`, put your stored copy in `/etc/dashboard/secret.key` (owner `root`, group `dashboard`, mode `0640`, exactly 32 bytes) before you restore, so saved secrets stay readable.
 

@@ -48,6 +48,10 @@ export interface Retention {
  * the first 4 distinct ISO weeks that actually occur. The clock is deliberately not an input: a long gap or a
  * wrong system clock must never make good archives look old. Always kept: the newest archive by name and
  * `current`, the archive the running backup has just made (with a wrong clock it need not be the newest).
+ *
+ * Archives stamped AFTER `current` (the clock was wrong ahead) never take day or week slots, or they would hold
+ * them forever and every real night would be deleted the next night. They are kept while fewer than 7 archives
+ * stamped at or before `current` exist, and deleted after that.
  * Names that are not archives are not returned.
  */
 export function chooseRetention(names: readonly string[], current?: string): Retention {
@@ -55,14 +59,23 @@ export function chooseRetention(names: readonly string[], current?: string): Ret
     .map((name) => ({ name, t: parse(name, LOCAL) }))
     .filter((x): x is { name: string; t: Date } => x.t !== null)
     .sort((a, b) => b.t.getTime() - a.t.getTime() || (a.name < b.name ? 1 : -1));
+  const cur = current === undefined ? null : parse(current, LOCAL);
+  const isFuture = (t: Date): boolean => cur !== null && t.getTime() > cur.getTime();
+  const realCount = items.filter((x) => !isFuture(x.t)).length;
   const days = new Set<string>();
   const weeks = new Set<string>();
   const keep: string[] = [];
   const remove: string[] = [];
-  items.forEach(({ name, t }, i) => {
+  let firstReal = true;
+  for (const { name, t } of items) {
+    if (isFuture(t)) {
+      (realCount < DAYS_KEPT ? keep : remove).push(name);
+      continue;
+    }
     const dk = dayKey(t);
     const wk = weekKey(t);
-    let k = i === 0 || name === current;
+    let k = firstReal || name === current;
+    firstReal = false;
     if (!days.has(dk) && days.size < DAYS_KEPT) {
       days.add(dk);
       k = true;
@@ -72,7 +85,7 @@ export function chooseRetention(names: readonly string[], current?: string): Ret
       k = true;
     }
     (k ? keep : remove).push(name);
-  });
+  }
   return { keep, remove };
 }
 

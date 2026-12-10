@@ -10,6 +10,7 @@ setup() {
   BIN="$BATS_TEST_TMPDIR/bin"
   STATE="$BATS_TEST_TMPDIR/state"
   CALLS="$BATS_TEST_TMPDIR/calls.log"
+  PARENT="$ROOT/var/lib"
   DATA="$ROOT/var/lib/dashboard"
   CONF="$ROOT/etc/dashboard"
   mkdir -p "$BIN" "$STATE/nas" "$DATA/backups" "$DATA/config" "$CONF"
@@ -44,9 +45,10 @@ case " $* " in
   *" --delete "*) for a; do case "$a" in --include=*) rm -f "$STATE/nas/${a#--include=}" ;; esac; done ;;
   *) f=""; for a; do [ -f "$a" ] && f="$a"; done; cp "$f" "$STATE/nas/" ;;
 esac'
-  stub_plain systemctl 'case "$1" in start) [ -z "${STUB_START_FAIL:-}" ] ;; esac'
+  stub_plain systemctl 'case "$1" in start) [ -z "${STUB_START_FAIL:-}" ] ;; stop) [ -z "${STUB_STOP_FAIL:-}" ] ;; esac'
   stub_plain sync "exec $(command -v sync) \"\$@\""
   stub_plain chown 'true'
+  stub_plain mktemp "exec $(command -v mktemp) \"\$@\""
   stub_plain curl '[ -z "${STUB_HEALTH_FAIL:-}" ]'
   chmod +x "$BIN/cli"
   export CALLS STATE
@@ -206,7 +208,7 @@ path_env() {
   [ "$status" -eq 0 ]
   [ "$(sqlite3 "$DATA/dashboard.sqlite" 'SELECT v FROM t')" = original ]
   [ "$(cat "$DATA/blobs/mod/abc")" = blob-original ]
-  pre="$(ls -d "$DATA"/pre-restore-*)"
+  pre="$(ls -d "$PARENT"/dashboard-pre-restore-*)"
   [ "$(sqlite3 "$pre/dashboard.sqlite" 'SELECT v FROM t')" = changed ]
   [ "$(cat "$pre/blobs/mod/abc")" = blob-changed ]
   [ "$(stat -c %a "$DATA/dashboard.sqlite")" = 640 ]
@@ -235,7 +237,7 @@ path_env() {
   [ "$status" -ne 0 ]
   ! grep -q '^systemctl stop' "$CALLS"
   [ "$(sqlite3 "$DATA/dashboard.sqlite" 'SELECT v FROM t')" = original ]
-  [ -z "$(ls -d "$DATA"/pre-restore-* 2>/dev/null || true)" ]
+  [ -z "$(ls -d "$PARENT"/dashboard-pre-restore-* 2>/dev/null || true)" ]
 }
 
 @test "restore refuses archives with .. paths, absolute paths and links" {
@@ -274,7 +276,7 @@ path_env() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"To go back"* ]]
   [[ "$output" == *"pre-restore-"* ]]
-  ls -d "$DATA"/pre-restore-*
+  ls -d "$PARENT"/dashboard-pre-restore-*
 }
 
 @test "dry run changes nothing" {
@@ -283,7 +285,7 @@ path_env() {
   [ -z "$(archives)" ]
   DASH_DRY_RUN=1 run_restore "$DATA/dashboard.sqlite"
   [ "$status" -eq 0 ]
-  [ -z "$(ls -d "$DATA"/pre-restore-* 2>/dev/null || true)" ]
+  [ -z "$(ls -d "$PARENT"/dashboard-pre-restore-* 2>/dev/null || true)" ]
 }
 
 @test "units have the required directives" {
@@ -389,12 +391,12 @@ big_archive() { # <command run in the staging dir> <out>
   [[ "$output" == *"sudo systemctl start dashboard.service"* ]]
 }
 
-@test "restore: sets owner in staging before the stop and creates the lock owned by the service user" {
+@test "restore: sets owner in staging before the stop and creates no lock file" {
   run_backup
   rm -f "$DATA/backups/.lock"
   run_restore "$DATA/backups/$(archives)"
   [ "$status" -eq 0 ]
-  grep -q "^chown dashboard:dashboard .*/backups/.lock" "$CALLS"
+  [ ! -e "$DATA/backups/.lock" ]
   stop="$(grep -n '^systemctl stop' "$CALLS" | head -1 | cut -d: -f1)"
   own="$(grep -n '^chown .*dashboard.sqlite' "$CALLS" | head -1 | cut -d: -f1)"
   [ "$own" -lt "$stop" ]
@@ -511,4 +513,104 @@ EOT
   [ "$status" -eq 0 ]
   [[ "$output" == *"WARNING"* ]]
   [ -f "$ROOT/etc/systemd/system/dashboard-backup.service.d/mount.conf" ]
+}
+
+# ---- review round 2: root must never follow links planted by the service user ----
+
+victim() {
+  VICTIM="$BATS_TEST_TMPDIR/victim"
+  echo "precious" >"$VICTIM"
+  chmod 644 "$VICTIM"
+  VICTIM_DIR="$BATS_TEST_TMPDIR/victim-dir"
+  mkdir "$VICTIM_DIR"
+}
+
+@test "a symlinked backups/.lock is never followed or changed by restore or backup" {
+  victim
+  run_backup
+  arc="$DATA/backups/$(archives)"
+  rm -f "$DATA/backups/.lock"
+  ln -s "$VICTIM" "$DATA/backups/.lock"
+  run_restore "$arc"
+  [ "$status" -eq 0 ]
+  run_backup
+  [ "$status" -eq 0 ]
+  [ "$(cat "$VICTIM")" = precious ]
+  [ "$(stat -c %a "$VICTIM")" = 644 ]
+  ! grep -q "^chown .*\(\.lock\|$VICTIM\)" "$CALLS"
+}
+
+@test "the lock is on the backups directory: a held lock stops both scripts" {
+  run_backup
+  arc="$DATA/backups/$(archives)"
+  flock -n "$DATA/backups" -c 'sleep 4' &
+  sleep 1
+  run_backup
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"another backup or restore"* ]]
+  run_restore "$arc"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"backup is running"* ]]
+  wait
+}
+
+@test "restore moves planted links aside instead of following them" {
+  victim
+  run_backup
+  arc="$DATA/backups/$(archives)"
+  rm -rf "$DATA/dashboard.sqlite" "$DATA/blobs"
+  ln -s "$VICTIM" "$DATA/dashboard.sqlite"
+  ln -s "$VICTIM_DIR" "$DATA/blobs"
+  run_restore "$arc"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$VICTIM")" = precious ]
+  [ -z "$(ls -A "$VICTIM_DIR")" ]
+  [ ! -L "$DATA/dashboard.sqlite" ]
+  [ ! -L "$DATA/blobs" ]
+  [ "$(sqlite3 "$DATA/dashboard.sqlite" 'SELECT v FROM t')" = original ]
+  [ "$(cat "$DATA/blobs/mod/abc")" = blob-original ]
+  aside="$(ls -d "$PARENT"/dashboard-pre-restore-*)"
+  [ -L "$aside/dashboard.sqlite" ]
+  [ -L "$aside/blobs" ]
+}
+
+@test "restore stages and keeps the old data under the root-owned parent, not inside the data directory" {
+  run_backup
+  run_restore "$DATA/backups/$(archives)"
+  [ "$status" -eq 0 ]
+  grep "^mktemp " "$CALLS" | grep -q -- "-d $PARENT/\.dashboard-restore-stage\."
+  [ -d "$(ls -d "$PARENT"/dashboard-pre-restore-*)" ]
+  [ -z "$(ls -d "$DATA"/pre-restore-* "$DATA"/.restore-stage.* 2>/dev/null || true)" ]
+}
+
+@test "go-back commands match how far the restore got" {
+  run_backup
+  STUB_STOP_FAIL=1 run_restore "$DATA/backups/$(archives)"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"sudo systemctl start dashboard.service"* ]]
+  [[ "$output" != *"sudo mv "* ]]
+  # failure after everything was moved: the live files are moved away first, then the old ones back
+  STUB_START_FAIL=1 run_restore "$DATA/backups/$(archives)"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"sudo mv -T '$DATA/dashboard.sqlite' "* ]]
+  [[ "$output" == *"dashboard-pre-restore-"* ]]
+}
+
+@test "an interactively typed relative identity path is resolved against the caller's directory" {
+  command -v script >/dev/null || skip "no script(1)"
+  run_backup
+  cp "$DATA/backups/$(archives)" "$BATS_TEST_TMPDIR/dash-20261210T033000Z.tar.zst.age"
+  echo AGE-SECRET-KEY-1TEST >"$BATS_TEST_TMPDIR/id.txt"
+  cd "$BATS_TEST_TMPDIR"
+  {
+    echo '#!/bin/sh'
+    printf 'export DASH_ROOT=%q PATH=%q:"$PATH" DASH_BACKUP_CLI=%q CALLS=%q STATE=%q DASH_HEALTH_TIMEOUT=2\n' "$ROOT" "$BIN" "$BIN/cli" "$CALLS" "$STATE"
+    printf 'exec bash %q dash-20261210T033000Z.tar.zst.age\n' "$DEPLOY_SRC/backup/restore.sh"
+  } >"$BATS_TEST_TMPDIR/runner.sh"
+  chmod +x "$BATS_TEST_TMPDIR/runner.sh"
+  run bash -c 'printf "id.txt\n" | script -qec "$1" /dev/null' _ "$BATS_TEST_TMPDIR/runner.sh"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -q "^age -d -i $BATS_TEST_TMPDIR/id.txt" "$CALLS"
 }
