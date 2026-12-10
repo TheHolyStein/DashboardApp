@@ -39,3 +39,19 @@ describe('event conflicts', () => {
     expect(await events(router, 'u1')).toHaveLength(1);
   });
 });
+
+describe('a stored row that a newer parse check refuses', () => {
+  it('can still be deleted as a whole series; a one-instance delete is refused', async () => {
+    const { router, host } = await setup();
+    const cal = await personal(router, 'u1');
+    const ev = await create(router, 'u1', { calendarId: cal, title: 'Legacy' });
+    const row = host.store.db.get<{ ics: string }>('SELECT ics FROM m_calendar_events WHERE uid = ?', [ev.uid])!;
+    // as stored before checkRule existed: a rule it now refuses
+    host.store.db.run('UPDATE m_calendar_events SET ics = ? WHERE uid = ?', [row.ics.replace('SUMMARY:Legacy\r\n', 'SUMMARY:Legacy\r\nRRULE:FREQ=DAILY;BYMONTHDAY=-1\r\n'), ev.uid]);
+    const one = await router.call('DELETE', `/events/${ev.uid}`, { ...as('u1'), query: { calendarId: cal, etag: ev.etag, scope: 'this', occurrenceStart: '2027-01-31T08:00:00Z' } });
+    expect(one.status).toBe(422);
+    const all = await router.call('DELETE', `/events/${ev.uid}`, { ...as('u1'), query: { calendarId: cal, etag: ev.etag, scope: 'all' } });
+    expect(all.status).toBe(204);
+    expect(host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_calendar_events WHERE uid = ?', [ev.uid])?.n).toBe(0);
+  });
+});
