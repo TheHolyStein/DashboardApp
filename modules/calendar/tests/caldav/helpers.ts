@@ -85,3 +85,9 @@ export const hrefOf = (n: XNode | undefined): string | undefined => child(n ?? {
 
 export const propfindBody = (...props: string[]): string =>
   `<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav" xmlns:CS="http://calendarserver.org/ns/" xmlns:A="http://apple.com/ns/ical/"><D:prop>${props.map((p) => `<${p}/>`).join('')}</D:prop></D:propfind>`;
+
+/** A one-event VCALENDAR as a phone would send it. */
+export const vevent = (uid: string, summary = 'Phone event', start = '20270105T090000Z', end = '20270105T100000Z', extra: string[] = []): string =>
+  ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Test//EN', 'BEGIN:VEVENT', `UID:${uid}`, 'DTSTAMP:20270101T000000Z', `DTSTART:${start}`, `DTEND:${end}`, `SUMMARY:${summary}`, ...extra, 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+
+export const eventPath = (handle: string, cal: string, uid: string): string => `/dav/calendars/${handle}/${cal}/${encodeURIComponent(uid)}.ics`;

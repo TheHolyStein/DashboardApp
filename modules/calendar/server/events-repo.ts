@@ -98,7 +98,7 @@ export function upsertEvent(
   db: ModuleDb,
   calendarId: string,
   ics: string,
-  opts: { ifMatch?: string | null; creatorId: UserId; now: Date },
+  opts: { ifMatch?: string | null; /** The resource must not exist yet (CalDAV `If-None-Match: *`); checked inside the transaction. */ mustNotExist?: boolean; creatorId: UserId; now: Date },
 ): { uid: string; etag: string; created: boolean } {
   const resource = readResource(ics);
   const etag = etagOf(ics);
@@ -112,6 +112,7 @@ export function upsertEvent(
       'SELECT etag, creator_id, is_private FROM m_calendar_events WHERE calendar_id = ? AND uid = ? ORDER BY is_private DESC LIMIT 1',
       [calendarId, resource.uid],
     );
+    if (opts.mustNotExist && existing) throw new DashError('conflict', 'the event already exists', { etag: existing.etag });
     checkIfMatch(opts.ifMatch, existing?.etag);
 
     db.run('DELETE FROM m_calendar_events WHERE calendar_id = ? AND uid = ?', [calendarId, resource.uid]);

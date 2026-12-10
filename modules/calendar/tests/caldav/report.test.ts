@@ -86,7 +86,7 @@ describe('CalDAV REPORT', () => {
   });
 
   it('other user\'s private event absent from every report', async () => {
-    const { call, router, host } = await davSetup();
+    const { call, router } = await davSetup();
     const cal = await personal(router, 'u2');
     await share(router, 'u2', cal, [{ userId: 'u1', level: 'edit' }]);
     const open = await create(router, 'u2', { calendarId: cal, title: 'Open' });
@@ -108,8 +108,9 @@ describe('CalDAV REPORT', () => {
     };
     expect(await listing('u1', 'dani')).toEqual([`${home}${encodeURIComponent(open.uid)}.ics`]);
     expect(await listing('u2', 'eli')).toHaveLength(2);
-    expect(bodyOf(await call('u1', 'GET', `${home}${encodeURIComponent(secret.uid)}.ics`)).includes('Doctor')).toBe(false);
-    void host;
+    const hidden = await call('u1', 'GET', `${home}${encodeURIComponent(secret.uid)}.ics`);
+    expect([hidden.status, bodyOf(hidden).includes('Doctor')]).toEqual([404, false]);
+    expect((await call('u2', 'GET', `/dav/calendars/eli/${cal}/${encodeURIComponent(secret.uid)}.ics`)).status).toBe(200);
   });
 
   it('answers 403 supported-report for reports it does not know, and 404 for a stranger', async () => {

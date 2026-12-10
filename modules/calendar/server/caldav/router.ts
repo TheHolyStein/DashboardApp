@@ -2,6 +2,7 @@ import { DashError, type RawResponse, type RouteRequest } from '@dash/contract';
 import { parsePath, type Ctx, type DavDeps } from './paths.js';
 import { propfind } from './propfind.js';
 import { report } from './report.js';
+import { resource } from './resource.js';
 import { DavError, errorResponse } from './xml.js';
 
 export interface DavRequest {
@@ -59,6 +60,11 @@ export async function handleDav(req: DavRequest, deps: DavDeps): Promise<RawResp
         return propfind(ctx, target, (headers['depth'] ?? '0').trim().toLowerCase(), req.rawBody);
       case 'REPORT':
         return report(ctx, target, req.rawBody);
+      case 'GET':
+      case 'HEAD':
+      case 'PUT':
+      case 'DELETE':
+        return await resource(ctx, target, method, headers, req.rawBody);
       default:
         return text(405, 'method not allowed', { Allow: ALLOW });
     }
