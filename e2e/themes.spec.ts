@@ -36,9 +36,15 @@ async function seed(page: Page, name: string, scene: string): Promise<{ pageId: 
     const data: unknown = JSON.parse(readFileSync(join(root, 'modules', moduleId, 'fixtures', 'tile.json'), 'utf8'));
     snapshots.push({ type: 'snapshot', snapshot: { instanceId: id, data, updatedAt: new Date().toISOString(), stale: false } });
   }
-  for (const title of ['Call the plumber', 'Bins out', 'Pay the invoice']) await post('/api/m/todo/items', { list: 'week', title });
-  await post('/api/m/countdowns/items', { kind: 'countdown', title: 'Trip', date: inDays(12) });
-  await post('/api/m/countdowns/items', { kind: 'countdown', title: 'Concert', date: inDays(97) });
+  // Items belong to the user, not to the page: the first theme's test adds them, the others find them.
+  const titles = async (moduleId: string): Promise<string[]> => {
+    const list = (await (await page.request.get(`/api/m/${moduleId}/items`)).json()) as { items: Array<{ title: string }> };
+    return list.items.map((i) => i.title);
+  };
+  const quests = await titles('todo');
+  for (const title of ['Call the plumber', 'Bins out', 'Pay the invoice']) if (!quests.includes(title)) await post('/api/m/todo/items', { list: 'week', title });
+  const dates = await titles('countdowns');
+  for (const [title, days] of [['Trip', 12], ['Concert', 97]] as const) if (!dates.includes(title)) await post('/api/m/countdowns/items', { kind: 'countdown', title, date: inDays(days) });
   return { pageId, snapshots, headers };
 }
 
@@ -101,6 +107,10 @@ for (const [id, theme] of Object.entries(THEMES)) {
       await page.goto(`/p/${pageId}`);
       await page.getByRole('button', { name: theme.title, exact: true }).click();
       await expect(page.getByRole('dialog', { name: theme.title })).toBeVisible();
+      if (SHOTS) {
+        await page.waitForTimeout(500); // the pane's own transition
+        await page.screenshot({ path: join(root, 'docs', 'themes', id, 'pane-night-desktop.jpg'), type: 'jpeg', quality: 70 });
+      }
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expectNoProblems(problems);

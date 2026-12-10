@@ -309,7 +309,7 @@
   .bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
   .views, .nav { display: flex; gap: 0.25rem; align-items: center; flex-wrap: wrap; }
   .views button, .nav button { font: inherit; padding: 0.25rem 0.6rem; color: inherit; background: var(--db-surface); border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 6px); cursor: pointer; }
-  .views button[aria-pressed='true'] { background: var(--db-accent, #1d4ed8); color: var(--db-on-accent, #fff); }
+  .views button[aria-pressed='true'] { background: var(--db-accent, #1d4ed8); color: var(--db-surface, #fff); }
   button:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   .title { margin: 0 0 0 0.5rem; font-size: 1rem; }
   .filter { display: flex; flex-wrap: wrap; gap: 0.75rem; border: 0; margin: 0; padding: 0; }
