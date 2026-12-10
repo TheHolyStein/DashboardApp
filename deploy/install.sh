@@ -97,9 +97,11 @@ else
 fi
 
 # 10. units, caddy, tailscale permission, ssh, firewall
+# The launcher goes first: it validates launcher.yaml (with the CLI built above) and stops before any unit,
+# Caddy or firewall change when the file is invalid.
+install_launcher
 install_units
 install_nightly_backup
-install_launcher
 ensure_tailscale_cert_permission
 install_caddy
 install_ssh_dropin
