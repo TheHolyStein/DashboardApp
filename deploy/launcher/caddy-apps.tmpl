@@ -1,0 +1,18 @@
+# Managed by dashboard install.sh (launcher), app @ID@. Generated from /etc/dashboard/launcher.yaml; edits are overwritten.
+# Every request is first checked by the dashboard (session + permission). The dashboard's session cookie and any
+# Authorization header never reach the app; a dashboard cookie set by the app is renamed so it cannot replace ours.
+redir /apps/@ID@ /apps/@ID@/ 308
+@HANDLE@ /apps/@ID@/* {
+	route {
+		forward_auth 127.0.0.1:@DASH_PORT@ {
+			uri /api/launcher/@ID@/access
+		}
+		reverse_proxy 127.0.0.1:@PORT@ {
+			header_up -Forwarded
+			header_up -Authorization
+			header_up Cookie "dash_sid=[^;]*" "dash-stripped=1"
+			header_down -X-Frame-Options
+			header_down Set-Cookie "^ *dash_sid *=" "app-blocked-dash_sid="
+		}
+	}
+}
