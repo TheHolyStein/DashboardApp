@@ -1,0 +1,100 @@
+@font-face {
+  font-family: 'Orbitron';
+  src: url('fonts/orbitron-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Orbitron';
+  src: url('fonts/orbitron-latin-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Share Tech Mono';
+  src: url('fonts/share-tech-mono-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root[data-theme="space"][data-mode="day"] { color-scheme: light; }
+:root[data-theme="space"][data-mode="night"] { color-scheme: dark; }
+:root[data-theme="space"] { scrollbar-color: var(--db-accent) transparent; scrollbar-width: thin; }
+:root[data-theme="space"] :focus-visible { outline: 2px solid var(--db-focus); outline-offset: 2px; }
+:root[data-theme="space"] ::selection { background: var(--db-accent); color: var(--db-bg); }
+
+/* Text never lies directly on the scene. */
+:root[data-theme="space"] [data-part="topbar"] {
+  margin-top: 6px;
+  background: color-mix(in srgb, var(--db-surface) 88%, transparent);
+  border: var(--db-border);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px));
+}
+/* The account menu hangs below the bar, outside its clipped corners. */
+:root[data-theme="space"] [data-part="topbar"]:has([aria-expanded="true"]) { clip-path: none; }
+
+/* Tile: the two cut corners get their own edge line, the two square corners a bracket. */
+:root[data-theme="space"] [data-part="tile"] {
+  --edge: linear-gradient(to top right, transparent calc(50% - 1px), var(--db-border-color) calc(50% - 1px), var(--db-border-color) calc(50% + 1px), transparent calc(50% + 1px));
+  position: relative;
+  background:
+    var(--edge) top right / 12px 12px no-repeat border-box,
+    var(--edge) bottom left / 12px 12px no-repeat border-box,
+    color-mix(in srgb, var(--db-surface) 86%, transparent);
+}
+:root[data-theme="space"] [data-part="tile"]::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--db-accent) 0 0) top left / 14px 2px,
+    linear-gradient(var(--db-accent) 0 0) top left / 2px 14px,
+    linear-gradient(var(--db-accent) 0 0) bottom right / 14px 2px,
+    linear-gradient(var(--db-accent) 0 0) bottom right / 2px 14px;
+  background-repeat: no-repeat;
+}
+:root[data-theme="space"] [data-part="tile"]::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 40%;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--db-accent) 14%, transparent));
+  transform: translateY(-100%);
+}
+:root[data-theme="space"] [data-part="tile"]:hover::after { animation: space-scan 900ms linear 1; }
+:root[data-theme="space"] [data-part="tile-title"] { color: var(--db-accent); font-size: 0.8rem; font-weight: 700; }
+:root[data-theme="space"][data-mode="night"] [data-part="tile-title"] { text-shadow: 0 0 10px rgba(77, 227, 255, 0.55); }
+
+:root[data-theme="space"] [data-module-id="daily"] blockquote { font-family: var(--db-font-body); }
+
+:root[data-theme="space"] [data-part="pane"] { border-color: var(--db-accent); }
+:root[data-theme="space"] [data-part="pane-title"] { color: var(--db-accent); }
+
+@keyframes space-scan {
+  from { opacity: 1; transform: translateY(-100%); }
+  to { opacity: 1; transform: translateY(250%); }
+}
+/* Console slide: the panel unfolds, its edge bright for the first moment. */
+@keyframes space-pane-in {
+  from { opacity: 0; transform: scaleY(0.92); box-shadow: 0 0 0 2px var(--db-accent); }
+  15% { opacity: 1; box-shadow: 0 0 24px 2px var(--db-accent); }
+  to { opacity: 1; transform: none; box-shadow: 0 0 0 0 transparent; }
+}
+@keyframes space-pane-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scaleY(0.92); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="space"] *,
+  :root[data-theme="space"] *::before,
+  :root[data-theme="space"] *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  :root[data-theme="space"] [data-part="tile"]:hover::after { animation: none; }
+}

@@ -1,0 +1,55 @@
+/* Ship console. Surfaces are opaque here (contrast is checked on them); base.css lets the scene shine through a little. */
+
+:root[data-theme="space"][data-mode="day"] {
+  --db-bg: #e8f0fa;
+  --db-fg: #0d1b33;
+  --db-muted: #4f6080;
+  --db-accent: #0077b6;
+  --db-accent-2: #6a4fd8;
+  --db-surface: #fbfdfe;
+  --db-surface-2: #e0ebf7;
+  --db-border-color: rgba(0, 119, 182, 0.4);
+  --db-shadow: 0 2px 10px rgba(13, 27, 51, 0.08);
+  --db-ok: #0a7a53;
+  --db-warn: #9a5600;
+  --db-crit: #c2244a;
+  --db-focus: #0077b6;
+  --db-border: 1px solid var(--db-border-color);
+  --db-radius: 2px;
+  --db-font-body: 'Share Tech Mono', ui-monospace, monospace;
+  --db-font-heading: 'Orbitron', 'Share Tech Mono', sans-serif;
+  --db-font-mono: 'Share Tech Mono', ui-monospace, monospace;
+  --db-font-display: 'Orbitron', 'Share Tech Mono', sans-serif;
+  --db-tile-pad: 14px;
+  --db-gap: 12px;
+  --db-tile-clip: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  --db-heading-case: uppercase;
+  --db-heading-track: 0.14em;
+}
+
+:root[data-theme="space"][data-mode="night"] {
+  --db-bg: #070a1a;
+  --db-fg: #e6f4ff;
+  --db-muted: #93a6d3;
+  --db-accent: #4de3ff;
+  --db-accent-2: #b388ff;
+  --db-surface: #0e1532;
+  --db-surface-2: #18224d;
+  --db-border-color: rgba(77, 227, 255, 0.45);
+  --db-shadow: inset 0 0 18px rgba(77, 227, 255, 0.08);
+  --db-ok: #3ddc97;
+  --db-warn: #ffc857;
+  --db-crit: #ff6b8a;
+  --db-focus: #4de3ff;
+  --db-border: 1px solid var(--db-border-color);
+  --db-radius: 2px;
+  --db-font-body: 'Share Tech Mono', ui-monospace, monospace;
+  --db-font-heading: 'Orbitron', 'Share Tech Mono', sans-serif;
+  --db-font-mono: 'Share Tech Mono', ui-monospace, monospace;
+  --db-font-display: 'Orbitron', 'Share Tech Mono', sans-serif;
+  --db-tile-pad: 14px;
+  --db-gap: 12px;
+  --db-tile-clip: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  --db-heading-case: uppercase;
+  --db-heading-track: 0.14em;
+}
