@@ -1,0 +1,13 @@
+{
+  "pagination": { "total": 2400, "limit": 1, "offset": 0 },
+  "data": [
+    {
+      "id": 27992,
+      "title": "A Sunday on La Grande Jatte",
+      "artist_display": "Georges Seurat\nFrench, 1859-1891",
+      "image_id": "2d484387-2509-5e8e-2c43-22f9981972eb",
+      "date_display": "1884-86",
+      "credit_line": "Helen Birch Bartlett Memorial Collection"
+    }
+  ]
+}

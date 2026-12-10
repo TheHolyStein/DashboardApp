@@ -7,7 +7,7 @@ test('StreamEvent rejects unknown type', () => expect(StreamEvent.safeParse({ ty
 test('HTTP_STATUS maps conflict to 409 and invalid to 422', () => { expect(HTTP_STATUS.conflict).toBe(409); expect(HTTP_STATUS.invalid).toBe(422); });
 
 test('contract v2 constants', () => {
-  expect(CONTRACT_VERSION).toBe(2);
+  expect(CONTRACT_VERSION).toBe(3);
   expect([THEME_CONTEXT_KEY, T_CONTEXT_KEY, ICONS_CONTEXT_KEY]).toEqual(['dash:theme', 'dash:t', 'dash:icons']);
 });
 test('NotificationDto carries nullable text keys; MeDto carries totpEnabled', () => {

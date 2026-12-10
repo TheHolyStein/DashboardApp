@@ -22,7 +22,10 @@ export const AdminModule = z.object({
   failed: z.boolean(),
   levels: z.array(z.enum(['view', 'edit'])),
   hasConfig: z.boolean(),
+  hasSecrets: z.boolean().default(false),
 });
+export const AdminSecret = z.object({ name: z.string(), label: z.string(), set: z.boolean() });
+export type AdminSecretT = z.infer<typeof AdminSecret>;
 export type AdminModuleT = z.infer<typeof AdminModule>;
 
 export const GrantRow = z.object({ userId: z.string(), moduleId: z.string(), level: z.enum(['none', 'view', 'edit']) });

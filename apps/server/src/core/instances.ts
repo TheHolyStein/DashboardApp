@@ -14,6 +14,7 @@ import {
 import type { AuthSeam, SessionUser } from '../seams.js';
 import { parseWith, secured } from './csrf.js';
 import { uuidv7 } from './ids.js';
+import { canSeePage } from './visibility.js';
 import type { LoadedModule, LoggerLike, ModuleStateDep, Scheduler, Stream } from './modules/deps.js';
 import type { Snapshots } from './snapshots.js';
 
@@ -46,7 +47,7 @@ export function pageRow(db: BetterSqlite3.Database, id: string): PageRow | undef
 /** 404 when the page does not exist or is neither owned by nor shared with the user; 403 when visible but not owned and `owner` is required. */
 export function accessPage(db: BetterSqlite3.Database, user: SessionUser, pageId: string, owner: boolean): PageRow {
   const page = pageRow(db, pageId);
-  if (!page || (page.owner_id !== user.id && page.shared !== 1)) throw new DashError('not_found', 'Page not found');
+  if (!page || !canSeePage(page, user.id)) throw new DashError('not_found', 'Page not found');
   if (owner && page.owner_id !== user.id) throw new DashError('forbidden', 'Only the owner can change this page');
   return page;
 }

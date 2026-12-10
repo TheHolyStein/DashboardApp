@@ -1,0 +1,10 @@
+{
+  "epoch": "fixture-epoch",
+  "rev": 7,
+  "date": "2026-11-18",
+  "habits": [
+    { "id": "0190a1b2-0000-7000-8000-000000000001", "title": "Read", "icon": "✔", "doneToday": true, "scheduledToday": true, "current": 4 },
+    { "id": "0190a1b2-0000-7000-8000-000000000002", "title": "Walk", "icon": "✔", "doneToday": false, "scheduledToday": true, "current": 0 },
+    { "id": "0190a1b2-0000-7000-8000-000000000003", "title": "Stretch", "icon": "✔", "doneToday": false, "scheduledToday": false, "current": 2 }
+  ]
+}

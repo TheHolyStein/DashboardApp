@@ -1,4 +1,4 @@
-export const CONTRACT_VERSION = 2;
+export const CONTRACT_VERSION = 3;
 /** Svelte context keys the shell/theme engine provide; modules and `@dash/ui` read them through these constants. */
 export const THEME_CONTEXT_KEY = 'dash:theme';
 export const T_CONTEXT_KEY = 'dash:t';

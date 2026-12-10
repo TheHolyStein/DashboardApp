@@ -40,10 +40,12 @@ function fakeApi(over: Partial<Calls> = {}): Calls {
   const reject = () => vi.fn(() => Promise.reject(new Error('unexpected call')));
   return { get: reject(), post: reject(), put: reject(), patch: reject(), delete: reject(), ...over };
 }
+/** A route call that never answers: the tile shows its snapshot. */
+const pending = () => vi.fn(() => new Promise<never>(() => undefined));
 const asApi = (api: Calls): ModuleApi => api as unknown as ModuleApi;
 
 function tileProps(over: Partial<Omit<TileProps<Snapshot, Settings>, 'api'>> & { api?: Calls } = {}): TileProps<Snapshot, Settings> {
-  const { api = fakeApi(), ...rest } = over;
+  const { api = fakeApi({ get: pending() }), ...rest } = over;
   return {
     data: fixture,
     updatedAt: NOW,
@@ -69,6 +71,8 @@ const wire = (over: Partial<WireItem> & { id: string; title: string }): WireItem
   createdAt: NOW, updatedAt: NOW, bucket: 'none', ...over,
 });
 const stamp = { epoch: EPOCH, rev: 5, userId: 'u1' };
+const fixtureList = (over: Record<string, Partial<WireItem>> = {}, rev = 6): ItemList =>
+  itemList(fixture.items.map((i) => wire({ id: i.id, title: i.title, icon: i.icon, list: i.list, due: i.due, done: i.done, version: i.version, ...over[i.id] })), rev);
 const itemList = (items: WireItem[], rev = 5, order: ItemList['order'] = {}): ItemList => ({ ...stamp, rev, items, order });
 
 function detailProps(api: Calls, over: Partial<Omit<DetailProps<Snapshot, Settings>, 'api'>> = {}): DetailProps<Snapshot, Settings> {
@@ -98,8 +102,8 @@ const settle = async (): Promise<void> => {
 
 describe('Tile', () => {
   test('checkbox calls done with version', async () => {
-    const api = fakeApi({ post: vi.fn(() => Promise.resolve(itemList([]))) });
-    const root = show(client.Tile, tileProps({ api }));
+    const api = fakeApi({ get: pending(), post: vi.fn(() => Promise.resolve(fixtureList({ i3: { done: true, version: 5 } }))) });
+    const root = show(client.Tile, tileProps({ api, settings: { ...settings, hideDone: false } }));
     const box = root.querySelector<HTMLInputElement>('li[data-id="i3"] input[type=checkbox]')!;
     expect(box).toBeTruthy();
     box.click();
@@ -109,7 +113,7 @@ describe('Tile', () => {
   });
 
   test('quick add with @dani sets assignee', async () => {
-    const api = fakeApi({ post: vi.fn(() => Promise.resolve(itemList([]))) });
+    const api = fakeApi({ get: pending(), post: vi.fn(() => Promise.resolve(fixtureList())) });
     const root = show(client.Tile, tileProps({ api }));
     const input = root.querySelector<HTMLInputElement>('form input')!;
     input.value = 'Buy milk @dani';
@@ -121,7 +125,7 @@ describe('Tile', () => {
   });
 
   test('quick add without a handle sends no assignee, and an empty title sends nothing', async () => {
-    const api = fakeApi({ post: vi.fn(() => Promise.resolve(itemList([]))) });
+    const api = fakeApi({ get: pending(), post: vi.fn(() => Promise.resolve(fixtureList())) });
     const root = show(client.Tile, tileProps({ api }));
     const input = root.querySelector<HTMLInputElement>('form input')!;
     const form = root.querySelector('form')!;
@@ -139,7 +143,7 @@ describe('Tile', () => {
 
   test('a failing done call shows an error and unticks; a 409 shows the hint instead', async () => {
     const post = vi.fn().mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new DashError('conflict', 'changed', { item: wire({ id: 'i3', title: 'Bins out' }) }));
-    const root = show(client.Tile, tileProps({ api: fakeApi({ post }) }));
+    const root = show(client.Tile, tileProps({ api: fakeApi({ get: pending(), post }) }));
     root.querySelector<HTMLInputElement>('li[data-id="i3"] input')!.click();
     await settle();
     expect(root.querySelector('[role=alert]')?.textContent).toContain('Could not save');
@@ -186,7 +190,7 @@ describe('Tile', () => {
   test('a pushed snapshot where the ticked item is unchanged keeps the tick while the request runs; a changed item drops it', async () => {
     const post = vi.fn(() => new Promise<ItemList>(() => undefined)); // the request never settles
     const target = document.body.appendChild(document.createElement('div'));
-    const props = reactiveProps(tileProps({ api: fakeApi({ post }) }));
+    const props = reactiveProps(tileProps({ api: fakeApi({ get: pending(), post }) }));
     const instance = mount(client.Tile, { target, props });
     mounted.push(() => void unmount(instance));
     flushSync();
@@ -202,24 +206,35 @@ describe('Tile', () => {
     expect(done()).toBe(false); // the item changed on the server: the snapshot is the truth
   });
 
-  test('a settled tick is dropped by the next snapshot', async () => {
-    const post = vi.fn(() => Promise.resolve(itemList([])));
+  test('the owner sees private items from the items route; a push fetches the list again', async () => {
+    const mine = fixtureList();
+    const private1 = wire({ id: 'p1', title: 'Private errand', list: 'week', visibility: 'private', due: '2026-11-18T15:00:00.000Z' });
+    const get = vi.fn((path: string) => Promise.resolve(path === '/users' ? [] : { ...mine, items: [...mine.items, private1] }));
     const target = document.body.appendChild(document.createElement('div'));
-    const props = reactiveProps(tileProps({ api: fakeApi({ post }) }));
+    const props = reactiveProps(tileProps({ api: fakeApi({ get }) }));
     const instance = mount(client.Tile, { target, props });
     mounted.push(() => void unmount(instance));
     flushSync();
-    target.querySelector<HTMLInputElement>('li[data-id="i3"] input')!.click();
     await settle();
-    expect(target.querySelector('li[data-id="i3"]')?.classList.contains('done')).toBe(true);
+    expect(target.querySelector('li[data-id="p1"]')).toBeTruthy(); // not in the snapshot
+    const calls = () => get.mock.calls.filter(([p]) => p === '/items').length;
+    expect(calls()).toBe(1);
     props.data = { ...fixture, rev: fixture.rev + 1 };
     await settle();
-    expect(target.querySelector('li[data-id="i3"]')?.classList.contains('done')).toBe(false);
+    expect(calls()).toBe(2);
+  });
+
+  test('a non-owner never calls the items route', async () => {
+    const api = fakeApi();
+    const root = show(client.Tile, tileProps({ api, isOwner: false }));
+    await settle();
+    expect(api.get).not.toHaveBeenCalled();
+    expect(root.querySelector('li[data-id="i2"]')).toBeTruthy();
   });
 
   test('a 404 on tick (deleted by someone else) shows the conflict hint', async () => {
     const post = vi.fn(() => Promise.reject(new DashError('not_found', 'item not found')));
-    const root = show(client.Tile, tileProps({ api: fakeApi({ post }) }));
+    const root = show(client.Tile, tileProps({ api: fakeApi({ get: pending(), post }) }));
     root.querySelector<HTMLInputElement>('li[data-id="i3"] input')!.click();
     await settle();
     expect(root.querySelector('[role=status]')?.textContent).toContain('Someone else changed');

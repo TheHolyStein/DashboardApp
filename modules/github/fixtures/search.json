@@ -1,0 +1,8 @@
+{
+  "total_count": 3,
+  "items": [
+    { "full_name": "acme/hot-cli", "description": "A <b>blazing</b> fast CLI\u0000 <script>alert(1)</script>", "stargazers_count": 900, "language": "Rust", "topics": ["cli", "rust"], "html_url": "https://evil.example/x" },
+    { "full_name": "acme/second", "description": "Second repo", "stargazers_count": 400, "language": "Go", "topics": [], "html_url": "https://github.com/acme/second" },
+    { "full_name": "bad name/../x", "description": "Invalid name", "stargazers_count": 300, "language": null, "topics": [] }
+  ]
+}

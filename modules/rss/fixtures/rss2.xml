@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:media="http://search.yahoo.com/mrss/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Example &amp; Co News</title>
+    <link>https://news.example.com/</link>
+    <description>Test feed</description>
+    <item>
+      <title>First story</title>
+      <link>https://news.example.com/a/1</link>
+      <guid isPermaLink="false">story-1</guid>
+      <pubDate>Tue, 10 Nov 2026 08:30:00 GMT</pubDate>
+      <description><![CDATA[<p>Hello <b>world</b> &amp; friends.</p>]]></description>
+      <enclosure url="https://news.example.com/img/1.jpg" length="1234" type="image/jpeg"/>
+    </item>
+    <item>
+      <title>Second story</title>
+      <link>/a/2</link>
+      <pubDate>Mon, 09 Nov 2026 10:00:00 +0100</pubDate>
+      <description>Plain text summary</description>
+      <media:thumbnail url="https://news.example.com/img/2.png"/>
+    </item>
+    <item>
+      <title>Third story</title>
+      <link>ftp://news.example.com/a/3</link>
+      <description>No date here</description>
+    </item>
+  </channel>
+</rss>

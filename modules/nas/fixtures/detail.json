@@ -1,0 +1,13 @@
+{
+  "model": "DS920+",
+  "dsmVersion": "DSM 7.2.1-69057 Update 5",
+  "uptimeSec": 185412,
+  "tempC": 47,
+  "volumes": [
+    { "id": "volume_1", "name": "Volume 1", "status": "normal", "usedBytes": 1915000000000, "totalBytes": 3830000000000, "raid": "raid_1" }
+  ],
+  "disks": [
+    { "id": "sata1", "name": "Drive 1", "model": "WD40EFRX-68N32N0", "status": "normal", "smart": "normal", "tempC": 34, "badSectors": 0 },
+    { "id": "sata2", "name": "Drive 2", "model": "WD40EFRX-68N32N0", "status": "warning", "smart": "warning", "tempC": 41, "badSectors": 3 }
+  ]
+}

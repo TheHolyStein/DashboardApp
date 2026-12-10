@@ -13,6 +13,7 @@ import {
 import type { AuthSeam, SessionUser } from '../../seams.js';
 import type { LoadedModule } from './deps.js';
 import { requireCsrf } from '../csrf.js';
+import { canSeePage } from '../visibility.js';
 import { ROOT_MOUNT_ALLOW } from './loader.js';
 
 type RawHandler = Parameters<ModuleRouter['raw']>[1];
@@ -72,8 +73,14 @@ function resolveInstance(
        FROM instances i JOIN pages p ON p.id = i.page_id WHERE i.id = ? AND i.module_id = ?`,
     )
     .get(id, mod.id) as { id: string; pageId: string; settings: string; ownerId: string; shared: number } | undefined;
-  if (!row || (row.ownerId !== user.id && row.shared !== 1)) throw new DashError('not_found', 'Not found');
-  return { id: row.id, ownerId: row.ownerId, pageId: row.pageId, settings: JSON.parse(row.settings) as unknown };
+  if (!row || !canSeePage(row, user.id)) throw new DashError('not_found', 'Not found');
+  let settings: unknown = {};
+  try {
+    settings = JSON.parse(row.settings) as unknown;
+  } catch {
+    /* unreadable stored settings: the module sees empty settings rather than a 500 */
+  }
+  return { id: row.id, ownerId: row.ownerId, pageId: row.pageId, settings };
 }
 
 function validate<T>(schema: z.ZodType<T> | undefined, value: unknown, where: 'body' | 'query'): T {
@@ -104,7 +111,7 @@ function ensureWebdavMethods(app: FastifyInstance): void {
 /**
  * Mounts a module's routes under /api/m/<id> (nothing for a failed module). Per request, in this order: requireUser (401), module
  * failed/disabled (404), user level none (403), edit route with view level (403), CSRF for non-GET
- * (403), zod validation of query/body (422), instance (404), handler. Enabled flag and level are read per request.
+ * (403), instance (404), zod validation of query/body (422), handler. Enabled flag and level are read per request.
  */
 export function mountModule(app: FastifyInstance, mod: LoadedModule, auth: AuthSeam, db: BetterSqlite3.Database): void {
   if (mod.failed !== undefined) return; // not mounted: /api/m/<id>/* falls through to the global 404
@@ -120,9 +127,10 @@ export function mountModule(app: FastifyInstance, mod: LoadedModule, auth: AuthS
         const level = resolveLevel(auth, user, mod);
         if (opts.level === 'edit' && level !== 'edit') throw new DashError('forbidden', 'Edit access required');
         requireCsrf(request);
+        // Instance before validation: a caller who may not see the instance learns nothing from a 422.
+        const instance = resolveInstance(db, request, user, mod, opts.instance);
         const query = validate(opts.query, request.query, 'query');
         const body = validate(opts.body, request.body, 'body');
-        const instance = resolveInstance(db, request, user, mod, opts.instance);
         const result = await h({ // sync or async handler
           user: userOf(user),
           level,

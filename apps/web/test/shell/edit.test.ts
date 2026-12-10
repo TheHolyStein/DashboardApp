@@ -172,28 +172,31 @@ describe('settings dialog', () => {
     expect(screen.queryByRole('button', { name: 'Tile settings' })).toBeNull();
   });
 
-  it('secret field renders empty and an untouched secret is sent back unchanged', async () => {
+  it('a typed value is saved as entered', async () => {
     await open();
     const calls = patchRecorder();
     await userEvent.click(await tileSettings('f1'));
     const token = await screen.findByLabelText<HTMLInputElement>('Token');
-    expect(token.type).toBe('password');
-    expect(token.value).toBe('');
-    expect(token.placeholder).toBe('Saved — leave empty to keep');
-    expect(document.body.innerHTML).not.toContain('sek-ret');
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0]?.body.settings.token).toBe('sek-ret');
-  });
-
-  it('a newly typed secret replaces the stored one', async () => {
-    await open();
-    const calls = patchRecorder();
-    await userEvent.click(await tileSettings('f1'));
-    await userEvent.type(await screen.findByLabelText('Token'), 'fresh');
+    expect(token.type).toBe('text');
+    await userEvent.clear(token);
+    await userEvent.type(token, 'fresh');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0]?.body.settings.token).toBe('fresh');
+  });
+
+  it('a settings schema with the secret widget is not offered as a form', async () => {
+    const vault = inst('v1', { moduleId: 'vault', settings: { key: 'stored-plaintext' }, layout: { x: 0, y: 4, w: 3, h: 2 }, mobileOrder: 4 });
+    await open({ pgs: [page('p1', [clock, vault])], grants: { ...ALL, vault: 'edit' } });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await userEvent.click(await tileSettings('v1'));
+      expect((await screen.findByTestId('settings-unsupported')).textContent).toContain('cannot be edited here');
+      expect(document.body.innerHTML).not.toContain('stored-plaintext');
+      expect(document.querySelector('input[type="password"]')).toBeNull();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

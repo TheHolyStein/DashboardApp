@@ -36,7 +36,7 @@ describe('start()', () => {
     const s = await boot();
     const health = await fetch(`${s.address}/api/health`);
     expect(health.status).toBe(200);
-    expect(await health.json()).toMatchObject({ ok: true, contract: 2 });
+    expect(await health.json()).toMatchObject({ ok: true, contract: 3 });
 
     const now = (): Date => new Date();
     await createUser(
@@ -86,10 +86,10 @@ describe('start()', () => {
 describe('lanHosts convention', () => {
   it('reads the string array at key lanHosts of the module config, else empty', async () => {
     const s = await boot();
-    s.db.prepare("INSERT INTO module_state (module_id, config) VALUES ('wled', ?)").run(JSON.stringify({ lanHosts: ['10.0.0.5', 'x:80', 3] }));
-    s.db.prepare("INSERT INTO module_state (module_id, config) VALUES ('nas', ?)").run('{"other":1}');
-    expect(lanHostsOf(s.db, 'wled')).toEqual(['10.0.0.5', 'x:80']);
-    expect(lanHostsOf(s.db, 'nas')).toEqual([]);
+    s.db.prepare("INSERT INTO module_state (module_id, config) VALUES ('lan-demo-a', ?)").run(JSON.stringify({ lanHosts: ['10.0.0.5', 'x:80', 3] }));
+    s.db.prepare("INSERT INTO module_state (module_id, config) VALUES ('lan-demo-b', ?)").run('{"other":1}');
+    expect(lanHostsOf(s.db, 'lan-demo-a')).toEqual(['10.0.0.5', 'x:80']);
+    expect(lanHostsOf(s.db, 'lan-demo-b')).toEqual([]);
     expect(lanHostsOf(s.db, 'missing')).toEqual([]);
   });
 });

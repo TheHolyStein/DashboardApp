@@ -11,7 +11,6 @@ import {
   UpdateBody,
   occurrencesFor,
   type Scope,
-  type UserLite,
 } from './dto.js';
 import { deleteEvent, eventRows, upsertEvent, type StoredEvent } from './events-repo.js';
 import {
@@ -177,15 +176,13 @@ export function removeEvent(
   });
 }
 
-async function usersOf(host: HostServices): Promise<UserLite[]> {
-  return (await host.users()).map((u) => ({ id: u.id, handle: u.handle }));
-}
-
 export function registerEventRoutes(r: ModuleRouter, host: HostServices, afterWrite: AfterWrite): void {
   const db = host.store.db;
 
   r.get('/events', { level: 'view', query: EventsQuery }, async (req) => {
-    const users = await usersOf(host);
+    const hostUsers = await host.users();
+    const users = hostUsers.map((u) => ({ id: u.id, handle: u.handle }));
+    const timeZone = hostUsers.find((u) => u.id === req.user.id)?.timeZone;
     const ids = (req.query.calendarIds ?? '').split(',').map((s) => s.trim()).filter(Boolean);
     const seen = occurrencesFor(db, {
       userId: req.user.id,
@@ -194,6 +191,8 @@ export function registerEventRoutes(r: ModuleRouter, host: HostServices, afterWr
       to: new Date(req.query.to),
       calendarIds: ids,
       users,
+      log: host.log,
+      ...(timeZone === undefined ? {} : { timeZone }),
     });
     return { events: seen.map((s) => s.dto) };
   });

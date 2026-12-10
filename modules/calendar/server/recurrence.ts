@@ -1,6 +1,6 @@
 import ICAL from 'ical.js';
-import { readResource, wallString, type ResourceEvent } from './ical.js';
-import { utcToWall, wallMsOf, wallToUtc } from './zones.js';
+import { readResource, wallString, type Resource, type ResourceEvent } from './ical.js';
+import { ianaOffset, isIanaZone, utcToWall, wallMsOf, wallToUtc } from './zones.js';
 import type { StoredEvent } from './events-repo.js';
 
 export interface Occurrence {
@@ -68,8 +68,51 @@ function keyOf(t: ICAL.Time): string {
   return `${new Date(utc).toISOString().slice(0, 19)}Z`;
 }
 
-/** Start instants (UTC ms) of the instances a master generates, in order, until `stopMs` or `limit` is reached. */
-function* instances(master: ResourceEvent, stopMs: number): Generator<{ startMs: number; key: string }> {
+/**
+ * For a COUNT-less HOURLY rule, DTSTART moved forward by whole intervals to about two days before `fromMs`, so an old
+ * series does not burn its iteration budget before it reaches the window. The wall-clock phase is unchanged, so the
+ * generated instances (BYDAY, BYHOUR, ... filters included) are the same ones; only those before the new start are not seen.
+ */
+function skipAhead(master: ResourceEvent, fromMs: number): ICAL.Time {
+  const t0 = master.dtstart;
+  const rule: unknown = master.vevent.getFirstPropertyValue('rrule');
+  if (!(rule instanceof ICAL.Recur) || rule.freq !== 'HOURLY' || rule.count != null || master.parsed.allDay) return t0;
+  const stepMs = Math.max(1, rule.interval || 1) * 3_600_000;
+  const steps = Math.floor((fromMs - 2 * DAY_MS - wallMsOf(t0)) / stepMs);
+  if (steps <= 0) return t0;
+  const t = t0.clone();
+  t.addDuration(ICAL.Duration.fromSeconds(steps * stepMs / 1000));
+  return t;
+}
+
+const resourceCache = new Map<string, Resource | null>();
+const RESOURCE_CACHE_SIZE = 256;
+
+/** The parsed resource of a stored row, kept by etag (parsing and building zone tables dominate a range read); null when unreadable. Never mutated by expansion. */
+export function cachedResource(row: StoredEvent, toYear: number, onUnreadable?: (row: StoredEvent, err: unknown) => void): Resource | null {
+  const key = row.etag === '' ? undefined : `${row.calendar_id}\u0000${row.uid}\u0000${row.etag}\u0000${toYear}`;
+  if (key !== undefined && resourceCache.has(key)) {
+    const hit = resourceCache.get(key) ?? null;
+    resourceCache.delete(key); // refresh recency
+    resourceCache.set(key, hit);
+    return hit;
+  }
+  let resource: Resource | null;
+  try {
+    resource = readResource(row.ics, { toYear });
+  } catch (err) {
+    resource = null;
+    onUnreadable?.(row, err); // once per parse: later hits come from the cache
+  }
+  if (key !== undefined) {
+    resourceCache.set(key, resource);
+    if (resourceCache.size > RESOURCE_CACHE_SIZE) resourceCache.delete(resourceCache.keys().next().value as string);
+  }
+  return resource;
+}
+
+/** Start instants (UTC ms) of the instances a master generates, in order, until `stopMs`; `info.truncated` is set when the iteration cap ended it early. */
+function* instances(master: ResourceEvent, stopMs: number, fromMs = Number.NEGATIVE_INFINITY, info?: { truncated: boolean }): Generator<{ startMs: number; key: string }> {
   const t0 = master.dtstart;
   const allDay = master.parsed.allDay;
   const startOf = (t: ICAL.Time): number =>
@@ -78,7 +121,7 @@ function* instances(master: ResourceEvent, stopMs: number): Generator<{ startMs:
     yield { startMs: master.startMs, key: '' };
     return;
   }
-  const it = new ICAL.RecurExpansion({ component: master.vevent, dtstart: t0 });
+  const it = new ICAL.RecurExpansion({ component: master.vevent, dtstart: Number.isFinite(fromMs) ? skipAhead(master, fromMs) : t0 });
   for (let steps = 0; steps < MAX_STEPS; steps++) {
     const t = it.next();
     if (!t) return;
@@ -87,16 +130,28 @@ function* instances(master: ResourceEvent, stopMs: number): Generator<{ startMs:
     if (startMs > stopMs + DAY_MS) return;
     yield { startMs, key: keyOf(t) };
   }
+  if (info) info.truncated = true;
 }
 
 /**
  * Occurrences overlapping `[from, to)` of the events' resources, sorted by start. Events of one resource (master and
  * overrides) may be passed as several rows; they are read from the stored ICS once. The window is capped at 400 days
- * and the result at `max` entries (default 2000). Cancelled events and cancelled overrides are left out.
+ * and the result at `max` entries (default 2000); `info.truncated` is set when the window, `max` or the per-series
+ * iteration cap cut the result short. Cancelled events and cancelled overrides are left out.
  */
-export function expand(events: StoredEvent[], from: Date, to: Date, max: number = MAX_OCCURRENCES): Occurrence[] {
+export interface ExpandInfo {
+  /** Out: set when the window, `max` or the per-series iteration cap cut the result short. */
+  truncated: boolean;
+  /** In: the viewer's IANA zone. All-day and floating occurrences are matched against the window by wall clock in it (default UTC). */
+  timeZone?: string;
+  /** In: called when a stored resource cannot be read (e.g. it breaks a limit added after it was stored); once per stored version. */
+  onUnreadable?: (row: StoredEvent, err: unknown) => void;
+}
+
+export function expand(events: StoredEvent[], from: Date, to: Date, max: number = MAX_OCCURRENCES, info?: ExpandInfo): Occurrence[] {
   const fromMs = from.getTime();
   const toMs = Math.min(to.getTime(), fromMs + MAX_RANGE_DAYS * DAY_MS);
+  if (info && to.getTime() > toMs) info.truncated = true;
   if (!(toMs > fromMs) || max <= 0) return [];
   const toYear = new Date(toMs).getUTCFullYear() + 1;
 
@@ -106,16 +161,19 @@ export function expand(events: StoredEvent[], from: Date, to: Date, max: number 
     if (!resources.has(key)) resources.set(key, row);
   }
 
-  const inWindow = (startMs: number, endMs: number): boolean => startMs < toMs && Math.max(endMs, startMs + 1) > fromMs;
+  const viewer = info?.timeZone !== undefined && isIanaZone(info.timeZone) ? info.timeZone : 'UTC';
+  const fromWall = fromMs + ianaOffset(viewer, fromMs) * 1000;
+  const toWall = toMs + ianaOffset(viewer, toMs) * 1000;
+  // All-day and floating events have no instant: their wall clock is compared with the window's wall clock in the viewer's zone.
+  const inWindow = (startMs: number, endMs: number, floating: boolean): boolean =>
+    floating
+      ? startMs < toWall && Math.max(endMs, startMs + 1) > fromWall
+      : startMs < toMs && Math.max(endMs, startMs + 1) > fromMs;
   const out: Occurrence[] = [];
 
   for (const row of resources.values()) {
-    let resource;
-    try {
-      resource = readResource(row.ics, { toYear });
-    } catch {
-      continue; // an unreadable stored resource must not take the whole range down
-    }
+    const resource = cachedResource(row, toYear, info?.onUnreadable);
+    if (!resource) continue; // an unreadable stored resource must not take the whole range down
     const master = resource.events.find((e) => e.parsed.recurrenceId === '');
     const overrides = resource.events.filter((e) => e.parsed.recurrenceId !== '');
     const overridden = new Set(overrides.map((e) => e.parsed.recurrenceId));
@@ -123,18 +181,21 @@ export function expand(events: StoredEvent[], from: Date, to: Date, max: number 
 
     if (master && !master.cancelled) {
       const duration = master.endMs - master.startMs;
-      for (const inst of instances(master, toMs)) {
+      for (const inst of instances(master, toMs, fromMs, info)) {
         if (inst.key !== '' && overridden.has(inst.key)) continue;
         const endMs = inst.startMs + duration;
-        if (inWindow(inst.startMs, endMs)) {
+        if (inWindow(inst.startMs, endMs, master.parsed.timeZone === 'floating')) {
           found.push(occurrenceOf(row.calendar_id, master, master, { startMs: inst.startMs, endMs, recurrenceId: inst.key, isOverride: false }));
-          if (found.length >= max) break;
+          if (found.length >= max) {
+            if (info) info.truncated = true;
+            break;
+          }
         }
       }
     }
     for (const ov of overrides) {
       if (ov.cancelled || (master?.cancelled ?? false)) continue;
-      if (inWindow(ov.startMs, ov.endMs)) {
+      if (inWindow(ov.startMs, ov.endMs, ov.parsed.timeZone === 'floating')) {
         found.push(occurrenceOf(row.calendar_id, ov, master, { startMs: ov.startMs, endMs: ov.endMs, recurrenceId: ov.parsed.recurrenceId, isOverride: true }));
       }
     }
@@ -156,11 +217,16 @@ export function seriesEnd(master: ResourceEvent): number | null {
   const rdateOnly = rule === null || rule === undefined;
   if (!bounded && !rdateOnly) return null;
   const duration = master.endMs - master.startMs;
+  const until = rule instanceof ICAL.Recur && rule.until ? rule.until.toUnixTime() * 1000 : Number.NEGATIVE_INFINITY;
   let last: number | null = null;
   let count = 0;
-  for (const inst of instances(master, Number.MAX_SAFE_INTEGER - DAY_MS)) {
-    last = inst.startMs;
-    count++;
+  // Skipping ahead to the UNTIL is only a shortcut: when it finds no instance (a sparse BYDAY/BYMONTH rule), iterate from the start.
+  for (const from of [until, Number.NEGATIVE_INFINITY]) {
+    for (const inst of instances(master, Number.MAX_SAFE_INTEGER - DAY_MS, from)) {
+      last = inst.startMs;
+      count++;
+    }
+    if (last !== null || from === Number.NEGATIVE_INFINITY) break;
   }
   // The iteration cap ends a series of unbounded length early; do not mistake that for its end.
   if (count >= MAX_STEPS) return null;

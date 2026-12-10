@@ -1,0 +1,11 @@
+{
+  "image": {
+    "title": "File:Lighthouse_at_dusk.jpg",
+    "thumbnail": { "source": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Lighthouse_at_dusk.jpg/640px-Lighthouse_at_dusk.jpg", "width": 640, "height": 427 },
+    "image": { "source": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Lighthouse_at_dusk.jpg", "width": 3000, "height": 2000 },
+    "file_page": "https://commons.wikimedia.org/wiki/File:Lighthouse_at_dusk.jpg",
+    "description": { "html": "A <i>lighthouse</i> on a rocky coast at dusk", "text": "A lighthouse on a rocky coast at dusk" },
+    "artist": { "html": "<a href=\"//commons.wikimedia.org/wiki/User:Jane\">Jane Example</a>", "text": "Jane Example" },
+    "credit": { "html": "<span>Own work</span>", "text": "Own work" }
+  }
+}

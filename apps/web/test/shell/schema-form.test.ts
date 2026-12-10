@@ -22,6 +22,24 @@ const kitchen = z.object({
   refreshMinutes: z.number().nullable(),
 });
 
+describe('hidden fields', () => {
+  it('omits a top-level lanHosts and any field marked meta({ hidden: true })', () => {
+    const schema = z
+      .object({
+        host: z.string().default(''),
+        lanHosts: z.array(z.string()).default([]),
+        derived: z.number().default(0).meta({ hidden: true }),
+        group: z.object({ lanHosts: z.string().default(''), x: z.string().default('') }).default({ lanHosts: '', x: '' }),
+      })
+      .check(z.overwrite((c) => ({ ...c, lanHosts: c.host ? [c.host] : [] })));
+    const keys = describeSchema(schema).map((f) => f.key);
+    expect(keys).toEqual(['host', 'group']);
+    const group = describeSchema(schema).find((f) => f.key === 'group');
+    expect(group?.kind === 'group' && group.fields.map((f) => f.key)).toEqual(['lanHosts', 'x']); // only top-level by convention
+    expect(schema.parse(coerce(describeSchema(schema), fillForm(describeSchema(schema), { host: 'a' })))).toMatchObject({ lanHosts: ['a'] });
+  });
+});
+
 describe('describeSchema', () => {
   it('describeSchema maps each supported kind', () => {
     const f = Object.fromEntries(describeSchema(kitchen).map((s) => [s.key, s]));
@@ -115,12 +133,11 @@ describe('SchemaForm', () => {
     for (const el of document.querySelectorAll('input, select, textarea, button')) expect(el.hasAttribute('data-edit')).toBe(true);
   });
 
-  it('renders a secret as a password input with a placeholder when set', () => {
-    render(SchemaForm, { props: { ...base, value: emptyValue(fields), onChange: vi.fn(), secretsSet: new Set(['token']) } });
-    const input = screen.getByLabelText<HTMLInputElement>('Token');
+  it('renders a secret-widget field as a password input (never prefilled)', () => {
+    const sf = describeSchema(z.object({ k: z.string().default('').meta({ label: 'Key', widget: 'secret' }) }));
+    render(SchemaForm, { props: { ...base, fields: sf, value: emptyValue(sf), onChange: vi.fn() } });
+    const input = screen.getByLabelText<HTMLInputElement>('Key');
     expect(input.type).toBe('password');
-    expect(input.autocomplete).toBe('off');
     expect(input.value).toBe('');
-    expect(input.placeholder).toBe('Saved — leave empty to keep');
   });
 });

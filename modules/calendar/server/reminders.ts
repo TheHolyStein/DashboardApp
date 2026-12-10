@@ -45,9 +45,23 @@ export function localMidnight(date: string, tz: string): number {
 
 const addDays = (date: string, n: number): string => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
+/** The instant a timed occurrence starts for a viewer: a floating one (no zone) starts at its wall clock in the viewer's zone; `startUtc` of it is only the wall clock read as UTC. */
+function instantOf(o: Pick<OccurrenceDto, 'timeZone' | 'start' | 'startUtc'>, tz: string): number {
+  if (o.timeZone !== 'floating') return Date.parse(o.startUtc);
+  const wall = Date.parse(`${o.start}Z`);
+  const first = wall - ianaOffset(tz, wall) * 1000;
+  return wall - ianaOffset(tz, first) * 1000;
+}
+
 /** Whether an occurrence touches a local date (all-day events by their dates, timed ones by their instants). */
 function onDate(o: OccurrenceDto, date: string, tz: string): boolean {
   if (o.allDay) return o.start <= date && date < o.end;
+  if (o.timeZone === 'floating') {
+    const s = Date.parse(`${o.start}Z`);
+    const e = Math.max(Date.parse(`${o.end}Z`), s + 1);
+    const day = Date.parse(`${date}T00:00:00Z`);
+    return s < day + DAY_MS && e > day;
+  }
   const lo = localMidnight(date, tz);
   const hi = localMidnight(addDays(date, 1), tz);
   const s = Date.parse(o.startUtc);
@@ -96,6 +110,8 @@ export function buildSnapshot(host: HostServices, inst: ModuleInstance<unknown>,
     to: new Date(localMidnight(addDays(today, s.daysAhead + 1), tz)),
     calendarIds: s.calendarIds,
     users: users.map((u): UserLite => ({ id: u.id, handle: u.handle })),
+    timeZone: tz,
+    log: host.log,
   }).filter((x) => !isPrivateFor(x));
   const dtos = seen.map((x) => x.dto).sort(sortLite);
   const nowMs = now.getTime();
@@ -184,6 +200,8 @@ export async function publishViews(host: HostServices, views: Views, now: Date):
       from: new Date(localMidnight(date, tz)),
       to: new Date(localMidnight(addDays(date, 1), tz)),
       users: lites,
+      timeZone: tz,
+      log: host.log,
     });
     const events = seen
       .map((x) => x.dto)
@@ -214,16 +232,19 @@ export async function announce(host: HostServices, views: Views, now: Date): Pro
   const started = new Map<string, { uid: string; title: string; start: string; tags: string[]; userIds: UserId[] }>();
 
   for (const u of users) {
+    const tz = zoneOf(u);
     const seen = occurrencesFor(host.store.db, {
       userId: u.id,
       level: 'view',
       from: new Date(nowMs - 10 * MIN_MS),
       to: new Date(nowMs + UPCOMING_WINDOW_MIN * MIN_MS),
       users: lites,
+      timeZone: tz,
+      log: host.log,
     }).filter((x) => !x.dto.allDay);
 
     for (const x of seen) {
-      const s = Date.parse(x.dto.startUtc);
+      const s = instantOf(x.dto, tz);
       if (s > nowMs || s <= nowMs - 10 * MIN_MS) continue;
       const key = `${x.dto.calendarId}|${x.dto.uid}|${x.dto.startUtc}`;
       const entry = started.get(key) ?? { uid: x.dto.uid, title: x.dto.displayTitle, start: x.dto.startUtc, tags: x.dto.tags, userIds: [] };
@@ -231,12 +252,12 @@ export async function announce(host: HostServices, views: Views, now: Date): Pro
       started.set(key, entry);
     }
 
-    const next = seen.find((x) => Date.parse(x.dto.startUtc) >= nowMs - 30_000);
+    const next = seen.find((x) => instantOf(x.dto, tz) >= nowMs - 30_000);
     if (!next) {
       views.upcoming.delete(u.id);
       continue;
     }
-    const minutesUntil = Math.max(0, Math.ceil((Date.parse(next.dto.startUtc) - nowMs) / MIN_MS));
+    const minutesUntil = Math.max(0, Math.ceil((instantOf(next.dto, tz) - nowMs) / MIN_MS));
     const crossed = UPCOMING_THRESHOLDS.filter((t) => minutesUntil <= t);
     const threshold = crossed.length > 0 ? crossed[crossed.length - 1]! : Infinity;
     const key = `${next.dto.calendarId}|${next.dto.uid}|${next.dto.startUtc}|${next.dto.displayTitle}`;

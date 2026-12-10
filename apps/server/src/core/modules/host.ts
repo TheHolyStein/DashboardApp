@@ -7,6 +7,7 @@ import {
   type ModuleManifest,
 } from '@dash/contract';
 import type { AuthSeam } from '../../seams.js';
+import { parsePrefs } from '../../auth/users.js';
 import { createModuleDb } from './module-db.js';
 import type {
   Bus,
@@ -19,6 +20,17 @@ import type {
   StoreFactory,
 } from './deps.js';
 
+/** True when `Intl` accepts `tz` as a time zone; anything else (garbage prefs) falls back to UTC for callers. */
+function isIanaZone(tz: unknown): tz is string {
+  if (typeof tz !== 'string' || tz === '') return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Saved IANA time zone per user id (from `users.prefs`); missing, unreadable or absent table gives no entry (callers use UTC). */
 function userTimeZones(db: BetterSqlite3.Database): Map<string, string> {
   const out = new Map<string, string>();
@@ -30,8 +42,8 @@ function userTimeZones(db: BetterSqlite3.Database): Map<string, string> {
   }
   for (const r of rows) {
     try {
-      const tz = (JSON.parse(r.prefs) as { timeZone?: unknown }).timeZone;
-      if (typeof tz === 'string' && tz !== '') out.set(r.id, tz);
+      const tz = parsePrefs(r.prefs).timeZone;
+      if (isIanaZone(tz)) out.set(r.id, tz);
     } catch {
       /* unreadable prefs: UTC */
     }
@@ -50,6 +62,8 @@ export interface HostDeps {
   auth: Pick<AuthSeam, 'listUsers'>;
   state: ModuleStateDep;
   secrets: SecretsFactory;
+  /** The configured data directory (`AppConfig.dataDir`), exposed read-only as `host.paths.dataDir`. */
+  dataDir: string;
   logger: LoggerLike;
   now: () => Date;
 }
@@ -60,6 +74,7 @@ export function createHost(moduleId: ModuleId, deps: HostDeps): HostServices {
   const privileged = deps.notifications.privileged(moduleId);
   return {
     moduleId,
+    paths: Object.freeze({ dataDir: deps.dataDir }),
     http: deps.http(moduleId, deps.manifest),
     store: { ...deps.store(moduleId), db: createModuleDb(deps.db, moduleId) },
     ...(privileged === undefined ? {} : { notifications: privileged }),

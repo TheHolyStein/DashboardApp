@@ -266,6 +266,54 @@ describe('modules', () => {
   });
 });
 
+describe('module secrets', () => {
+  it('renders secret-widget fields and declared secrets as write-only password inputs', async () => {
+    signIn({ role: 'admin' });
+    adminHandlers();
+    server.use(
+      http.get('/api/admin/modules', () => HttpResponse.json([{ ...mods[0], hasConfig: true, hasSecrets: true }])),
+      http.get('/api/admin/modules/clock/config', () => HttpResponse.json({ city: 'Berlin' })),
+      http.get('/api/admin/modules/clock/secrets', () =>
+        HttpResponse.json([{ name: 'password', label: 'Password', set: true }, { name: 'apiKey', label: 'API key', set: false }]),
+      ),
+    );
+    const puts: Array<{ url: string; body: unknown }> = [];
+    const dels: string[] = [];
+    server.use(
+      http.put('/api/admin/modules/clock/secrets/:name', async ({ request, params }) => {
+        puts.push({ url: String(params.name), body: await request.json() });
+        return HttpResponse.json({ name: params.name, set: true });
+      }),
+      http.put('/api/admin/modules/clock/config', async ({ request }) => {
+        puts.push({ url: 'config', body: await request.json() });
+        return HttpResponse.json({});
+      }),
+      http.delete('/api/admin/modules/clock/secrets/:name', ({ params }) => {
+        dels.push(String(params.name));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    const cfg = z.object({ city: z.string(), apiKey: z.string().optional().meta({ widget: 'secret', label: 'API key' }) });
+    render(Modules, { props: { modules: { clock: { manifest: { config: cfg } as never } } } });
+    await user.click(await screen.findByRole('button', { name: 'Configure' }));
+    await screen.findByLabelText('City');
+    // the secret widget is not part of the config form; secrets render in their own section
+    expect(screen.getAllByLabelText('API key')).toHaveLength(1);
+    const pw = screen.getByLabelText<HTMLInputElement>('Password');
+    expect(pw.type).toBe('password');
+    expect(pw.value).toBe('');
+    await user.type(pw, 'hunter2');
+    const row = pw.closest('form') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts).toEqual([{ url: 'password', body: { value: 'hunter2' } }]));
+    await waitFor(() => expect(pw.value).toBe(''));
+    await user.click(within(row).getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(dels).toEqual(['password']));
+    expect(within(row).getByText('Not set')).toBeTruthy();
+  });
+});
+
 describe('page management', () => {
   async function open(over = {}) {
     signIn({ id: 'u1', role: 'member', ...over });

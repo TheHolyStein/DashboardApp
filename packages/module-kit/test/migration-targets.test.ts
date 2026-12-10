@@ -18,6 +18,19 @@ describe('migrationTargets', () => {
   });
 });
 
+describe('migrationTargets: hiding a statement', () => {
+  test("'--' inside a string literal does not hide a later statement on the same line", () => {
+    expect(migrationTargets("INSERT INTO m_x_t (a) VALUES ('--'); DELETE FROM core_users")).toEqual(['m_x_t', 'core_users']);
+  });
+  test('a real comment still hides its text', () => {
+    expect(migrationTargets('SELECT 1 -- DELETE FROM core_users\n; /* DROP TABLE core_users */')).toEqual([]);
+  });
+  test('REPLACE INTO is a write target', () => {
+    expect(migrationTargets('REPLACE INTO core_users (a) VALUES (1)')).toEqual(['core_users']);
+    expect(migrationTargets("SELECT replace(a, 'x', 'y') FROM m_x_t")).toEqual([]);
+  });
+});
+
 describe('mock router instances', () => {
   const mine: ModuleInstance = { id: 'i1', ownerId: 'u1', pageId: 'p', settings: {} };
   const theirs: ModuleInstance = { id: 'i2', ownerId: 'u2', pageId: 'q', settings: {} };

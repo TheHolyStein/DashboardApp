@@ -62,7 +62,7 @@ interface Unwrapped {
   nullable: boolean;
   hasDefault: boolean;
   dflt: unknown;
-  meta: { label?: string; help?: string; widget?: string };
+  meta: { label?: string; help?: string; widget?: string; hidden?: boolean };
 }
 
 function unwrap(schema: z.ZodType): Unwrapped {
@@ -73,6 +73,7 @@ function unwrap(schema: z.ZodType): Unwrapped {
       for (const k of ['label', 'help', 'widget'] as const) {
         if (out.meta[k] === undefined && typeof m[k] === 'string') out.meta[k] = m[k];
       }
+      if (m.hidden === true) out.meta.hidden = true;
     }
     const def = defOf(out.inner);
     if (def.type === 'optional') out.required = false;
@@ -162,8 +163,19 @@ function describeField(key: string, schema: z.ZodType, path: string, depth: numb
   }
 }
 
+/**
+ * Fields that the generated form omits: `.meta({ hidden: true })`, and by convention the top-level `lanHosts`
+ * (derived from device addresses by the module's `z.overwrite`; an edit would be overwritten on save). Only use
+ * it for derived values: a hidden field is not sent by the form, so its schema default applies.
+ */
+function isHidden(key: string, schema: z.ZodType, depth: number): boolean {
+  return (depth === 0 && key === 'lanHosts') || unwrap(schema).meta.hidden === true;
+}
+
 function describeObject(schema: z.ZodObject, prefix: string, depth: number): FieldSpec[] {
-  const fields = Object.entries(schema.shape as Record<string, z.ZodType>).map(([key, s]) =>
+  const fields = Object.entries(schema.shape as Record<string, z.ZodType>)
+    .filter(([key, s]) => !isHidden(key, s, depth))
+    .map(([key, s]) =>
     describeField(key, s, prefix ? `${prefix}.${key}` : key, depth),
   );
   if (depth > 0) {

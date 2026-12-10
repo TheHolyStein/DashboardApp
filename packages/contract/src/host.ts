@@ -2,7 +2,7 @@ import type { InstanceId, ModuleId, UserId } from './ids.js';
 import type { EventName, EventPayload } from './events.js';
 
 export interface HttpOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'DELETE';
   headers?: Record<string, string>;
   body?: string | Uint8Array;
   as?: 'json' | 'text' | 'buffer';          // default 'json'
@@ -63,6 +63,8 @@ export interface NotificationRecord {
 
 export interface HostServices {
   moduleId: ModuleId;
+  /** Read-only filesystem locations of the dashboard. `dataDir` is the data directory (the disk that holds the database and backups). */
+  paths: { readonly dataDir: string };
   http: { fetch<T = unknown>(url: string, opts?: HttpOptions): Promise<HttpResult<T>> };
   store: {
     get<T>(key: string): Promise<T | undefined>;

@@ -1,0 +1,1 @@
+{ "markdown": "<!-- hidden -->\n# Hot CLI\n\n[![build](https://img.shields.io/b.svg)](https://ci.example)\n<img src=x onerror=alert(1)>\n\nA **fast** tool, see [the docs](https://docs.example/x).\n\n```sh\ncargo install hot-cli\n```\n\n<script>alert(2)</script>\n- one\n- two\n" }

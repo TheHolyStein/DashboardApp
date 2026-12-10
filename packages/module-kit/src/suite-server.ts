@@ -33,16 +33,47 @@ function modulePrefix(id: string): string {
   return `m_${id.replace(/-/g, '_')}_`;
 }
 
+/** Removes `--` and block comments but leaves quoted text alone, so a `--` inside a string literal does not hide a later statement. */
+function stripSqlComments(sql: string): string {
+  let out = '';
+  for (let i = 0; i < sql.length; ) {
+    const c = sql.charAt(i);
+    if (c === "'" || c === '"' || c === '`' || c === '[') {
+      const close = c === '[' ? ']' : c;
+      let j = i + 1;
+      while (j < sql.length) {
+        if (sql.charAt(j) === close) {
+          if (close !== ']' && sql.charAt(j + 1) === close) j += 2; // doubled quote escapes itself
+          else break;
+        } else j++;
+      }
+      out += sql.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '-' && sql.charAt(i + 1) === '-') {
+      while (i < sql.length && sql.charAt(i) !== '\n') i++;
+      out += ' ';
+    } else if (c === '/' && sql.charAt(i + 1) === '*') {
+      const end = sql.indexOf('*/', i + 2);
+      i = end === -1 ? sql.length : end + 2;
+      out += ' ';
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
 /** Table (and index/trigger/view) names a migration touches, from the DDL/DML statements it contains. */
 export function migrationTargets(sql: string): string[] {
-  const clean = sql.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ');
+  const clean = stripSqlComments(sql);
   // Keywords match as whole words (`updated_at` is not `UPDATE d_at`, `online` is not `ON line`); the name follows after whitespace or a quote.
   const id = String.raw`(?:\s+|\s*(?=["'\`\[]))["'\`\[]?([A-Za-z_]\w*)`;
   const patterns = [
     String.raw`\bCREATE\s+(?:TEMP(?:ORARY)?\s+)?(?:UNIQUE\s+)?(?:TABLE|INDEX|VIEW|TRIGGER|VIRTUAL\s+TABLE)\b(?:\s+IF\s+NOT\s+EXISTS\b)?` + id,
     String.raw`\bALTER\s+TABLE\b` + id,
     String.raw`\bDROP\s+(?:TABLE|INDEX|VIEW|TRIGGER)\b(?:\s+IF\s+EXISTS\b)?` + id,
-    String.raw`\bINSERT\s+(?:OR\s+\w+\s+)?INTO\b` + id,
+    String.raw`\b(?:INSERT\s+(?:OR\s+\w+\s+)?|REPLACE\s+)INTO\b` + id,
     String.raw`\bUPDATE\b(?:\s+OR\s+\w+\b)?` + id,
     String.raw`\bDELETE\s+FROM\b` + id,
     String.raw`\bON\b` + id, // CREATE INDEX ... ON <table>, triggers

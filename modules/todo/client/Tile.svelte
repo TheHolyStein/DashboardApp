@@ -1,10 +1,10 @@
 <script lang="ts">
   // Todo tile: counts per bucket, the next items with checkboxes and a quick-add field. Needs-setup state: not
   // applicable, the module needs no configuration. Without `data` the tile shows a loading line.
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { TileProps } from '@dash/contract';
   import { Button, Empty } from '@dash/ui';
-  import type { Bucket, ItemList, Settings, Snapshot } from '../manifest.js';
+  import { BUCKETS, type Bucket, type ItemList, type Settings, type Snapshot } from '../manifest.js';
   import { bucketer } from '../server/buckets.js';
   import ItemRow from './ItemRow.svelte';
   import { useMinute } from './minute.svelte.js';
@@ -13,12 +13,64 @@
   let { data: pushed, settings, level, isOwner, size, api, t, locale, timeZone }: TileProps<Snapshot, Settings> = $props();
 
   // A snapshot older than the one on screen (a late or reordered push) is ignored; a new server epoch always wins.
-  let data = $state.raw<Snapshot | undefined>(untrack(() => pushed));
+  let snap = $state.raw<Snapshot | undefined>(untrack(() => pushed));
   $effect.pre(() => {
     const next = pushed;
     untrack(() => {
-      if (next) data = newer(data ?? null, next);
+      if (next) snap = newer(snap ?? null, next);
     });
+  });
+
+  // The snapshot holds shared items only. The owner's tile shows their own list (private items included) from the
+  // caller-scoped items route; its answers carry their own { epoch, rev }, unrelated to the snapshot's.
+  let held = $state.raw<ItemList | null>(null);
+  let loadError = $state(false);
+  function load(): void {
+    api.get<ItemList>('/items').then(
+      (list) => {
+        held = newer(held, list);
+        loadError = false;
+      },
+      () => (loadError = true),
+    );
+  }
+  let users = $state.raw<Array<{ id: string; name: string }>>([]);
+  onMount(() => {
+    if (!isOwner) return;
+    load();
+    api.get<Array<{ id: string; name: string }>>('/users').then((u) => (users = u), () => undefined);
+  });
+  // A push means something changed (the rev is in every snapshot): fetch the owner's list again.
+  let lastRev: string | undefined;
+  $effect(() => {
+    const mark = pushed ? `${pushed.epoch}:${pushed.rev}` : undefined;
+    untrack(() => {
+      if (isOwner && lastRev !== undefined && mark !== lastRev) load();
+      lastRev = mark;
+    });
+  });
+
+  const data = $derived.by((): Snapshot | undefined => {
+    if (!isOwner || !held) return snap;
+    const zoneOfView = snap?.timeZone ?? timeZone;
+    const bucketOf = bucketer(ticker.now, zoneOfView);
+    const mine = held.items.filter(
+      (i) =>
+        settings.lists.includes(i.list) &&
+        (settings.show === 'all' || i.assigneeId === null || i.assigneeId === held?.userId),
+    );
+    const counts = Object.fromEntries(BUCKETS.map((b) => [b, 0])) as Record<Bucket, number>;
+    for (const i of mine) if (!i.done) counts[bucketOf(i)]++;
+    const names = new Map(users.map((u) => [u.id, u.name]));
+    const items = mine
+      .filter((i) => !(settings.hideDone && i.done))
+      .slice(0, 12)
+      .map((i) => ({
+        id: i.id, title: i.title, icon: i.icon, list: i.list, due: i.due,
+        assigneeName: i.assigneeId === null ? null : (names.get(i.assigneeId) ?? null),
+        done: i.done, version: i.version,
+      }));
+    return { epoch: held.epoch, rev: held.rev, timeZone: zoneOfView, counts, items, canEdit: snap?.canEdit ?? true };
   });
 
   const canEdit = $derived(level === 'edit' && isOwner && (data?.canEdit ?? true));
@@ -82,9 +134,9 @@
     const mark = { done: !row.done, version: row.version, settled: false };
     pending[row.id] = mark;
     try {
-      await api.post<ItemList>(`/items/${row.id}/done`, { version: row.version, done: !row.done });
-      const held = pending[row.id]; // the $state proxy of `mark`
-      if (held) held.settled = true;
+      held = newer(held, await api.post<ItemList>(`/items/${row.id}/done`, { version: row.version, done: !row.done }));
+      const proxy = pending[row.id]; // the $state proxy of `mark`
+      if (proxy) proxy.settled = true;
       prune(false);
     } catch (err) {
       delete pending[row.id];
@@ -116,7 +168,7 @@
     adding = true;
     error = '';
     try {
-      await api.post<ItemList>('/items', { list: targetList, title, ...(handle ? { assigneeHandle: handle } : {}) });
+      held = newer(held, await api.post<ItemList>('/items', { list: targetList, title, ...(handle ? { assigneeHandle: handle } : {}) }));
       text = '';
     } catch {
       error = t('m.todo.addFailed', 'Could not add the item. Check the @name.');
@@ -154,6 +206,7 @@
 
   {#if hint}<p class="hint" role="status">{hint}</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if loadError && !error}<p class="error" role="alert">{t('m.todo.loadFailed', 'Could not load the list.')}</p>{/if}
 
   {#if canEdit && roomy}
     <form class="quick" onsubmit={quickAdd}>

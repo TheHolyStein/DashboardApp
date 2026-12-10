@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { events, type EventName } from './events.js';
+import { findSecretFields } from './secrets.js';
 import { GRID_COLUMNS, ID_RE, type ModuleId, type TileSize } from './ids.js';
 
 export interface JobSpec {
@@ -34,7 +35,12 @@ export interface ModuleManifest<
   subscribes: ReadonlyArray<EventName>;
   outbound: ReadonlyArray<OutboundRule>;
   rootMounts?: ReadonlyArray<RootMount>;    // core allowlists these per module id
+  // Names the module reads with host.secrets.get(name). The admin settings screen renders a write-only
+  // password input per entry (PUT /api/admin/modules/:id/secrets/:name); values are never readable back.
+  // Config fields with the `secret` widget are declared implicitly (name = dotted config path).
+  secrets?: ReadonlyArray<{ name: string; label: string }>;
 }
+export const SECRET_NAME_RE = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/;
 
 export const SEMVER_RE =/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
@@ -70,12 +76,31 @@ export function validateManifest(m: ModuleManifest): string[] {
     }
   }
 
+  const seenSecrets = new Set<string>();
+  for (const sec of m.secrets ?? []) {
+    if (!SECRET_NAME_RE.test(sec.name)) problems.push(`secret name "${sec.name}" does not match ${SECRET_NAME_RE}`);
+    if (seenSecrets.has(sec.name)) problems.push(`duplicate secret name "${sec.name}"`);
+    seenSecrets.add(sec.name);
+  }
+
   for (const name of [...m.publishes, ...m.subscribes]) {
     if (!Object.hasOwn(events, name)) problems.push(`unknown event "${name}"`);
   }
 
   if (!(m.settings instanceof z.ZodObject)) problems.push('settings must be a z.object');
   if (!(m.config instanceof z.ZodObject)) problems.push('config must be a z.object');
+
+  // Secrets: instance settings are stored in plaintext and shown to every viewer of a shared page, so the `secret`
+  // widget is not allowed there. In module config a secret is written to host.secrets under its dotted path.
+  if (m.settings instanceof z.ZodObject) {
+    for (const f of findSecretFields(m.settings)) problems.push(`settings field "${f.path}" uses the secret widget; instance settings are not secret storage (declare it in manifest.secrets)`);
+  }
+  if (m.config instanceof z.ZodObject) {
+    for (const f of findSecretFields(m.config)) {
+      if (!f.plain) problems.push(`config field "${f.path}" uses the secret widget below a union, list, record, tuple, pipe, intersection or lazy schema; a config secret must be a plain object field`);
+      else if (!SECRET_NAME_RE.test(f.path)) problems.push(`config secret field "${f.path}" does not match ${SECRET_NAME_RE}`);
+    }
+  }
 
   return problems;
 }

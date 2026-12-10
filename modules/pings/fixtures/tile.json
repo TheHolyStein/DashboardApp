@@ -1,0 +1,8 @@
+{
+  "targets": [
+    { "id": "nas", "name": "NAS", "icon": "nas", "up": true, "ms": 18, "since": "2026-01-01T08:00:00.000Z" },
+    { "id": "router", "name": "Router", "icon": "network", "up": true, "ms": 4, "since": "2026-01-01T08:00:00.000Z" },
+    { "id": "blog", "name": "Blog", "icon": "link", "up": false, "ms": null, "since": "2026-01-01T11:30:00.000Z" },
+    { "id": "new", "name": "New service", "icon": "server", "up": null, "ms": null, "since": null }
+  ]
+}

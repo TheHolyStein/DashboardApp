@@ -4,6 +4,7 @@ import {
   intlVTimezone,
   isIanaZone,
   utcToWall,
+  windowsToIana,
   wallMsOf,
   wallToUtc,
   type Zone,
@@ -75,9 +76,24 @@ function parseComponent(text: string): ICAL.Component {
 
 const DAY_MS = 86_400_000;
 const MAX_ICS_BYTES = 1_000_000;
+const MAX_RRULE_COUNT = 10_000;
+/** Components (VEVENTs: master plus overrides) in one resource. */
+export const MAX_RESOURCE_EVENTS = 1000;
+/** EXDATE and RDATE values on one event. */
+const MAX_DATE_LIST = 2000;
+/** Zone tables are built for at most this many years: each year costs ~365 Intl lookups per zone. */
+const MAX_ZONE_YEARS = 60;
 
 function invalid(message: string): DashError {
   return new DashError('invalid', message);
+}
+
+/** A per-resource limit (rule frequency, COUNT, component or date-list caps). A feed import skips such a resource; local writes reject it. */
+export class ResourceLimitError extends DashError {
+  readonly limit = true;
+  constructor(message: string) {
+    super('invalid', message);
+  }
 }
 
 export function wallString(wallMs: number, allDay: boolean): string {
@@ -102,7 +118,8 @@ export function parseWall(text: string, allDay: boolean): number {
 function zoneName(zone: Zone): string {
   if (zone.tzid === 'UTC' || zone.tzid === 'Z') return 'UTC';
   if (zone.tzid === 'floating' || !zone.tzid) return 'floating';
-  return zone.tzid;
+  // Outlook writes Windows zone names; the API and the editor speak IANA.
+  return (!isIanaZone(zone.tzid) ? windowsToIana(zone.tzid) : undefined) ?? zone.tzid;
 }
 
 function timeWall(t: ICAL.Time): number {
@@ -115,11 +132,13 @@ function yearSpan(ics: string): [number, number] {
   let hi = -Infinity;
   for (const m of ics.matchAll(/(?:^|[:;=,])(\d{4})[01]\d[0-3]\d(?:T[0-2]\d[0-5]\d[0-6]\dZ?)?(?=$|[,;\r\n])/gm)) {
     const y = Number(m[1]);
-    if (y < 1900 || y > 2200) continue;
+    if (y < 1970 || y > 2100) continue;
     lo = Math.min(lo, y);
     hi = Math.max(hi, y);
   }
-  return lo > hi ? [2000, 2040] : [lo - 1, hi + 1];
+  if (lo > hi) return [2000, 2040];
+  // A file that mentions 1970 and 2100 does not get a table for every year in between: the latest MAX_ZONE_YEARS count.
+  return [Math.max(lo, hi - MAX_ZONE_YEARS) - 1, hi + 1];
 }
 
 /** Date-time properties of a VEVENT that may carry a TZID. */
@@ -136,7 +155,7 @@ function tzidsOf(root: ICAL.Component): Set<string> {
 
 function parseRoot(ics: string, toYear?: number): ICAL.Component {
   if (typeof ics !== 'string' || ics.trim() === '') throw invalid('empty calendar data');
-  if (ics.length > MAX_ICS_BYTES) throw invalid('calendar data is too large');
+  if (ics.length > MAX_ICS_BYTES || Buffer.byteLength(ics, 'utf8') > MAX_ICS_BYTES) throw invalid('calendar data is too large');
   let root: ICAL.Component;
   try {
     root = parseComponent(ics);
@@ -149,8 +168,10 @@ function parseRoot(ics: string, toYear?: number): ICAL.Component {
   const [lo, hi] = yearSpan(ics);
   for (const tzid of tzidsOf(root)) {
     if (root.getTimeZoneByID(tzid)) continue;
-    if (!isIanaZone(tzid)) throw invalid(`unknown time zone "${tzid}" and the file does not define it`);
-    const text = intlVTimezone(tzid, lo, Math.max(hi, toYear ?? hi), false);
+    // A Windows zone name the file does not define gets a table built from its IANA zone, kept under the file's own TZID.
+    const iana = isIanaZone(tzid) ? tzid : windowsToIana(tzid);
+    if (iana === undefined) throw invalid(`unknown time zone "${tzid}" and the file does not define it`);
+    const text = intlVTimezone(iana, lo, Math.max(hi, toYear ?? hi), false).replace(`TZID:${iana}`, `TZID:${tzid}`);
     root.addSubcomponent(parseComponent(text));
   }
   return root;
@@ -200,6 +221,8 @@ function readEvent(ve: ICAL.Component): ResourceEvent {
   const endWall = allDay ? endMs : utcToWall(zone, endMs);
 
   const exdates: string[] = [];
+  if (ve.getAllProperties('rrule').length > 1) throw new ResourceLimitError('more than one RRULE');
+  if (ve.getAllProperties('exdate').length + ve.getAllProperties('rdate').length > MAX_DATE_LIST) throw new ResourceLimitError('too many EXDATE / RDATE values');
   for (const prop of ve.getAllProperties('exdate')) {
     for (const v of prop.getValues() as unknown[]) {
       if (!(v instanceof ICAL.Time)) throw invalid('bad EXDATE');
@@ -213,6 +236,9 @@ function readEvent(ve: ICAL.Component): ResourceEvent {
   let rrule: string | null = null;
   if (rruleValue !== null && rruleValue !== undefined) {
     if (!(rruleValue instanceof ICAL.Recur) || !rruleValue.freq) throw invalid('bad RRULE');
+    // A rule that fires every minute or second gives no useful calendar and costs seconds to expand.
+    if (rruleValue.freq === 'SECONDLY' || rruleValue.freq === 'MINUTELY') throw new ResourceLimitError('RRULE frequencies below hourly are not supported');
+    if (rruleValue.count != null && rruleValue.count > MAX_RRULE_COUNT) throw new ResourceLimitError(`RRULE COUNT is limited to ${MAX_RRULE_COUNT}`);
     rrule = rruleValue.toString();
   }
   const hasRdate = ve.hasProperty('rdate');
@@ -261,6 +287,7 @@ export function readResource(ics: string, opts: { toYear?: number } = {}): Resou
   const root = parseRoot(ics, opts.toYear);
   const vevents = root.getAllSubcomponents('vevent');
   if (vevents.length === 0) throw invalid('no VEVENT in the calendar data');
+  if (vevents.length > MAX_RESOURCE_EVENTS) throw new ResourceLimitError(`a resource may hold at most ${MAX_RESOURCE_EVENTS} components`);
   const events: ResourceEvent[] = [];
   const seen = new Set<string>();
   try {
@@ -329,7 +356,9 @@ export function toVEvent(input: EventInput, uid: string, now: Date): string {
 
   if (named) {
     const year = new Date(startWall).getUTCFullYear();
-    vcal.addSubcomponent(parseComponent(intlVTimezone(tzid, year - 2, year + 2, true)));
+    // A series runs past year + 2: irregular zones (RDATE lists) must be written far enough, regular ones carry yearly RRULEs.
+    const lastYear = input.rrule ? Math.max(year + 2, 2050) : year + 2;
+    vcal.addSubcomponent(parseComponent(intlVTimezone(tzid, year - 2, lastYear, true)));
   }
 
   const timeProp = (name: string, wall: number): ICAL.Property => timeProperty(name, wall, allDay, tzid);
@@ -460,8 +489,9 @@ export const MAX_FEED_EVENTS = 5000;
 /**
  * Splits a whole calendar feed into one VCALENDAR per UID (master and overrides together, with the VTIMEZONEs they
  * use). Throws DashError('invalid') when any part of it cannot be read, or it holds more than `MAX_FEED_EVENTS` events.
+ * A resource that breaks a per-resource limit (`ResourceLimitError`) is left out and reported in `skipped`.
  */
-export function splitFeed(ics: string): Array<{ uid: string; ics: string }> {
+export function splitFeed(ics: string, skipped?: Array<{ uid: string; reason: string }>): Array<{ uid: string; ics: string }> {
   const root = parseRoot(ics);
   const vevents = root.getAllSubcomponents('vevent');
   if (vevents.length > MAX_FEED_EVENTS) throw invalid(`the feed has more than ${MAX_FEED_EVENTS} events`);
@@ -485,7 +515,16 @@ export function splitFeed(ics: string): Array<{ uid: string; ics: string }> {
     }
     for (const ve of list) cal.addSubcomponent(new ICAL.Component(ve.toJSON() as [string, unknown[], unknown[]]));
     const text = cal.toString();
-    readResource(text); // every resource must be readable, or nothing is imported
+    try {
+      readResource(text); // every resource must be readable, or nothing is imported
+    } catch (e) {
+      // One resource over a per-resource limit must not freeze the whole subscription: leave that UID out.
+      if (e instanceof ResourceLimitError) {
+        skipped?.push({ uid, reason: e.message });
+        continue;
+      }
+      throw e;
+    }
     out.push({ uid, ics: text });
   }
   return out;

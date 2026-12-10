@@ -33,8 +33,14 @@ export function deleteSubscription(db: ModuleDb, calendarId: string, ownerId: Us
  * Replaces a subscription calendar's events with the feed's, in one transaction: resources that vanished are
  * deleted, changed ones rewritten, unchanged ones left alone. Throws (and changes nothing) when the feed is unreadable.
  */
-export function importFeed(db: ModuleDb, cal: CalendarRow, text: string, now: Date): EventChange[] {
-  const resources = splitFeed(text);
+export function importFeed(
+  db: ModuleDb,
+  cal: CalendarRow,
+  text: string,
+  now: Date,
+  skipped: Array<{ uid: string; reason: string }> = [],
+): EventChange[] {
+  const resources = splitFeed(text, skipped);
   return db.transaction(() => {
     const changes: EventChange[] = [];
     const current = new Map(
@@ -68,7 +74,9 @@ export async function refreshSubscription(host: HostServices, cal: CalendarRow, 
     if (signal?.aborted) return [];
     if (res.status < 200 || res.status >= 300) throw new DashError('upstream', `HTTP ${res.status}`);
     if (typeof res.data !== 'string') throw new DashError('upstream', 'not a text response');
-    const changes = importFeed(host.store.db, cal, res.data, host.now());
+    const skipped: Array<{ uid: string; reason: string }> = [];
+    const changes = importFeed(host.store.db, cal, res.data, host.now(), skipped);
+    for (const s of skipped) host.log.warn('calendar: subscription event skipped', { calendarId: cal.id, uid: s.uid, reason: s.reason });
     if ((await host.store.get(failKey(cal.id))) !== undefined) await host.store.delete(failKey(cal.id));
     return changes;
   } catch (err) {

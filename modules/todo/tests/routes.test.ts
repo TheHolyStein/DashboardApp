@@ -168,9 +168,9 @@ describe('snapshots, events and the day summary', () => {
 
   it('push one snapshot per instance with counts, items and the stamp', async () => {
     const { host, router } = await setup([instance(I1, 'u1', { show: 'all' }), instance(I2, 'u2', { lists: ['shopping'], show: 'all' })]);
-    await add(router, 'u1', { list: 'deadline', title: 'Overdue', due: '2026-11-10T10:00:00Z' });
-    await add(router, 'u1', { list: 'week', title: 'This week', assigneeId: 'u2' });
-    await add(router, 'u1', { list: 'shopping', title: 'Milk', icon: '🥛' });
+    await add(router, 'u1', { visibility: 'shared', list: 'deadline', title: 'Overdue', due: '2026-11-10T10:00:00Z' });
+    await add(router, 'u1', { visibility: 'shared', list: 'week', title: 'This week', assigneeId: 'u2' });
+    await add(router, 'u1', { visibility: 'shared', list: 'shopping', title: 'Milk', icon: '🥛' });
     const last = (id: string) => host.pushed.filter((p) => p.instanceId === id).at(-1)!.data as Snapshot;
     const s1 = last(I1);
     expect(s1.counts).toEqual({ overdue: 1, today: 0, week: 1, month: 0, later: 0, none: 1 });
@@ -183,11 +183,27 @@ describe('snapshots, events and the day summary', () => {
     expect(s2.epoch).toBe(s1.epoch);
   });
 
+  it('keeps private items out of every snapshot; the owner still reads them through the items route', async () => {
+    const { host, router } = await setup([instance(I1, 'u1', { show: 'all' }), instance(I2, 'u2', { show: 'all' })]);
+    await add(router, 'u1', { title: 'Shared one', visibility: 'shared' });
+    const secret = await add(router, 'u1', { title: 'Secret', visibility: 'private' });
+    await add(router, 'u3', { title: 'For Eli', visibility: 'private', assigneeId: 'u2' });
+    const last = (id: string) => host.pushed.filter((p) => p.instanceId === id).at(-1)!.data as Snapshot;
+    for (const id of [I1, I2]) {
+      const snap = last(id);
+      expect(snap.items.map((i) => i.title)).toEqual(['Shared one']);
+      expect(snap.counts.week).toBe(1);
+      expect(JSON.stringify(snap)).not.toContain('Secret');
+      expect(JSON.stringify(snap)).not.toContain('For Eli');
+    }
+    expect((await listOf(router, 'u1')).items.map((i) => i.id)).toContain(secret.id);
+  });
+
   it('show mine hides items assigned to somebody else; hideDone false keeps done items, last', async () => {
     const { host, router } = await setup([instance(I1, 'u1', { hideDone: false })]);
-    const a = await add(router, 'u1', { list: 'shopping', title: 'A' });
-    await add(router, 'u1', { list: 'shopping', title: 'B', assigneeId: 'u2' });
-    await add(router, 'u1', { list: 'shopping', title: 'C', due: '2026-12-31' });
+    const a = await add(router, 'u1', { visibility: 'shared', list: 'shopping', title: 'A' });
+    await add(router, 'u1', { visibility: 'shared', list: 'shopping', title: 'B', assigneeId: 'u2' });
+    await add(router, 'u1', { visibility: 'shared', list: 'shopping', title: 'C', due: '2026-12-31' });
     await router.call('POST', `/items/${a.id}/done`, { ...as('u1'), body: { version: a.version, done: true } });
     const snap = host.pushed.filter((p) => p.instanceId === I1).at(-1)!.data as Snapshot;
     expect(snap.items.map((i) => [i.title, i.done])).toEqual([['C', false], ['A', true]]);
@@ -196,7 +212,7 @@ describe('snapshots, events and the day summary', () => {
 
   it('keeps at most 12 items', async () => {
     const { host, router } = await setup([instance(I1, 'u1')]);
-    for (let i = 0; i < 15; i++) await add(router, 'u1', { title: `T${i}` });
+    for (let i = 0; i < 15; i++) await add(router, 'u1', { visibility: 'shared', title: `T${i}` });
     const snap = host.pushed.filter((p) => p.instanceId === I1).at(-1)!.data as Snapshot;
     expect(snap.items).toHaveLength(12);
     expect(snap.counts.week).toBe(15);
@@ -204,8 +220,8 @@ describe('snapshots, events and the day summary', () => {
 
   it('publishes todo.changed per change and todo.day.summary for affected users', async () => {
     const { host, router } = await setup();
-    const item = await add(router, 'u1', { list: 'deadline', title: 'Pay rent', due: '2026-11-18T20:00:00Z', assigneeId: 'u2' });
-    await add(router, 'u1', { list: 'deadline', title: 'Old', due: '2026-11-01T10:00:00Z', assigneeId: 'u2' });
+    const item = await add(router, 'u1', { visibility: 'shared', list: 'deadline', title: 'Pay rent', due: '2026-11-18T20:00:00Z', assigneeId: 'u2' });
+    await add(router, 'u1', { visibility: 'shared', list: 'deadline', title: 'Old', due: '2026-11-01T10:00:00Z', assigneeId: 'u2' });
     const events = (name: string) => host.published.filter((p) => p.name === name).map((p) => p.payload);
     expect(events('todo.changed')[0]).toEqual({ itemId: item.id, kind: 'created' });
     const summaries = events('todo.day.summary') as Array<{ userId: string; date: string; overdue: number; due: Array<{ id: string; title: string; list: string }> }>;
@@ -219,7 +235,7 @@ describe('snapshots, events and the day summary', () => {
 
   it('rollover pushes fresh snapshots as time passes and publishes the new day', async () => {
     const { host, router } = await setup([instance(I1, 'u1')]);
-    await add(router, 'u1', { list: 'deadline', title: 'Tomorrow', due: '2026-11-19T10:00:00Z' });
+    await add(router, 'u1', { visibility: 'shared', list: 'deadline', title: 'Tomorrow', due: '2026-11-19T10:00:00Z' });
     const pushes = () => host.pushed.filter((p) => p.instanceId === I1).length;
     const before = host.pushed.filter((p) => p.instanceId === I1).at(-1)!.data as Snapshot;
     expect(before.counts.week).toBe(1);

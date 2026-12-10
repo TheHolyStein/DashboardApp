@@ -1,0 +1,65 @@
+{
+  "boards": [
+    {
+      "id": "desk",
+      "name": "Desk",
+      "icon": "wled",
+      "online": true,
+      "on": true,
+      "bri": 128,
+      "color": "#ff8800",
+      "fx": 2,
+      "fxName": "Breathe",
+      "version": "0.14.4"
+    },
+    {
+      "id": "shelf",
+      "name": "Shelf",
+      "icon": "wled",
+      "online": true,
+      "on": false,
+      "bri": 90,
+      "color": "#ffffff",
+      "fx": 0,
+      "fxName": "Solid",
+      "version": "0.14.4"
+    },
+    {
+      "id": "porch",
+      "name": "Porch",
+      "icon": "wled",
+      "online": false,
+      "on": false,
+      "bri": 0,
+      "color": "#000000",
+      "fx": 0,
+      "fxName": "",
+      "version": null
+    }
+  ],
+  "groups": [
+    {
+      "id": "living",
+      "name": "Living room",
+      "icon": "wled",
+      "on": "some",
+      "online": 2,
+      "total": 2,
+      "boardIds": [
+        "desk",
+        "shelf"
+      ]
+    },
+    {
+      "id": "outside",
+      "name": "Outside",
+      "icon": "wled",
+      "on": "none",
+      "online": 0,
+      "total": 1,
+      "boardIds": [
+        "porch"
+      ]
+    }
+  ]
+}
