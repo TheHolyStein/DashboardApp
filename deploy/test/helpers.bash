@@ -1,6 +1,12 @@
 # Shared bats helpers. Tests run as root inside the container defined by deploy/test/Dockerfile.
 
 DEPLOY_SRC="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"
+# make_env copies this directory. A test file outside deploy/test would make it some other
+# directory (for /tmp/x.bats it is "/", the whole file system), so refuse to load.
+if [ ! -f "$DEPLOY_SRC/install.sh" ] || [ ! -f "$DEPLOY_SRC/lib/common.sh" ]; then
+  echo "helpers.bash: $DEPLOY_SRC is not the deploy directory; keep test files in deploy/test" >&2
+  exit 1
+fi
 
 # stub <name> <sh body>: an executable in $BIN that logs its call and runs the body.
 stub() {
