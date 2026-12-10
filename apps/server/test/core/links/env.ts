@@ -10,7 +10,7 @@ export const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
 
 export interface ModState { enabled: boolean; failed?: string; setupRan: boolean }
 
-export function linkEnv(links: Link[], mods: Record<string, Partial<ModState> | false> = {}, at = '2026-11-12T10:00:00.000Z') {
+export function linkEnv(links: Link[], mods: Record<string, Partial<ModState> | false> = {}, at = '2026-11-12T10:00:00.000Z', shared: { state?: Map<string, unknown>; settings?: Map<string, { enabled?: boolean; options?: unknown }> } = {}) {
   const logger = { ...silentLogger, warn: vi.fn(), error: vi.fn() };
   const bus = createBus({ manifests: () => undefined, logger });
   const clock = { now: new Date(at) };
@@ -21,8 +21,8 @@ export function linkEnv(links: Link[], mods: Record<string, Partial<ModState> | 
     real(from, name, payload);
   };
   const notes: Notification[] = [];
-  const settings = new Map<string, { enabled?: boolean; options?: unknown }>();
-  const state = new Map<string, unknown>();
+  const settings = shared.settings ?? new Map<string, { enabled?: boolean; options?: unknown }>();
+  const state = shared.state ?? new Map<string, unknown>();
   const modules: Record<string, ModState> = {};
   for (const [id, m] of Object.entries(mods)) if (m !== false) modules[id] = { enabled: true, setupRan: true, ...m };
   const deps: LinkDeps = {
@@ -49,5 +49,5 @@ export function linkEnv(links: Link[], mods: Record<string, Partial<ModState> | 
     await flush();
     await flush();
   };
-  return { bus, registry, emit, notes, modules, published, clock, logger, settings, deps };
+  return { bus, registry, emit, notes, modules, published, clock, logger, settings, deps, state };
 }

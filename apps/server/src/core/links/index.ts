@@ -79,6 +79,7 @@ export function createLinksFeature(deps: FeatureDeps, links: Link[] = allLinks(d
   };
   // Subscribed here, not in `start`: events published while the server boots reach the links.
   const registry = registerLinks(deps.bus, links, linkDeps);
+  deps.onModulesChanged?.(() => registry.modulesChanged());
 
   return {
     routes(app: FastifyInstance) {

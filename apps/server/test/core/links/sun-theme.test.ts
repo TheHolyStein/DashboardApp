@@ -26,3 +26,13 @@ it('sun-theme sends nothing without weather', async () => {
   await env.emit('time.sun', sun);
   expect(sendCore).not.toHaveBeenCalled();
 });
+
+it('sun-theme stops republishing at start when the link is switched off', async () => {
+  const sendCore = vi.fn();
+  const env = linkEnv([sunThemeLink({ stream: { sendCore } } as unknown as FeatureDeps)], { weather: {} });
+  await env.emit('time.sun', sun);
+  env.registry.update('sun-theme', { enabled: false });
+  sendCore.mockClear();
+  await env.registry.start();
+  expect(sendCore).not.toHaveBeenCalled();
+});

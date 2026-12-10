@@ -43,3 +43,53 @@ it('outdoor-weather ignores untagged events, late rain, finished events; pollen 
   await over.emit('calendar.day.summary', day(['outdoor']));
   expect(over.notes).toHaveLength(0);
 });
+
+const rain = wx({ nextPrecip: { at: '2026-11-12T22:30:00Z', mm: 2 } });
+
+it('outdoor-weather: an event over midnight notifies once, however many day summaries list it', async () => {
+  const env = mk();
+  env.clock.now = new Date('2026-11-12T20:00:00Z');
+  const night = (date: string) => ({
+    userId: 'u1', date,
+    events: [{ uid: 'e9', title: 'Stargazing', start: '2026-11-12T22:00:00Z', end: '2026-11-13T02:00:00Z', allDay: false, tags: ['outdoor'] }],
+  });
+  await env.emit('weather.updated', rain);
+  await env.emit('calendar.day.summary', night('2026-11-12'));
+  await env.emit('calendar.day.summary', night('2026-11-13'));
+  await env.emit('weather.updated', rain);
+  expect(env.notes).toHaveLength(1);
+});
+
+it('outdoor-weather keeps two users apart and an all-day event notifies once', async () => {
+  const env = mk();
+  const allDay = (userId: string) => ({
+    userId, date: '2026-11-12',
+    events: [{ uid: 'e2', title: 'Fair', start: '2026-11-12T00:00:00Z', end: '2026-11-13T00:00:00Z', allDay: true, tags: ['outdoor'] }],
+  });
+  await env.emit('calendar.day.summary', allDay('u1'));
+  await env.emit('calendar.day.summary', allDay('u2'));
+  await env.emit('weather.updated', wx({ nextPrecip: { at: '2026-11-12T23:00:00Z', mm: 1 } }));
+  await env.emit('weather.updated', wx({ nextPrecip: { at: '2026-11-12T23:30:00Z', mm: 1 } }));
+  expect(env.notes.map((n) => n.userIds)).toEqual([['u1'], ['u2']]);
+});
+
+it('outdoor-weather ignores a stale summary whose date is past', async () => {
+  const env = mk();
+  const stale = {
+    userId: 'u1', date: '2026-11-10',
+    events: [{ uid: 'e3', title: 'Old', start: '2026-11-10T00:00:00Z', end: '2026-11-14T00:00:00Z', allDay: true, tags: ['outdoor'] }],
+  };
+  await env.emit('calendar.day.summary', stale);
+  await env.emit('weather.updated', rain);
+  expect(env.notes).toHaveLength(0);
+});
+
+it('outdoor-weather forgets old notified keys', async () => {
+  const env = mk();
+  await env.emit('weather.updated', wx({ nextPrecip: { at: '2026-11-12T13:00:00Z', mm: 2 } }));
+  await env.emit('calendar.day.summary', day(['outdoor']));
+  expect(env.notes).toHaveLength(1);
+  env.clock.now = new Date('2026-11-16T10:00:00Z');
+  await env.emit('weather.updated', rain);
+  expect(env.state.get('outdoor-weather\u0000notified')).toEqual([]);
+});

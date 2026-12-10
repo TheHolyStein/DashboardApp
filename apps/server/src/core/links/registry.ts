@@ -77,6 +77,8 @@ export interface LinkRegistry {
   update(id: string, patch: { enabled?: boolean; options?: unknown }): LinkStatus;
   /** Runs the `start` hooks. */
   start(): Promise<void>;
+  /** A module was enabled, disabled or removed: runs `changed` for the links whose availability flipped. */
+  modulesChanged(): void;
 }
 
 export const MAX_CONSECUTIVE_ERRORS = 5;
@@ -177,6 +179,18 @@ export function registerLinks(bus: Bus, links: Link[], deps: LinkDeps): LinkRegi
     });
   }
 
+  /** What each link's `changed` hook last heard, so only flips are reported. */
+  const lastActive = new Map<string, boolean>();
+  const announce = (l: Link): void => {
+    const on = active(l);
+    lastActive.set(l.id, on);
+    if (!l.changed) return;
+    Promise.resolve()
+      .then(() => l.changed?.(ctxOf(l), on))
+      .catch((err: unknown) => failed(l, 'changed', err));
+  };
+  for (const l of links) lastActive.set(l.id, active(l));
+
   for (const l of links) {
     for (const [name, handler] of Object.entries(l.on)) {
       if (!handler) continue;
@@ -223,16 +237,15 @@ export function registerLinks(bus: Bus, links: Link[], deps: LinkDeps): LinkRegi
         next.options = parsed.data;
       }
       deps.settings.set(id, next);
-      if (l.changed) {
-        const on = active(l);
-        Promise.resolve()
-          .then(() => l.changed?.(ctxOf(l), on))
-          .catch((err: unknown) => failed(l, 'changed', err));
-      }
+      announce(l);
       return status(l);
+    },
+    modulesChanged() {
+      for (const l of links) if (lastActive.get(l.id) !== active(l)) announce(l);
     },
     async start() {
       for (const l of links) {
+        lastActive.set(l.id, active(l));
         if (!l.start) continue;
         try {
           await l.start(ctxOf(l), active(l));

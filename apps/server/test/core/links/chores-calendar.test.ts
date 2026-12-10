@@ -24,3 +24,21 @@ it('chores-calendar writes false at start when todo is missing', async () => {
   await env.registry.start();
   expect(set).toHaveBeenLastCalledWith('showChores', false);
 });
+
+it('chores-calendar follows its needed modules being switched off and on at runtime', async () => {
+  const set = vi.fn(() => Promise.resolve());
+  const env = linkEnv([choresCalendarLink({ store: () => ({ set }) } as unknown as FeatureDeps)], { todo: {}, calendar: {} });
+  await env.registry.start();
+  env.modules['todo']!.enabled = false;
+  env.registry.modulesChanged();
+  await flush();
+  expect(set).toHaveBeenLastCalledWith('showChores', false);
+  const calls = set.mock.calls.length;
+  env.registry.modulesChanged(); // no flip: nothing written again
+  await flush();
+  expect(set.mock.calls.length).toBe(calls);
+  env.modules['todo']!.enabled = true;
+  env.registry.modulesChanged();
+  await flush();
+  expect(set).toHaveBeenLastCalledWith('showChores', true);
+});

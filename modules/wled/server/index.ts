@@ -9,6 +9,7 @@ import { apply, boardPresets, cachedNames, readBoard, readConfig, resolveTarget 
 type Board = Config['boards'][number];
 
 const FLASH_MS = 2000;
+const BEFORE_COLOR_KEY = 'beforeColor';
 const FLASH: Patch = { on: true, bri: 255, color: '#ffffff', fx: 0 };
 
 const ApplyBody = z
@@ -125,6 +126,13 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
     return result;
   };
 
+  /** Writes the remembered states (or removes the key when nothing is left). */
+  const saveBeforeColor = async (host: HostServices): Promise<void> => {
+    const map = need().beforeColor;
+    if (map.size === 0) await host.store.delete(BEFORE_COLOR_KEY);
+    else await host.store.set(BEFORE_COLOR_KEY, Object.fromEntries(map));
+  };
+
   const warnAdmins = async (host: HostServices, what: string, key: string): Promise<void> => {
     host.log.warn(`wled: ${what}`);
     const admins = (await host.users()).filter((u) => u.role === 'admin').map((u) => u.id);
@@ -151,8 +159,17 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
   return defineServer({
     manifest,
 
-    setup(host) {
-      state = { pusher: createSnapshotPusher(host), tracker: newTracker(), flashes: new Map(), needsRestore: new Map(), beforeColor: new Map(), inflight: undefined };
+    async setup(host) {
+      // A colour request outlives the process: what the boards looked like before it is kept in the store.
+      const saved = (await host.store.get<Record<string, Patch>>(BEFORE_COLOR_KEY)) ?? {};
+      state = {
+        pusher: createSnapshotPusher(host),
+        tracker: newTracker(),
+        flashes: new Map(),
+        needsRestore: new Map(),
+        beforeColor: new Map(Object.entries(saved)),
+        inflight: undefined,
+      };
     },
 
     // Boards still showing a flash are put back (best effort, bounded) before the process goes.
@@ -190,6 +207,7 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
               await restoreBoard(host, board.id, before);
             }),
           );
+          await saveBeforeColor(host);
           return;
         }
         const base = patchOfRequest(config, req);
@@ -214,6 +232,7 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
               const before = await readBoard(host, signal, board).catch(() => undefined);
               if (before && !s.beforeColor.has(board.id)) {
                 s.beforeColor.set(board.id, { on: before.on, bri: before.bri, color: before.color, fx: before.fx });
+                await saveBeforeColor(host);
               }
             }
             if (req.flash) {

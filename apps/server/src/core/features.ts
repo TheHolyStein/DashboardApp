@@ -35,6 +35,8 @@ export interface FeatureDeps {
   store: StoreFactory;
   secrets: SecretsFactory;
   http: HttpFactory;
+  /** Registers a listener that runs after an admin enabled or disabled a module. */
+  onModulesChanged?(fn: () => void): void;
 }
 
 export interface CoreFeature {

@@ -23,8 +23,22 @@ export const airWledLink: Link = {
       if (e.level === 'ok') delete levels[e.sensorId];
       ctx.state.set('levels', levels);
       const worst = Object.values(levels).reduce<Level>((w, l) => (RANK[l] > RANK[w] ? l : w), 'ok');
-      if (worst === 'ok') ctx.publish('wled.apply.request', { target, restore: true });
-      else ctx.publish('wled.apply.request', { target, color: COLOR[worst] });
+      if (worst === 'ok') {
+        ctx.state.set('activeTarget', null);
+        ctx.publish('wled.apply.request', { target, restore: true });
+      } else {
+        ctx.state.set('activeTarget', target);
+        ctx.publish('wled.apply.request', { target, color: COLOR[worst] });
+      }
     },
+  },
+  // Switched off, or pointed at another target, while a colour is showing: put the old target back.
+  changed(ctx, active) {
+    const old = ctx.state.get<string | null>('activeTarget') ?? null;
+    if (old === null) return;
+    if (active && (ctx.options as z.infer<typeof options>).target === old) return;
+    ctx.state.set('activeTarget', null);
+    ctx.state.set('levels', {});
+    ctx.publish('wled.apply.request', { target: old, restore: true });
   },
 };

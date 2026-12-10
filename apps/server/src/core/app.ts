@@ -39,6 +39,7 @@ export interface PagesApiDeps {
   snapshots?: Pick<Snapshots, 'forInstance'>;
   notifications: Pick<NotificationsService, 'api'>;
   audit: CoreSeam['audit'];
+  onModulesChanged?: () => void;
   now: () => Date;
   /** Defaults to the app's logger. */
   logger?: LoggerLike;
@@ -104,7 +105,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerPageRoutes(app, routeDeps);
     registerInstanceRoutes(app, routeDeps);
     registerNotificationRoutes(app, { auth: deps.auth, notifications: p.notifications });
-    registerAdminModuleRoutes(app, { ...routeDeps, scheduler: p.scheduler, audit: p.audit });
+    registerAdminModuleRoutes(app, { ...routeDeps, scheduler: p.scheduler, audit: p.audit, ...(p.onModulesChanged ? { onModulesChanged: p.onModulesChanged } : {}) });
   }
 
   for (const feature of deps.features ?? []) feature.routes?.(app);

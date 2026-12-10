@@ -270,3 +270,29 @@ describe('restore (air-wled link)', () => {
     ]);
   });
 });
+
+describe('restore memory survives a restart', () => {
+  const handler = server.on!['wled.apply.request']!;
+  const original = { on: true, bri: 128, seg: [{ id: 0, col: [[255, 136, 0]], fx: 2 }] };
+
+  it('a restart between the colour and the restore still puts the lamp back, and the memory is dropped afterwards', async () => {
+    const { host } = await setup();
+    await handler({ target: 'desk', color: '#ff2000' }, host);
+    await server.setup!(host); // restart: in-memory state is gone, the store is not
+    await handler({ target: 'desk', restore: true }, host);
+    expect(posts(host).at(-1)).toEqual({ url: 'http://192.168.1.40/json/state', body: original });
+    expect(await host.store.get('beforeColor')).toBeUndefined();
+    await server.setup!(host);
+    await handler({ target: 'desk', restore: true }, host);
+    expect(posts(host)).toHaveLength(2); // nothing remembered any more
+  });
+
+  it('the first colour state wins across a restart too', async () => {
+    const { host } = await setup();
+    await handler({ target: 'desk', color: '#ffb000' }, host);
+    await server.setup!(host);
+    await handler({ target: 'desk', color: '#ff2000' }, host);
+    await handler({ target: 'desk', restore: true }, host);
+    expect(posts(host).at(-1)?.body).toEqual(original);
+  });
+});

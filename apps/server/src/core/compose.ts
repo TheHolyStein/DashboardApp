@@ -163,8 +163,10 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
     });
     for (const mod of modules) scheduler.register(mod);
 
+    const moduleListeners: Array<() => void> = [];
     const featureDeps: FeatureDeps = {
       config, db, now, logger, audit, auth, bus, stream, scheduler, snapshots, notifications, offline, modules, store, secrets, http,
+      onModulesChanged: (fn) => void moduleListeners.push(fn),
     };
     const features: CoreFeature[] = [
       createLinksFeature(featureDeps),
@@ -203,7 +205,12 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
         stream,
         scheduler,
         features,
-        pagesApi: { scheduler, stream, snapshots, notifications, audit, now, logger },
+        pagesApi: {
+          scheduler, stream, snapshots, notifications, audit, now, logger,
+          onModulesChanged: () => {
+            for (const fn of moduleListeners) fn();
+          },
+        },
       },
       housekeeping,
       startFeatures: () => {
