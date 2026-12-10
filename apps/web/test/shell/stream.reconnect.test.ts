@@ -110,13 +110,14 @@ describe('stream reconnect', () => {
     expect(env.posts).toHaveLength(2);
     env.visible = false;
     doc.fire('visibilitychange');
+    expect(env.posts[2]).toEqual({ path: '/stream/view', body: { instanceIds: [] } }); // hidden: one empty post
     vi.advanceTimersByTime(120_000);
-    expect(env.posts).toHaveLength(2);
+    expect(env.posts).toHaveLength(3);
     env.visible = true;
     doc.fire('visibilitychange');
-    expect(env.posts).toHaveLength(3); // immediate post on becoming visible
+    expect(env.posts).toHaveLength(4); // immediate post on becoming visible
     vi.advanceTimersByTime(30_000);
-    expect(env.posts).toHaveLength(4);
+    expect(env.posts).toHaveLength(5);
   });
 
   it('does not spin while navigator is offline; waits for online', () => {
@@ -163,17 +164,18 @@ describe('stream reconnect', () => {
     vi.advanceTimersByTime(250);
     expect(env.posts).toHaveLength(1);
     env.visible = false;
-    doc.fire('visibilitychange');
+    doc.fire('visibilitychange'); // posts the empty "hidden" list
+    expect(env.posts).toHaveLength(2);
     FakeEventSource.last.fail();
     vi.advanceTimersByTime(1000);
     expect(count()).toBe(2);
     FakeEventSource.last.emit(ping());
     expect(s.status).toBe('live');
-    expect(env.posts).toHaveLength(1); // live while hidden: no view post
+    expect(env.posts).toHaveLength(2); // live while hidden: no new view post
     env.visible = true;
     doc.fire('visibilitychange');
-    expect(env.posts).toHaveLength(2);
-    expect(env.posts[1]).toEqual({ path: '/stream/view', body: { instanceIds: ['a'] } });
+    expect(env.posts).toHaveLength(3);
+    expect(env.posts[2]).toEqual({ path: '/stream/view', body: { instanceIds: ['a'] } });
   });
 
   it('after disconnect and connect, old visible ids and module map are not reused', () => {

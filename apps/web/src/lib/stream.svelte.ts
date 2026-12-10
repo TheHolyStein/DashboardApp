@@ -200,6 +200,9 @@ export function createStream(deps: StreamDeps) {
     if (deps.isVisible()) {
       reconnectNow();
       postView();
+    } else if (active && status !== 'offline') {
+      // An empty list tells the server this client is no longer looking (it then lets Web Push through).
+      deps.post('/stream/view', { instanceIds: [] }).catch(() => {});
     }
   };
 

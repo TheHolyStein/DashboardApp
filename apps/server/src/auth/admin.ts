@@ -181,6 +181,8 @@ export function registerAdminRoutes(app: FastifyInstance, c: AuthRouteCtx): void
           if (passwordHash !== undefined || body.disabled === true) {
             db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
           }
+          // A disabled user must not keep getting Web Push on their devices.
+          if (body.disabled === true) db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(id);
         }).immediate();
       });
     } catch (err) {
@@ -216,6 +218,7 @@ export function registerAdminRoutes(app: FastifyInstance, c: AuthRouteCtx): void
         db.prepare('DELETE FROM grants WHERE user_id = ?').run(id);
         db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
         db.prepare('DELETE FROM app_passwords WHERE user_id = ?').run(id);
+        db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(id);
         db.prepare('DELETE FROM users WHERE id = ?').run(id);
       }).immediate();
       c.forgetUserGrants(id);

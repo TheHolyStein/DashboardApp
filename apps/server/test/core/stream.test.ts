@@ -344,6 +344,38 @@ describe('live stream', () => {
   });
 });
 
+describe('hasVisibleClient', () => {
+  it('needs an open connection and a view post within 45 s', () => {
+    expect(stream.hasVisibleClient('alice')).toBe(false);
+    stream.noteView('alice', true);
+    expect(stream.hasVisibleClient('alice')).toBe(false); // no connection
+    const c = connect('alice');
+    stream.noteView('alice', true);
+    expect(stream.hasVisibleClient('alice')).toBe(true);
+    expect(stream.hasVisibleClient('bob')).toBe(false);
+    clock += 45_000;
+    expect(stream.hasVisibleClient('alice')).toBe(true);
+    clock += 1;
+    expect(stream.hasVisibleClient('alice')).toBe(false);
+    expect(c.closed()).toBe(false);
+  });
+
+  it('an empty list ends it, and closing the last connection ends it at once', () => {
+    const a = connect('alice');
+    const b = connect('alice');
+    stream.noteView('alice', true);
+    stream.noteView('alice', false);
+    expect(stream.hasVisibleClient('alice')).toBe(false);
+    stream.noteView('alice', true);
+    a.out.destroy();
+    stream.disconnectUser('alice');
+    expect(b.closed()).toBe(true);
+    expect(stream.hasVisibleClient('alice')).toBe(false);
+    connect('alice'); // a new connection must not inherit the old signal
+    expect(stream.hasVisibleClient('alice')).toBe(false);
+  });
+});
+
 describe('stream routes', () => {
   async function appWith(markViewed = vi.fn()) {
     const app = await buildApp({
@@ -384,6 +416,16 @@ describe('stream routes', () => {
     const [ids, at] = markViewed.mock.calls[0] as [string[], Date];
     expect(ids.sort()).toEqual(['i-a-weather', 'i-s-secret']);
     expect(at.getTime()).toBe(T0);
+  });
+
+  it('POST /api/stream/view records visibility, and an empty list clears it', async () => {
+    const { app } = await appWith();
+    connect('alice');
+    const h = { 'x-test-user': 'alice', 'x-csrf': 'csrf-alice' };
+    await post(app, ['i-a-weather'], h);
+    expect(stream.hasVisibleClient('alice')).toBe(true);
+    expect((await post(app, [], h)).statusCode).toBe(204);
+    expect(stream.hasVisibleClient('alice')).toBe(false);
   });
 
   it('POST /api/stream/view accepts at most 200 ids', async () => {
