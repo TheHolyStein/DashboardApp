@@ -41,7 +41,7 @@
     container-type: inline-size;
     display: grid;
     gap: 0.25rem;
-    align-content: center;
+    align-content: safe center;
     width: 100%;
     height: 100%;
     color: var(--db-fg);

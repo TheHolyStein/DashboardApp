@@ -41,10 +41,10 @@
 
 <style>
   .moon {
-    container-type: inline-size;
+    container-type: size;
     display: grid;
     gap: 0.25rem;
-    align-content: center;
+    align-content: safe center;
     justify-items: center;
     width: 100%;
     height: 100%;
@@ -55,7 +55,7 @@
     margin: 0;
   }
   .disc {
-    width: clamp(2.5rem, 40cqw, 9rem);
+    width: clamp(2rem, min(40cqw, 45cqh), 9rem);
     aspect-ratio: 1;
   }
   .phase {

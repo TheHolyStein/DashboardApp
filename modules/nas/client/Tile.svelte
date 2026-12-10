@@ -49,7 +49,7 @@
 </div>
 
 <style>
-  .nas { display: grid; gap: 0.35rem; align-content: center; inline-size: 100%; block-size: 100%; color: var(--db-fg); }
+  .nas { display: grid; gap: 0.35rem; align-content: safe center; inline-size: 100%; block-size: 100%; color: var(--db-fg); }
   p { margin: 0; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
   .badge {

@@ -140,7 +140,7 @@
     container-type: inline-size;
     display: grid;
     gap: var(--db-gap, 8px);
-    align-content: center;
+    align-content: safe center;
     justify-items: center;
     width: 100%;
     height: 100%;
