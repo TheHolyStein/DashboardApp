@@ -216,4 +216,36 @@ describe('push sink', () => {
     await env.settle();
     expect(env.sent).toHaveLength(0);
   });
+
+  it('a corrupt VAPID key is a server fault: nothing is sent, nothing is deleted or counted', async () => {
+    env = await pushEnv();
+    await env.subscribe('alice');
+    const good = JSON.parse(env.secrets.get('vapid') ?? 'null') as { publicKey: string } | null;
+    env.secrets.set('vapid', JSON.stringify({ publicKey: good?.publicKey ?? 'x', privateKey: 'not-a-key' }));
+    env.notifications.notify('core', note());
+    await env.settle();
+    expect(env.sent).toHaveLength(0);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].failures).toBe(0);
+  });
+
+  it('a bad base URL falls back to the placeholder subject and devices keep working', async () => {
+    env = await pushEnv({ baseUrl: 'https://localhost' });
+    await env.subscribe('alice');
+    env.notifications.notify('core', note());
+    await env.settle();
+    expect(env.sent).toHaveLength(1);
+    expect(rows()).toHaveLength(1);
+  });
+
+  it('a device with unusable keys is removed without affecting the others', async () => {
+    env = await pushEnv();
+    await env.subscribe('alice');
+    env.db.prepare("INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at, failures) VALUES ('bad', 'alice', ?, 'AAAA', 'AAAA', '2026-11-12T10:00:01.000Z', 0)").run(MOZ);
+    env.notifications.notify('core', note());
+    await env.settle();
+    expect(env.sent.map((s) => s.url)).toEqual([FCM]);
+    expect(rows().map((r) => String(r.id))).not.toContain('bad');
+    expect(rows()).toHaveLength(1);
+  });
 });

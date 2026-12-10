@@ -1,4 +1,5 @@
 // Push subscriptions: the endpoint allowlist and the table behind `push_subscriptions`.
+import { createECDH } from 'node:crypto';
 import type BetterSqlite3 from 'better-sqlite3';
 import { DashError, type UserId } from '@dash/contract';
 import { uuidv7 } from '../ids.js';
@@ -31,6 +32,20 @@ export function isAllowedPushEndpoint(raw: string): URL | null {
     if (host.length > suffix.length && host.endsWith(suffix) && !host.startsWith('.')) return u;
   }
   return null;
+}
+
+/** p256dh: an uncompressed P-256 point that is really on the curve (65 bytes); auth: 16 bytes. Both unpadded base64url. */
+export function validSubscriptionKeys(p256dh: string, auth: string): boolean {
+  try {
+    const pub = Buffer.from(p256dh, 'base64url');
+    if (pub.length !== 65 || pub[0] !== 4 || Buffer.from(auth, 'base64url').length !== 16) return false;
+    const ecdh = createECDH('prime256v1');
+    ecdh.generateKeys();
+    ecdh.computeSecret(pub); // throws for a point that is not on the curve
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface SubscriptionRow {

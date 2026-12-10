@@ -20,6 +20,7 @@ export const DEVICE_KEY = 'dash.push.device';
 export interface SubscriptionLike {
   toJSON(): { endpoint?: string; keys?: Record<string, string> };
   unsubscribe(): Promise<boolean>;
+  options?: { applicationServerKey?: ArrayBuffer | null };
 }
 export interface RegistrationLike {
   pushManager: {
@@ -71,6 +72,10 @@ export function keyBytes(b64url: string): Uint8Array {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 export function createPush(env: PushEnv, http: PushApi = api) {
   const storedId = (): string | null => env.storage.getItem(DEVICE_KEY);
 
@@ -104,9 +109,15 @@ export function createPush(env: PushEnv, http: PushApi = api) {
       try {
         const { publicKey } = await http.get('/push/key', PushKey);
         const reg = await env.registration();
-        const sub =
-          (await reg.pushManager.getSubscription()) ??
-          (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) }));
+        const key = keyBytes(publicKey);
+        let sub = await reg.pushManager.getSubscription();
+        // The server's key changes after a restore without secret.key: a subscription made with the old one is dead.
+        const used = sub?.options?.applicationServerKey;
+        if (sub && used && !sameBytes(new Uint8Array(used), key)) {
+          await sub.unsubscribe();
+          sub = null;
+        }
+        sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
         const json = sub.toJSON();
         const { id } = await http.post(
           '/push/subscribe',

@@ -6,7 +6,7 @@ import type { HostServices, ModuleManifest, UserId } from '@dash/contract';
 import type { NotificationSink } from '../notifications.js';
 import type { HttpFactory, LoggerLike, StoreFactory } from '../modules/deps.js';
 import type { OfflineState } from '../offline.js';
-import { isAllowedPushEndpoint, MAX_FAILURES, type Subscriptions, type SubscriptionRow } from './subscriptions.js';
+import { isAllowedPushEndpoint, MAX_FAILURES, validSubscriptionKeys, type Subscriptions, type SubscriptionRow } from './subscriptions.js';
 import type { VapidKeys } from './vapid.js';
 
 export type Level = 'info' | 'warn' | 'critical';
@@ -87,6 +87,12 @@ export function createPushSink(deps: SinkDeps): NotificationSink {
       subs.remove(sub.id);
       return;
     }
+    // Only the subscription's own keys may get it removed; every other fault below is the server's and just skips.
+    if (!validSubscriptionKeys(sub.p256dh, sub.auth)) {
+      logger.warn({ id: sub.id }, 'push: subscription keys unusable, removing it');
+      subs.remove(sub.id);
+      return;
+    }
     let details: ReturnType<typeof generateRequestDetails>;
     try {
       details = generateRequestDetails({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, {
@@ -95,8 +101,7 @@ export function createPushSink(deps: SinkDeps): NotificationSink {
         urgency,
       });
     } catch (err) {
-      logger.warn({ id: sub.id, err: err instanceof Error ? err.message : String(err) }, 'push: subscription keys unusable, removing it');
-      subs.remove(sub.id);
+      logger.error({ id: sub.id, err: err instanceof Error ? err.message : String(err) }, 'push: could not build the request (server key or subject)');
       return;
     }
     let status: number;

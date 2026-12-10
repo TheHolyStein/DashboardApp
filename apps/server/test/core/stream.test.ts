@@ -345,6 +345,19 @@ describe('live stream', () => {
 });
 
 describe('hasVisibleClient', () => {
+  it('closing any connection clears the mark, so a hidden tab left over never swallows an alert', async () => {
+    const visibleTab = connect('alice');
+    const hiddenTab = connect('alice');
+    stream.noteView('alice', true);
+    expect(stream.hasVisibleClient('alice')).toBe(true);
+    visibleTab.out.destroy(new Error('closed'));
+    await flush();
+    expect(hiddenTab.closed()).toBe(false);
+    expect(stream.hasVisibleClient('alice')).toBe(false);
+    stream.noteView('alice', true); // a still-visible client reports again
+    expect(stream.hasVisibleClient('alice')).toBe(true);
+  });
+
   it('needs an open connection and a view post within 45 s', () => {
     expect(stream.hasVisibleClient('alice')).toBe(false);
     stream.noteView('alice', true);

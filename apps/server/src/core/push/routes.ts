@@ -6,7 +6,7 @@ import type { AuthSeam } from '../../seams.js';
 import { parseWith, secured } from '../csrf.js';
 import type { StoreFactory } from '../modules/deps.js';
 import { DEFAULT_MIN, isLevel, minKey, PUSH_ID } from './sink.js';
-import { ENDPOINT_MAX, isAllowedPushEndpoint, UA_MAX, type Subscriptions } from './subscriptions.js';
+import { ENDPOINT_MAX, isAllowedPushEndpoint, UA_MAX, validSubscriptionKeys, type Subscriptions } from './subscriptions.js';
 import type { VapidKeys } from './vapid.js';
 
 /** Unpadded base64url of exactly `bytes` bytes. */
@@ -40,6 +40,7 @@ export function registerPushRoutes(app: FastifyInstance, deps: PushRouteDeps): v
   secured(app, auth, 'POST', '/api/push/subscribe', (user, req) => {
     const body = parseWith(SubscribeBody, req.body);
     if (!isAllowedPushEndpoint(body.endpoint)) throw new DashError('invalid', 'Unknown push service', { in: 'body', field: 'endpoint' });
+    if (!validSubscriptionKeys(body.keys.p256dh, body.keys.auth)) throw new DashError('invalid', 'Invalid subscription keys', { in: 'body', field: 'keys' });
     const header = req.headers['user-agent'];
     const ua = (body.ua ?? (typeof header === 'string' ? header : '')).slice(0, UA_MAX) || null;
     const id = subs.upsert(user.id, { endpoint: body.endpoint, p256dh: body.keys.p256dh, auth: body.keys.auth, ua });

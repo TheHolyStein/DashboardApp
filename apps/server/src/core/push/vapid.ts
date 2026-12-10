@@ -10,9 +10,16 @@ export interface VapidKeys {
 const SECRET = 'vapid';
 const PLACEHOLDER_SUBJECT = 'mailto:admin@localhost';
 
-/** The VAPID subject: the base URL when it is https, else a neutral placeholder (web-push accepts https: and mailto: only). */
+/** The VAPID subject: the base URL when it is a valid https URL with a real host (not localhost), else a neutral placeholder. */
 export function subjectFor(baseUrl: string): string {
-  return baseUrl.startsWith('https://') ? baseUrl : PLACEHOLDER_SUBJECT;
+  try {
+    const u = new URL(baseUrl);
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === 'https:' && host !== '' && host !== 'localhost') return baseUrl;
+  } catch {
+    /* falls through to the placeholder */
+  }
+  return PLACEHOLDER_SUBJECT;
 }
 
 function parse(raw: string | undefined): VapidKeys | undefined {

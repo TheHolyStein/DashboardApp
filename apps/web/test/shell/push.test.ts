@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { api } from '../../src/lib/api.js';
-import { createPush, DEVICE_KEY, type PermissionState, type PushEnv, type SubscriptionLike } from '../../src/lib/push.js';
+import { createPush, DEVICE_KEY, keyBytes, type PermissionState, type PushEnv, type SubscriptionLike } from '../../src/lib/push.js';
 import { session } from '../../src/lib/session.svelte.js';
 import { registerPushHandlers, safeAppPath } from '../../src/sw-push.js';
 import Push from '../../src/shell/settings/Push.svelte';
@@ -33,6 +33,10 @@ function rig(over: { permission?: PermissionState; asked?: PermissionState; hasP
     storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v), removeItem: (k) => void store.delete(k) },
   };
   return { controller: createPush(env, api), requestPermission, subscribe, store };
+}
+
+function sameKeyBytes(): ArrayBuffer {
+  return keyBytes('BAAA').buffer.slice(0) as ArrayBuffer;
 }
 
 function handlers() {
@@ -114,7 +118,65 @@ describe('push settings', () => {
   });
 });
 
+describe('server key change', () => {
+  function withExisting(key: ArrayBuffer | null) {
+    const r = rig();
+    const old = { toJSON: () => ({ endpoint: 'https://fcm.googleapis.com/old', keys: { p256dh: 'P', auth: 'A' } }), unsubscribe: vi.fn(() => Promise.resolve(true)), options: { applicationServerKey: key } };
+    const reg = { pushManager: { getSubscription: () => Promise.resolve(old), subscribe: r.subscribe } };
+    const controller = createPush(
+      { hasPush: () => true, isIos: () => false, isStandalone: () => false, permission: () => 'granted', requestPermission: () => Promise.resolve('granted'), registration: () => Promise.resolve(reg), storage: localStorage },
+      api,
+    );
+    return { old, controller, subscribe: r.subscribe };
+  }
+
+  it('an existing subscription made with a different server key is replaced', async () => {
+    handlers();
+    const k = withExisting(new Uint8Array([1, 2, 3]).buffer);
+    expect(await k.controller.enable()).toBe('enabled');
+    expect(k.old.unsubscribe).toHaveBeenCalledOnce();
+    expect(k.subscribe).toHaveBeenCalledOnce();
+    localStorage.removeItem(DEVICE_KEY);
+  });
+
+  it('a subscription made with the current key is reused', async () => {
+    handlers();
+    const k = withExisting(sameKeyBytes());
+    expect(await k.controller.enable()).toBe('enabled');
+    expect(k.old.unsubscribe).not.toHaveBeenCalled();
+    expect(k.subscribe).not.toHaveBeenCalled();
+    localStorage.removeItem(DEVICE_KEY);
+  });
+});
+
 describe('sign out', () => {
+  it('stops waiting for a slow device removal after 2 s', async () => {
+    signIn();
+    localStorage.setItem(DEVICE_KEY, 'dev1');
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    let loggedOut = false;
+    server.use(
+      http.delete('/api/push/devices/dev1', () => new Promise<Response>(() => {})),
+      http.post('/api/auth/logout', () => {
+        loggedOut = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    try {
+      const done = session.logout();
+      await vi.advanceTimersByTimeAsync(1900);
+      expect(loggedOut).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      await vi.waitFor(() => expect(loggedOut).toBe(true));
+      vi.useRealTimers();
+      await done;
+      expect(session.status).toBe('signedOut');
+    } finally {
+      vi.useRealTimers();
+      localStorage.removeItem(DEVICE_KEY);
+    }
+  });
+
   it('removes this device first, and a failing removal never blocks signing out', async () => {
     signIn();
     localStorage.setItem(DEVICE_KEY, 'dev1');

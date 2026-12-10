@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access */
 import { afterEach, describe, expect, it } from 'vitest';
 import { isAllowedPushEndpoint } from '../../../src/core/push/subscriptions.ts';
+import { randomBytes } from 'node:crypto';
 import { FCM, MOZ, keys, pushEnv, subBody, type PushEnv } from './env.ts';
 
 let env: PushEnv;
@@ -98,6 +99,15 @@ describe('push routes', () => {
     expect((await env.call('GET', '/api/push/settings', 'alice')).json.devices).toEqual([]);
   });
 
+  it('subscribe rejects a p256dh that is not a point on the curve, and a wrong-length auth (422)', async () => {
+    env = await pushEnv();
+    const k = keys();
+    const offCurve = Buffer.concat([Buffer.from([4]), randomBytes(64)]).toString('base64url');
+    expect((await env.call('POST', '/api/push/subscribe', 'alice', { endpoint: FCM, keys: { ...k, p256dh: offCurve } })).status).toBe(422);
+    expect((await env.call('POST', '/api/push/subscribe', 'alice', { endpoint: FCM, keys: { ...k, p256dh: randomBytes(65).toString('base64url') } })).status).toBe(422);
+    expect(rows()).toHaveLength(0);
+  });
+
   it('at most 20 devices per user', async () => {
     env = await pushEnv();
     for (let i = 0; i < 20; i++) await env.subscribe('alice', `https://fcm.googleapis.com/fcm/send/${i}`);
@@ -153,5 +163,8 @@ describe('push routes', () => {
     const { subjectFor } = await import('../../../src/core/push/vapid.ts');
     expect(subjectFor('https://dash.example.ts.net')).toBe('https://dash.example.ts.net');
     expect(subjectFor('http://127.0.0.1:8080')).toBe('mailto:admin@localhost');
+    for (const bad of ['https://', 'https://localhost', 'https://localhost:8443', 'not a url', 'ftp://x.example', '']) {
+      expect(subjectFor(bad), bad).toBe('mailto:admin@localhost');
+    }
   });
 });

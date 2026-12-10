@@ -86,10 +86,10 @@ export function createStream(deps: StreamDeps): StreamService {
     c.closed = true;
     const list = (conns.get(c.userId) ?? []).filter((x) => x !== c);
     if (list.length > 0) conns.set(c.userId, list);
-    else {
-      conns.delete(c.userId);
-      lastVisible.delete(c.userId);
-    }
+    else conns.delete(c.userId);
+    // Any close clears the mark: a hidden tab that stays open must not make the closed visible one count for 45 s.
+    // A client that is still visible reports again within 30 s.
+    lastVisible.delete(c.userId);
     if (abrupt) c.out.destroy();
     else c.out.end();
     stopTimerIfIdle();
