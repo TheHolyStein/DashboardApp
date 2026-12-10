@@ -7,3 +7,6 @@ packages:
 allowBuilds:
   esbuild: false
   msw: false
+
+patchedDependencies:
+  ical.js@2.2.1: patches/ical.js@2.2.1.patch
