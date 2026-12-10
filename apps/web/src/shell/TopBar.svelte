@@ -70,7 +70,7 @@
 
 <svelte:document onclick={onDocClick} />
 
-<header class="top">
+<header class="top" data-part="topbar">
   <h1 class="title">{title}</h1>
   <div class="tabs">{@render children?.()}</div>
   <div class="actions">
@@ -111,7 +111,7 @@
 
 <style>
   .top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; padding: 0.5rem var(--db-gap, 8px); }
-  .title { margin: 0; font-size: 1.15rem; }
+  .title { margin: 0; font-size: 1.15rem; font-family: var(--db-font-heading, inherit); text-transform: var(--db-heading-case, none); letter-spacing: var(--db-heading-track, normal); }
   .tabs { flex: 1 1 auto; min-width: 0; }
   .actions { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
   .icon, .menu button {

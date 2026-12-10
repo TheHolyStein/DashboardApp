@@ -10,6 +10,10 @@ export interface ClientSuiteOptions {
   moduleDir: string;
   tileFixture: string;
   detailFixture?: string;
+  /** Check only the tile (theme tile overrides have no detail). */
+  tileOnly?: boolean;
+  /** Smallest size the tile is used at, when larger than the manifest's (an override's `minSize`). */
+  minSize?: TileSize;
 }
 
 /** Explicit, non-default values: a tile that ignores `locale` / `timeZone` (formats with the browser's or UTC) shows up as a wrong string. */
@@ -72,13 +76,14 @@ export function clientContractCases(client: ModuleClient, opts: ClientSuiteOptio
   const settingsParse = manifest.settings.safeParse({});
   const settings: unknown = settingsParse.success ? settingsParse.data : {};
 
+  const atLeast = (s: TileSize): TileSize => ({ w: Math.max(s.w, opts.minSize?.w ?? 0), h: Math.max(s.h, opts.minSize?.h ?? 0) });
   const tileProps = (over: Partial<TileProps> = {}): TileProps => ({
     data: tileData,
     updatedAt: '2026-01-01T12:00:00.000Z',
     stale: false,
     settings,
     level: 'edit',
-    size: manifest.tile.default,
+    size: atLeast(manifest.tile.default),
     mode: 'day',
     api: stubApi,
     t: identityT,
@@ -117,6 +122,7 @@ export function clientContractCases(client: ModuleClient, opts: ClientSuiteOptio
     }
   };
   const renderDetail = (props: DetailProps, inspect?: (container: HTMLElement) => void): void => {
+    if (opts.tileOnly) return;
     try {
       const { container } = render(client.Detail, { props });
       inspect?.(container);
@@ -180,7 +186,7 @@ export function clientContractCases(client: ModuleClient, opts: ClientSuiteOptio
     {
       name: 'tile renders at min and max size',
       run: () => {
-        for (const size of [manifest.tile.min, manifest.tile.max] as TileSize[]) {
+        for (const size of [atLeast(manifest.tile.min), manifest.tile.max]) {
           renderTile(tileProps({ size }), nonEmpty(`tile at ${size.w}x${size.h}`));
         }
         return Promise.resolve();

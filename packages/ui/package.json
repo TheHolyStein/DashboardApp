@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./scene": "./src/scene/index.ts",
+    "./scene-kit": "./src/scene/kit.ts"
   },
   "scripts": {
     "test": "vitest run",

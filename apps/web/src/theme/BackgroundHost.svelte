@@ -49,7 +49,7 @@
    * `background` is `PageDto.background`: a scene id of the current theme, "rotate" (one scene per day),
    * or null/unknown (the theme's first scene). `deps` exists for tests.
    */
-  let { background, deps = {} }: { background: string | null; deps?: HostDeps } = $props();
+  let { background, page, deps = {} }: { background: string | null; page?: string | undefined; deps?: HostDeps } = $props();
 
   const engine = untrack(() => deps.engine ?? theme);
   const env = untrack(() => deps.env ?? sceneEnv);
@@ -96,7 +96,7 @@
     const themeId = engine.id;
     if (!s) return;
     let cancelled = false;
-    assetUrl(themeId, s.staticImage).then(
+    assetUrl(themeId, engine.mode === 'night' ? (s.staticImageNight ?? s.staticImage) : s.staticImage).then(
       (url) => {
         if (!cancelled) image = { key: k, url };
       },
@@ -153,7 +153,7 @@
 <div class="db-background" aria-hidden="true">
   {#if Scene}
     <svelte:boundary onerror={onSceneError}>
-      <Scene mode={engine.mode} intensity={engine.intensity} {env} />
+      <Scene mode={engine.mode} intensity={engine.intensity} {env} {page} />
       {#snippet failed()}{/snippet}
     </svelte:boundary>
   {:else if imageUrl}

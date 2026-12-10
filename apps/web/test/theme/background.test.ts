@@ -22,10 +22,10 @@ function scenes(spies: Record<string, ReturnType<typeof vi.fn>>, loaders: Record
   });
 }
 
-async function setup(opts: { loaders?: Record<string, Loader>; override?: Intensity | null; now?: string; tz?: string; assetUrl?: (themeId: string, path: string) => Promise<string> } = {}) {
+async function setup(opts: { loaders?: Record<string, Loader>; override?: Intensity | null; now?: string; tz?: string; nightImages?: boolean; assetUrl?: (themeId: string, path: string) => Promise<string> } = {}) {
   const spies: Record<string, ReturnType<typeof vi.fn>> = {};
   const loaders = opts.loaders ?? { a: comp(SceneA), b: comp(SceneB), c: comp(SceneC) };
-  const manifest: ThemeManifest = { ...makeTheme('scenic'), backgrounds: scenes(spies, loaders) };
+  const manifest: ThemeManifest = { ...makeTheme('scenic'), backgrounds: scenes(spies, loaders).map((b) => (opts.nightImages ? { ...b, staticImageNight: `${b.id}-night.webp` } : b)) };
   const h = makeHarness({ themes: { scenic: () => Promise.resolve({ default: manifest }) } });
   await h.engine.set('scenic');
   h.flush();
@@ -56,7 +56,7 @@ async function setup(opts: { loaders?: Record<string, Loader>; override?: Intens
       now: () => 0,
     },
   };
-  const view = render(BackgroundHost, { props: { background: null as string | null, deps } });
+  const view = render(BackgroundHost, { props: { background: null as string | null, deps, page: undefined as string | undefined } });
   return {
     h,
     spies,
@@ -121,6 +121,21 @@ describe('BackgroundHost', () => {
     const el = document.querySelector('[data-scene="a"]')!;
     expect(el.getAttribute('data-intensity')).toBe('full');
     expect(el.getAttribute('data-mode')).toBe(t.h.engine.mode);
+  });
+
+  it('static uses the night image at night when the scene has one', async () => {
+    const t = await setup({ override: 'static', nightImages: true });
+    await vi.waitFor(() => expect(t.image()?.getAttribute('src')).toBe('/assets/scenic/a.webp'));
+    t.h.engine.setPolicy('night');
+    flushSync();
+    await vi.waitFor(() => expect(t.image()?.getAttribute('src')).toBe('/assets/scenic/a-night.webp'));
+  });
+
+  it('tells the scene which page is shown', async () => {
+    const t = await setup();
+    await vi.waitFor(() => expect(t.sceneIds()).toEqual(['a']));
+    await t.view.rerender({ page: 'p2' });
+    expect(document.querySelector('[data-scene="a"]')!.getAttribute('data-page')).toBe('p2');
   });
 
   it('a failed scene import keeps the static image and logs once', async () => {

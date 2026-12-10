@@ -3,6 +3,7 @@
 // (`moduleVitestConfig` from `@dash/module-kit/vitest` in the theme's vitest.config.ts).
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { flushSync } from 'svelte';
 import { test } from 'vitest';
 import { cleanup, render } from '@testing-library/svelte';
@@ -15,11 +16,15 @@ import {
   type Intensity,
   type Mode,
   type SceneEnv,
+  type ModuleClient,
+  type ModuleManifest,
   type ThemeManifest,
-  type TileProps,
-  type Translate,
+  type TileSize,
 } from '@dash/contract';
+import { clientContractCases } from './suite-client.js';
 import type { ContractCase } from './suite-server.js';
+
+export { recordingContext, runSceneSuite, type CanvasCall, type RecordingContext } from './scene-testing.js';
 
 export interface ThemeSuiteOptions {
   /** Absolute path of the theme folder (`themes/<id>`). */
@@ -387,14 +392,19 @@ function rawMarkupProblems(svg: string): string[] {
 
 // -------------------------------------------------------------------------------------------- the cases
 
-const identityT: Translate = (_key, fallback) => fallback;
-const stubApi = {
-  get: () => Promise.reject(new Error('api is not available in the theme contract suite')),
-  post: () => Promise.reject(new Error('api is not available in the theme contract suite')),
-  put: () => Promise.reject(new Error('api is not available in the theme contract suite')),
-  patch: () => Promise.reject(new Error('api is not available in the theme contract suite')),
-  delete: () => Promise.reject(new Error('api is not available in the theme contract suite')),
-};
+const KB = 1024;
+const MAX_FONTS_KB = 300;
+const MAX_IMAGE_KB = 150;
+/** The part of a theme that loads at once: stylesheets, manifest, icons, strings (scenes, faces and tiles are lazy). */
+const MAX_CHUNK_KB = 40;
+
+function filesBelow(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (e.name === 'node_modules' || e.name === 'tests') return [];
+    const full = path.join(dir, e.name);
+    return e.isDirectory() ? filesBelow(full) : [full];
+  });
+}
 
 /** True when the face shows the hour and minute as visible text, or as the aria-label of a role="img" element. */
 function exposesTime(container: HTMLElement, props: ClockFaceProps): boolean {
@@ -492,15 +502,17 @@ export function themeContractCases(theme: ThemeManifest, opts: ThemeSuiteOptions
       run: () => {
         const problems: string[] = [];
         for (const bg of theme.backgrounds) {
-          const file = path.resolve(themeDir, bg.staticImage);
-          if (!isInside(themeDir, file) || !existsSync(file) || !statSync(file).isFile()) {
-            problems.push(`background "${bg.id}": ${bg.staticImage} does not exist in the theme folder`);
-            continue;
-          }
-          const bytes = readFileSync(file);
-          if (bytes.length === 0) problems.push(`background "${bg.id}": ${bg.staticImage} is empty`);
-          else if (!SIGNATURES.some(([, ok]) => ok(bytes))) {
-            problems.push(`background "${bg.id}": ${bg.staticImage} is not a WebP, AVIF, PNG or JPEG file`);
+          for (const image of [bg.staticImage, ...(bg.staticImageNight ? [bg.staticImageNight] : [])]) {
+            const file = path.resolve(themeDir, image);
+            if (!isInside(themeDir, file) || !existsSync(file) || !statSync(file).isFile()) {
+              problems.push(`background "${bg.id}": ${image} does not exist in the theme folder`);
+              continue;
+            }
+            const bytes = readFileSync(file);
+            if (bytes.length === 0) problems.push(`background "${bg.id}": ${image} is empty`);
+            else if (!SIGNATURES.some(([, ok]) => ok(bytes))) {
+              problems.push(`background "${bg.id}": ${image} is not a WebP, AVIF, PNG or JPEG file`);
+            }
           }
         }
         failAll(problems);
@@ -585,37 +597,27 @@ export function themeContractCases(theme: ThemeManifest, opts: ThemeSuiteOptions
         const entries = Object.entries(theme.tiles ?? {});
         if (entries.length === 0) throw new ThemeCaseSkipped('theme has no tile overrides');
         let rendered = 0;
+        const problems: string[] = [];
         for (const [moduleId, load] of entries) {
-          const fixture = path.join(repoRoot, 'modules', moduleId, 'fixtures', 'tile.json');
-          if (!existsSync(fixture)) continue;
-          const data: unknown = JSON.parse(readFileSync(fixture, 'utf8'));
-          const Tile = (await load()).default;
-          for (const mode of MODES) {
-            const props: TileProps = {
-              data,
-              updatedAt: '2026-01-01T12:00:00.000Z',
-              stale: false,
-              settings: {},
-              instanceId: 'suite-instance',
-              level: 'edit',
-              size: { w: 4, h: 2 },
-              mode,
-              api: stubApi,
-              locale: 'de-DE',
-              timeZone: 'Asia/Kolkata',
-              isOwner: true,
-              t: identityT,
-              openDetail: () => undefined,
-            };
+          const moduleDir = path.join(repoRoot, 'modules', moduleId);
+          if (!existsSync(path.join(moduleDir, 'fixtures', 'tile.json'))) continue;
+          // The module's own client contract, with the override in place of its tile.
+          const manifest = ((await import(/* @vite-ignore */ path.join(moduleDir, 'manifest.ts'))) as { default: ModuleManifest }).default;
+          const mod = (await load()) as { default: ModuleClient['Tile']; minSize?: TileSize };
+          const cases = clientContractCases(
+            { manifest, Tile: mod.default, Detail: mod.default as unknown as ModuleClient['Detail'] },
+            { moduleDir, tileFixture: 'tile.json', tileOnly: true, ...(mod.minSize ? { minSize: mod.minSize } : {}) },
+          );
+          for (const c of cases) {
             try {
-              const { container } = render(Tile, { props });
-              if (container.innerHTML.trim() === '') fail(`tile override for "${moduleId}" rendered nothing (${mode})`);
-              rendered += 1;
-            } finally {
-              cleanup();
+              await c.run();
+            } catch (e) {
+              problems.push(`tile override "${moduleId}", ${c.name}: ${e instanceof Error ? e.message : String(e)}`);
             }
           }
+          rendered += 1;
         }
+        failAll(problems);
         if (rendered === 0) throw new ThemeCaseSkipped('no overridden module has a fixtures/tile.json');
       },
     },
@@ -691,6 +693,24 @@ export function themeContractCases(theme: ThemeManifest, opts: ThemeSuiteOptions
           const guarded = /@media[^{]*prefers-reduced-motion\s*:\s*reduce/i.test(text);
           if (moves && !guarded) problems.push(`${file}: has animation/transition but no @media (prefers-reduced-motion: reduce) block`);
         }
+        failAll(problems);
+        return Promise.resolve();
+      },
+    },
+    {
+      name: 'fonts, images and the theme chunk stay within budget',
+      run: () => {
+        const problems: string[] = [];
+        const files = filesBelow(themeDir);
+        const size = (f: string): number => statSync(f).size;
+        const fonts = files.filter((f) => f.endsWith('.woff2')).reduce((n, f) => n + size(f), 0);
+        if (fonts > MAX_FONTS_KB * KB) problems.push(`fonts are ${Math.round(fonts / KB)} KB, at most ${MAX_FONTS_KB} KB`);
+        for (const f of files.filter((x) => /\.(webp|avif|png|jpe?g)$/.test(x) && size(x) > MAX_IMAGE_KB * KB)) {
+          problems.push(`${path.relative(themeDir, f)} is ${Math.round(size(f) / KB)} KB, at most ${MAX_IMAGE_KB} KB`);
+        }
+        const eager = files.filter((f) => path.dirname(f) === path.resolve(themeDir) && /\.(css|ts)$/.test(f) && !/(\.d|\.config)\.ts$/.test(f));
+        const chunk = gzipSync(Buffer.concat(eager.map((f) => readFileSync(f)))).length;
+        if (chunk > MAX_CHUNK_KB * KB) problems.push(`theme chunk is ${Math.round(chunk / KB)} KB gzip, at most ${MAX_CHUNK_KB} KB`);
         failAll(problems);
         return Promise.resolve();
       },

@@ -271,6 +271,25 @@ describe('mode', () => {
   });
 });
 
+describe('document seams for theme css', () => {
+  it('publishes the pane transition of the active theme', async () => {
+    const alt = { ...makeTheme('alt'), pane: { durationMs: 320, in: 'alt-in', out: 'alt-out' } };
+    const h = plain({ alt: ok(alt) });
+    await h.engine.set('alt');
+    expect(['--pane-in', '--pane-out', '--pane-ms'].map((p) => root.style.getPropertyValue(p))).toEqual(['alt-in', 'alt-out', '320ms']);
+    await h.engine.set('default');
+    expect(root.style.getPropertyValue('--pane-in')).toBe('in');
+  });
+
+  it('data-intensity follows the decided level', () => {
+    const h = plain();
+    expect(root.getAttribute('data-intensity')).toBe('full');
+    h.engine.setIntensity('calm');
+    h.flush();
+    expect(root.getAttribute('data-intensity')).toBe('calm');
+  });
+});
+
 describe('intensity', () => {
   it('defaults to full and follows setIntensity', () => {
     const h = plain();

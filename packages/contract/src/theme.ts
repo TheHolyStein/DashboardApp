@@ -9,7 +9,7 @@ export const ICON_KEYS = ['settings','close','edit','add','remove','drag','resiz
   'clock','calendar','todo','weather','network','nas','server','rss','moon','stocks','art','github','wled','link','note','habit','timer','launch'] as const;
 export type IconKey = (typeof ICON_KEYS)[number];
 export interface SceneEnv { sunAltitudeDeg: number | null; weather: z.infer<typeof WeatherCondition> | null; moonPhase: number | null; now: Date }
-export interface BackgroundProps { mode: Mode; intensity: Intensity; env: SceneEnv }
+export interface BackgroundProps { mode: Mode; intensity: Intensity; env: SceneEnv; /** Id of the page on screen; changes when the user switches pages. */ page?: string | undefined }
 export interface ClockFaceProps { now: Date; mode: Mode; size: TileSize; showSeconds: boolean; hour12: boolean; timeZone: string; label?: string }
 export interface ChartPalette { series: string[]; grid: string; axis: string; fill: number /* 0..1 area opacity */; lineWidth: number; glow: boolean }
 export interface PaneTransition { durationMs: number; in: string; out: string }   // CSS animation names defined in the theme's css
@@ -17,7 +17,7 @@ type Lazy<T> = () => Promise<{ default: T }>;
 export interface ThemeManifest {
   id: ThemeId; name: string; version: string; description: string;
   css: string[];                                         // paths relative to theme folder; tokens.css first
-  backgrounds: Array<{ id: string; name: string; component: Lazy<Component<BackgroundProps>>; staticImage: string }>;   // ≥ 1
+  backgrounds: Array<{ id: string; name: string; component: Lazy<Component<BackgroundProps>>; staticImage: string; /** Night version of `staticImage`; without it both modes share one. */ staticImageNight?: string }>;   // ≥ 1
   clockFaces:  Array<{ id: string; name: string; component: Lazy<Component<ClockFaceProps>> }>;                        // ≥ 1
   icons: Partial<Record<IconKey | string, string>>; // eslint-disable-line @typescript-eslint/no-redundant-type-constituents -- svg strings; keeps IconKey autocomplete while allowing module-provided keys
   strings: Record<string /* locale */, Record<string, string>>;   // overrides for t() keys

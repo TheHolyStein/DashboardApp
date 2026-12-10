@@ -210,3 +210,36 @@ describe('Empty and Stale', () => {
     expect(screen.getByText('Old')).toBeTruthy();
   });
 });
+
+describe('theme hooks', () => {
+  it('tile and pane carry stable data-part names for theme stylesheets', () => {
+    const { container, unmount } = render(Tile, { props: { title: 'Clock', children: text('b') } });
+    expect(container.querySelector('article[data-part="tile"] [data-part="tile-title"]')?.textContent?.trim()).toBe('Clock');
+    unmount();
+    const pane = render(Pane, { props: { title: 'P', onClose: () => undefined, children: text('b') } });
+    expect(pane.container.querySelector('dialog[data-part="pane"] [data-part="pane-title"]')?.textContent).toBe('P');
+  });
+
+  it('pane closes at once without a theme transition', () => {
+    const onClose = vi.fn();
+    render(Pane, { props: { title: 'P', onClose, children: text('b') } });
+    screen.getByRole('button', { name: 'Close' }).click();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('pane plays the theme closing animation, then closes once', async () => {
+    document.documentElement.style.setProperty('--pane-ms', '60ms');
+    try {
+      const onClose = vi.fn();
+      const { container } = render(Pane, { props: { title: 'P', onClose, children: text('b') } });
+      const close = screen.getByRole('button', { name: 'Close' });
+      close.click();
+      close.click();
+      expect(onClose).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(container.querySelector('dialog')?.classList.contains('closing')).toBe(true), { interval: 2 });
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    } finally {
+      document.documentElement.style.removeProperty('--pane-ms');
+    }
+  });
+});
