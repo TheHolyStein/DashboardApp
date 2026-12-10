@@ -1,0 +1,25 @@
+/** The theme's voice: other names for the same things. Keys are the ones the shell and the modules use. */
+export const strings: Record<string, Record<string, string>> = {
+  en: {
+    'module.calendar.name': 'Mission log',
+    'module.todo.name': 'Directives',
+    'module.weather.name': 'Atmos',
+    'module.clock.name': 'Chrono',
+    'module.network.name': 'Comms',
+    'module.nas.name': 'Cargo bay',
+    'module.notifications.name': 'Alerts',
+    'module.briefing.name': 'Daily brief',
+    'module.server-health.name': 'Core systems',
+    'module.wled.name': 'Light array',
+    'module.pings.name': 'Beacons',
+    'module.countdowns.name': 'T-minus',
+    'notifications.title': 'Alerts',
+    'notifications.bell': 'Alerts',
+    'notifications.bellUnread': 'Alerts, {n} unread',
+    'notifications.empty': 'No alerts',
+    'topbar.settings': 'Systems',
+    'settings.areaTitle': 'Systems',
+    'm.calendar.empty': 'No upcoming events logged.',
+    'm.todo.empty': 'All directives complete.',
+  },
+};

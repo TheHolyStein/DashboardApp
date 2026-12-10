@@ -87,7 +87,7 @@
     font: inherit; padding: 0.55rem 0.7rem; color: var(--db-fg, #15181d); background: var(--db-bg, #f6f7f9);
     border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px);
   }
-  button { background: var(--db-accent, #1f5fd1); color: #fff; cursor: pointer; }
+  button { background: var(--db-accent, #1f5fd1); color: var(--db-surface, #fff); cursor: pointer; }
   button:disabled { opacity: 0.6; cursor: progress; }
   .error { color: var(--db-crit, #b3261e); min-height: 1.4em; }
 </style>

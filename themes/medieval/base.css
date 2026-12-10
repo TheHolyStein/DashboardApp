@@ -1,0 +1,119 @@
+@font-face {
+  font-family: 'UnifrakturCook';
+  src: url('fonts/unifrakturcook-latin-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IM Fell English';
+  src: url('fonts/im-fell-english-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IM Fell English SC';
+  src: url('fonts/im-fell-english-sc-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+/* The Fell types have old-style figures only, whose 0 and 1 read as letters: figures come from Cormorant, in its lining form. */
+@font-face {
+  font-family: 'IM Fell English';
+  src: url('fonts/cormorant-garamond-latin-600.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 108%;
+  unicode-range: U+0025, U+0030-0039;
+}
+@font-face {
+  font-family: 'IM Fell English SC';
+  src: url('fonts/cormorant-garamond-latin-600.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+  size-adjust: 108%;
+  unicode-range: U+0025, U+0030-0039;
+}
+
+:root[data-theme="medieval"][data-mode="day"] { color-scheme: light; }
+:root[data-theme="medieval"][data-mode="night"] { color-scheme: dark; }
+:root[data-theme="medieval"] { font-feature-settings: 'lnum'; scrollbar-color: var(--db-border-color) transparent; scrollbar-width: thin; }
+:root[data-theme="medieval"] :focus-visible { outline: 2px solid var(--db-focus); outline-offset: 2px; }
+:root[data-theme="medieval"] ::selection { background: var(--db-accent); color: var(--db-surface); }
+
+/* Text never lies directly on the scene. */
+:root[data-theme="medieval"] [data-part="topbar"] {
+  background: color-mix(in srgb, var(--db-surface) 90%, transparent);
+  border-bottom: var(--db-border);
+}
+:root[data-theme="medieval"] [data-part="topbar"] h1 { font-family: 'UnifrakturCook', 'IM Fell English', serif; font-size: 1.6rem; font-weight: 700; color: var(--db-accent); }
+
+/* Tile: the double rule, and a small flourish in each corner. */
+:root[data-theme="medieval"] [data-part="tile"] {
+  position: relative;
+  container-type: inline-size;
+  background: color-mix(in srgb, var(--db-surface) 90%, transparent);
+}
+:root[data-theme="medieval"] [data-part="tile"]::before {
+  --dot: radial-gradient(circle at center, var(--db-accent) 1.6px, transparent 2px);
+  content: '';
+  position: absolute;
+  inset: 2px;
+  pointer-events: none;
+  background:
+    var(--dot) -1px -1px / 11px 11px,
+    var(--dot) calc(100% + 1px) -1px / 11px 11px,
+    var(--dot) -1px calc(100% + 1px) / 11px 11px,
+    var(--dot) calc(100% + 1px) calc(100% + 1px) / 11px 11px,
+    radial-gradient(circle at 0 0, transparent 10px, var(--db-border-color) 10.5px 11.5px, transparent 12px) 0 0 / 14px 14px,
+    radial-gradient(circle at 100% 0, transparent 10px, var(--db-border-color) 10.5px 11.5px, transparent 12px) 100% 0 / 14px 14px,
+    radial-gradient(circle at 0 100%, transparent 10px, var(--db-border-color) 10.5px 11.5px, transparent 12px) 0 100% / 14px 14px,
+    radial-gradient(circle at 100% 100%, transparent 10px, var(--db-border-color) 10.5px 11.5px, transparent 12px) 100% 100% / 14px 14px;
+  background-repeat: no-repeat;
+}
+:root[data-theme="medieval"] [data-part="tile-title"] { font-family: 'UnifrakturCook', 'IM Fell English', serif; font-size: 1.25rem; font-weight: 700; line-height: 1.2; }
+/* An initial on tiles of about three columns and more. */
+@container (min-width: 290px) {
+  :root[data-theme="medieval"] [data-part="tile-title"] button::first-letter,
+  :root[data-theme="medieval"] [data-part="tile-title"]::first-letter { font-size: 1.6rem; color: var(--db-accent); }
+}
+:root[data-theme="medieval"] [data-part="pane-title"] { font-family: 'UnifrakturCook', 'IM Fell English', serif; font-size: 1.6rem; font-weight: 700; line-height: 1.1; color: var(--db-accent); }
+
+:root[data-theme="medieval"] [data-module-id="daily"] blockquote { font-family: var(--db-font-display); }
+
+/* The pane is a scroll: two rods start at the middle and roll apart while the sheet appears between them. */
+:root[data-theme="medieval"] [data-part="pane"] { position: fixed; }
+:root[data-theme="medieval"] [data-part="pane"]::before,
+:root[data-theme="medieval"] [data-part="pane"]::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  height: 7px;
+  pointer-events: none;
+  background: linear-gradient(#5a3a1c, #b98a4c 35%, #7a5228 60%, #3b2412);
+  animation: medieval-rod var(--pane-ms, 300ms) ease-out;
+}
+:root[data-theme="medieval"] [data-part="pane"]::before { top: 0; }
+:root[data-theme="medieval"] [data-part="pane"]::after { bottom: 0; animation-name: medieval-rod-low; }
+@keyframes medieval-rod { from { top: calc(50% - 7px); } to { top: 0; } }
+@keyframes medieval-rod-low { from { bottom: calc(50% - 7px); } to { bottom: 0; } }
+@keyframes medieval-pane-in {
+  from { clip-path: inset(calc(50% - 7px) 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes medieval-pane-out {
+  from { opacity: 1; clip-path: inset(0); }
+  70% { opacity: 1; }
+  to { opacity: 0; clip-path: inset(calc(50% - 7px) 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="medieval"] *,
+  :root[data-theme="medieval"] *::before,
+  :root[data-theme="medieval"] *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

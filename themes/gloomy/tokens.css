@@ -1,0 +1,55 @@
+/* Overcast noon by day, charcoal at night. Surfaces are opaque here (contrast is checked on them); base.css lets a little of the scene through. */
+
+:root[data-theme="gloomy"][data-mode="day"] {
+  --db-bg: #c3c6ca;
+  --db-fg: #2a2b2f;
+  --db-muted: #54555a;
+  --db-accent: #7a3b38;
+  --db-accent-2: #3f5858;
+  --db-surface: #e4e4e2;
+  --db-surface-2: #d3d4d4;
+  --db-border-color: #a3a5a9;
+  --db-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  --db-ok: #3a5f45;
+  --db-warn: #74501c;
+  --db-crit: #8c2f2b;
+  --db-focus: #7a3b38;
+  --db-border: 1px solid var(--db-border-color);
+  --db-radius: 4px;
+  --db-font-body: 'Cormorant Garamond', Georgia, serif;
+  --db-font-heading: 'Cormorant Garamond', Georgia, serif;
+  --db-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --db-font-display: 'Cormorant Garamond', Georgia, serif;
+  --db-tile-pad: 16px;
+  --db-gap: 14px;
+  --db-tile-clip: none;
+  --db-heading-case: uppercase;
+  --db-heading-track: 0.2em;
+}
+
+:root[data-theme="gloomy"][data-mode="night"] {
+  --db-bg: #131416;
+  --db-fg: #d2d0ca;
+  --db-muted: #a3a2a8;
+  --db-accent: #c67a73;
+  --db-accent-2: #8aa5a5;
+  --db-surface: #232428;
+  --db-surface-2: #303137;
+  --db-border-color: #44454c;
+  --db-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  --db-ok: #8fb09a;
+  --db-warn: #c9a56a;
+  --db-crit: #dc8078;
+  --db-focus: #c67a73;
+  --db-border: 1px solid var(--db-border-color);
+  --db-radius: 4px;
+  --db-font-body: 'Cormorant Garamond', Georgia, serif;
+  --db-font-heading: 'Cormorant Garamond', Georgia, serif;
+  --db-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --db-font-display: 'Cormorant Garamond', Georgia, serif;
+  --db-tile-pad: 16px;
+  --db-gap: 14px;
+  --db-tile-clip: none;
+  --db-heading-case: uppercase;
+  --db-heading-track: 0.2em;
+}

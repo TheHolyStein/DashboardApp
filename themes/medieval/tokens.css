@@ -1,0 +1,56 @@
+/* Parchment by day, candle-lit hall at night. Surfaces are opaque here (contrast is checked on them); base.css lets a little of the scene through.
+   The heading token is the small-caps face: modules use it at any size. Blackletter is set in base.css only, where the size is known. */
+
+:root[data-theme="medieval"][data-mode="day"] {
+  --db-bg: #e2cc9a;
+  --db-fg: #3b2412;
+  --db-muted: #6a4d2e;
+  --db-accent: #7b1e1e;
+  --db-accent-2: #2f4f3a;
+  --db-surface: #f5e9ca;
+  --db-surface-2: #e9d8ad;
+  --db-border-color: #7a5a38;
+  --db-shadow: 0 3px 12px rgba(59, 36, 18, 0.3);
+  --db-ok: #2f5a2f;
+  --db-warn: #7a4a08;
+  --db-crit: #9c1f1f;
+  --db-focus: #7b1e1e;
+  --db-border: 3px double var(--db-border-color);
+  --db-radius: 3px;
+  --db-font-body: 'IM Fell English', Georgia, serif;
+  --db-font-heading: 'IM Fell English SC', 'IM Fell English', Georgia, serif;
+  --db-font-mono: ui-monospace, monospace;
+  --db-font-display: 'IM Fell English', Georgia, serif;
+  --db-tile-pad: 14px;
+  --db-gap: 12px;
+  --db-tile-clip: none;
+  --db-heading-case: none;
+  --db-heading-track: 0.02em;
+}
+
+:root[data-theme="medieval"][data-mode="night"] {
+  --db-bg: #1d120a;
+  --db-fg: #ecd9a8;
+  --db-muted: #b59b69;
+  --db-accent: #d9a441;
+  --db-accent-2: #d4715c;
+  --db-surface: #2e1d10;
+  --db-surface-2: #432c19;
+  --db-border-color: #8a6a34;
+  --db-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
+  --db-ok: #9dbb6f;
+  --db-warn: #e0a34a;
+  --db-crit: #ee8066;
+  --db-focus: #d9a441;
+  --db-border: 3px double var(--db-border-color);
+  --db-radius: 3px;
+  --db-font-body: 'IM Fell English', Georgia, serif;
+  --db-font-heading: 'IM Fell English SC', 'IM Fell English', Georgia, serif;
+  --db-font-mono: ui-monospace, monospace;
+  --db-font-display: 'IM Fell English', Georgia, serif;
+  --db-tile-pad: 14px;
+  --db-gap: 12px;
+  --db-tile-clip: none;
+  --db-heading-case: none;
+  --db-heading-track: 0.02em;
+}

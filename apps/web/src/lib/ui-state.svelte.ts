@@ -29,7 +29,8 @@ export function createSettingsArea(deps: SettingsAreaDeps) {
     return isSection(v) ? v : null;
   };
   let section = $state<SettingsSection | null>(read());
-  let pushed = false;
+  /** The path on which this session pushed the entry; null when it did not. */
+  let pushedOn: string | null = null;
 
   const urlWith = (next: SettingsSection | null): string => {
     const q = params();
@@ -40,7 +41,7 @@ export function createSettingsArea(deps: SettingsAreaDeps) {
   };
   const sync = (): void => {
     section = read();
-    if (!section) pushed = false;
+    if (!section) pushedOn = null;
   };
   deps.window.addEventListener('popstate', sync);
 
@@ -56,17 +57,18 @@ export function createSettingsArea(deps: SettingsAreaDeps) {
       if (section) deps.history.replaceState(null, '', urlWith(next));
       else {
         deps.history.pushState(null, '', urlWith(next));
-        pushed = true;
+        pushedOn = deps.location.pathname;
       }
       section = next;
     },
-    /** Close: Back when this session pushed the entry, otherwise replace the URL. */
+    /** Close: Back when this session pushed the entry and the page is still the same, otherwise replace the URL. */
     close(): void {
       if (!section) return;
-      if (pushed) deps.history.back(); // popstate updates the state
+      if (pushedOn === deps.location.pathname) deps.history.back(); // popstate updates the state
       else {
         deps.history.replaceState(null, '', urlWith(null));
         section = null;
+        pushedOn = null;
       }
     },
     sync,

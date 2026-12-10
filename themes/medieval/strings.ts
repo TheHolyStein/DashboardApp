@@ -1,0 +1,26 @@
+/** The theme's voice: other names for the same things. Keys are the ones the shell and the modules use. */
+export const strings: Record<string, Record<string, string>> = {
+  en: {
+    'module.calendar.name': 'Chronicle',
+    'module.todo.name': 'Quests',
+    'module.weather.name': 'Heavens',
+    'module.clock.name': 'Horologe',
+    'module.network.name': 'Messengers',
+    'module.nas.name': 'Treasury',
+    'module.notifications.name': 'Heralds',
+    'module.briefing.name': 'Hear ye',
+    'm.todo.list.week': 'This sennight',
+    'm.todo.list.month': 'This moon',
+    'm.todo.list.deadline': 'By decree',
+    'm.todo.list.shopping': 'Market list',
+    'm.todo.list.chores': 'Duties',
+    'm.todo.empty': 'No quests await.',
+    'm.calendar.empty': 'The chronicle is blank.',
+    'notifications.title': 'Heralds',
+    'notifications.bell': 'Heralds',
+    'notifications.bellUnread': 'Heralds, {n} unread',
+    'notifications.empty': 'No herald has come',
+    'topbar.settings': 'Ordinances',
+    'settings.areaTitle': 'Ordinances',
+  },
+};

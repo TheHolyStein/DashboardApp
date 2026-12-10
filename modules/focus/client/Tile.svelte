@@ -77,7 +77,7 @@
     height: 100%;
     display: grid;
     gap: 0.25rem;
-    align-content: center;
+    align-content: safe center;
     color: var(--db-fg);
   }
   h3,

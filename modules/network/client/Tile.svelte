@@ -58,7 +58,7 @@
 </div>
 
 <style>
-  .net { container-type: inline-size; display: grid; gap: 0.25rem; align-content: center; width: 100%; height: 100%; color: var(--db-fg); }
+  .net { container-type: inline-size; display: grid; gap: 0.25rem; align-content: safe center; width: 100%; height: 100%; color: var(--db-fg); }
   p { margin: 0; }
   .state { display: flex; align-items: center; gap: 0.5rem; font-size: clamp(1rem, 7cqw, 1.5rem); }
   .dot { width: 0.7em; height: 0.7em; border-radius: 50%; background: var(--db-ok); flex: none; }

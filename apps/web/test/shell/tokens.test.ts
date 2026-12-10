@@ -53,4 +53,13 @@ describe('design tokens', () => {
       `undeclared design tokens used (not in REQUIRED_TOKENS):\n${offenders.join('\n')}`,
     ).toEqual([]);
   });
+
+  it('the shared tile frame and pane apply the shape, shadow and heading tokens', () => {
+    const ui = join(repoRoot, 'packages', 'ui', 'src');
+    const used = (f: string): string[] => tokensUsed(readFileSync(join(ui, f), 'utf8'));
+    expect(used('Tile.svelte')).toEqual(expect.arrayContaining(['--db-tile-clip', '--db-shadow']));
+    for (const f of ['TileHeader.svelte', 'Pane.svelte']) {
+      expect(used(f)).toEqual(expect.arrayContaining(['--db-font-heading', '--db-heading-case', '--db-heading-track']));
+    }
+  });
 });

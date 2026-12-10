@@ -192,12 +192,13 @@ export function createPages(deps: PagesDeps) {
   function replacePage(page: Page): void {
     mapPage(page.id, (p) => ({ ...page, instances: p.instances }));
   }
-  /** Append a page after POST and show it. */
+  /** Append a page after POST and show it. Replaces the history entry: it belongs to the settings area, which is open. */
   function addPage(page: Page): void {
     if (list.some((p) => p.id === page.id)) return;
     list = [...list, page];
     publishModules();
-    select(page.id);
+    currentId = page.id;
+    deps.history.replaceState(null, '', urlFor(page.id));
   }
   /** Drop a page after DELETE; the current page falls back to the first one. */
   function removePage(id: string): void {

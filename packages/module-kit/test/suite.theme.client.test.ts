@@ -1,6 +1,7 @@
 import { cpSync, mkdtempSync, rmSync, writeFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { afterAll, describe, expect, test } from 'vitest';
 import type { ThemeManifest } from '@dash/contract';
 import { themeContractCases, ThemeCaseSkipped } from '../src/suite-theme.js';
@@ -11,6 +12,11 @@ import Tidy from './sample-theme/negative/Tidy.svelte';
 import Throws from './sample-theme/negative/Throws.svelte';
 import FaceNoText from './sample-theme/negative/FaceNoText.svelte';
 import FaceLabelled from './sample-theme/negative/FaceLabelled.svelte';
+import OverrideGood from './sample-theme/overrides/Good.svelte';
+import OverrideBareText from './sample-theme/overrides/BareText.svelte';
+import OverrideEditForAll from './sample-theme/overrides/EditForAll.svelte';
+import OverrideNeedsData from './sample-theme/overrides/NeedsData.svelte';
+import OverrideBig from './sample-theme/overrides/Big.svelte';
 
 const GOOD_DIR = path.join(import.meta.dirname, 'sample-theme', 'good');
 const BROKEN_TOKENS = path.join(import.meta.dirname, 'sample-theme', 'broken', 'tokens.css');
@@ -71,6 +77,7 @@ describe('theme contract cases', () => {
       'fonts referenced exist in the theme folder',
       'icons are safe svg',
       'honours reduced motion',
+      'fonts, images and the theme chunk stay within budget',
     ]);
   });
 
@@ -299,5 +306,44 @@ describe('theme contract cases', () => {
     test('an image-like face without the time as text fails', async () => {
       expect(await messageOf(withFace(FaceNoText), GOOD_DIR, name)).toContain('does not expose the time as text');
     });
+  });
+});
+
+describe('budgets and night images', () => {
+  const name = 'fonts, images and the theme chunk stay within budget';
+  test('too many font bytes, a heavy image and a heavy stylesheet are reported', async () => {
+    const dir = variant((d) => {
+      mkdirSync(path.join(d, 'fonts'), { recursive: true });
+      writeFileSync(path.join(d, 'fonts', 'a.woff2'), Buffer.alloc(301 * 1024));
+      writeFileSync(path.join(d, 'background', 'big.webp'), Buffer.alloc(151 * 1024));
+      writeFileSync(path.join(d, 'icons.ts'), randomBytes(41 * 1024).toString('base64'));
+    });
+    const msg = await messageOf(good, dir, name);
+    expect(msg).toMatch(/fonts are 301 KB/);
+    expect(msg).toMatch(/big\.webp is 151 KB/);
+    expect(msg).toMatch(/theme chunk is \d+ KB gzip/);
+  });
+
+  test('a missing night image is reported', async () => {
+    const theme = { ...good, backgrounds: [{ ...good.backgrounds[0]!, staticImageNight: 'background/nope.webp' }] };
+    expect(await messageOf(theme, GOOD_DIR, 'every background has a static image file')).toContain('background/nope.webp');
+  });
+});
+
+describe('tile override cases', () => {
+  const name = "every tile override renders with that module's tile fixture";
+  const withTile = (c: unknown, extra: object = {}): ThemeManifest => ({ ...good, tiles: { clock: () => Promise.resolve({ default: c as never, ...extra }) } });
+  const repoTheme = path.resolve(import.meta.dirname, '..', '..', '..', 'themes', 'default');
+  test('an override that keeps the tile contract passes', async () => {
+    expect(await messageOf(withTile(OverrideGood), repoTheme, name)).toBe('');
+  });
+  test('hard-coded text, edit controls for viewers and a crash without data are reported', async () => {
+    expect(await messageOf(withTile(OverrideBareText), repoTheme, name)).toMatch(/clock.*text not passed through t\(\)/s);
+    expect(await messageOf(withTile(OverrideEditForAll), repoTheme, name)).toMatch(/clock.*data-edit/s);
+    expect(await messageOf(withTile(OverrideNeedsData), repoTheme, name)).toMatch(/clock.*data undefined/s);
+  });
+  test('sizes below the override minSize are not rendered', async () => {
+    expect(await messageOf(withTile(OverrideBig, { minSize: { w: 3, h: 2 } }), repoTheme, name)).toBe('');
+    expect(await messageOf(withTile(OverrideBig), repoTheme, name)).toMatch(/too small/);
   });
 });

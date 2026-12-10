@@ -53,7 +53,7 @@
   });
 </script>
 
-<BackgroundHost background={pages.current?.background ?? null} />
+<BackgroundHost background={pages.current?.background ?? null} page={pages.currentId ?? undefined} />
 <Banners />
 <main class="signed-in" data-region="shell-content">
   <TopBar><PageTabs /></TopBar>

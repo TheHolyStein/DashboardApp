@@ -124,6 +124,9 @@ export function createThemeEngine(deps: ThemeEngineDeps) {
       syncThemeColor();
     });
     $effect(() => {
+      doc.documentElement.setAttribute('data-intensity', intensity); // theme css can stop small animations at calm/static
+    });
+    $effect(() => {
       if (policy !== 'sun' || deps.sun()) return;
       void tick;
       const handle = deps.setTimeout(() => {
@@ -180,6 +183,12 @@ export function createThemeEngine(deps: ThemeEngineDeps) {
     applied = loaded.handles;
     current = loaded.manifest;
     doc.documentElement.setAttribute('data-theme', loaded.manifest.id);
+    // The shared pane reads these; the keyframes they name are in the theme's css.
+    const { pane } = loaded.manifest;
+    const style = doc.documentElement.style;
+    style.setProperty('--pane-in', pane.in);
+    style.setProperty('--pane-out', pane.out);
+    style.setProperty('--pane-ms', `${pane.durationMs}ms`);
     for (const h of old) h.remove();
     syncThemeColor();
   }
