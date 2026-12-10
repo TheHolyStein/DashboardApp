@@ -2,7 +2,7 @@ import type { EventName, HostServices, ModuleInstance, UserId } from '@dash/cont
 import { createSnapshotPusher, type SnapshotPusher } from '@dash/module-kit';
 import { settings as settingsSchema, type Settings } from '../manifest.js';
 import { visibleCalendars } from './calendars.js';
-import { occurrencesFor, type OccurrenceDto, type Seen, type UserLite } from './dto.js';
+import { occurrencesFor, occurrencesForAsync, type OccurrenceDto, type Seen, type UserLite } from './dto.js';
 import { ianaOffset, isIanaZone } from './zones.js';
 
 const MIN_MS = 60_000;
@@ -194,7 +194,7 @@ export async function publishViews(host: HostServices, views: Views, now: Date):
   for (const u of users) {
     const tz = zoneOf(u);
     const date = localDate(now.getTime(), tz);
-    const seen = occurrencesFor(host.store.db, {
+    const seen = await occurrencesForAsync(host.store.db, {
       userId: u.id,
       level: 'view',
       from: new Date(localMidnight(date, tz)),

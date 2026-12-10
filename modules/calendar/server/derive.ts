@@ -5,7 +5,8 @@ import { displayTitle, parseCommands } from './commands/parse.js';
 import { commands } from './commands/registry.js';
 import type { CommandUser, Derived } from './commands/types.js';
 import { rowsInRange } from './dto.js';
-import { expand, type Occurrence } from './recurrence.js';
+import type { StoredEvent } from './events-repo.js';
+import { expandChunked, type Occurrence } from './recurrence.js';
 
 const DAY_MS = 86_400_000;
 
@@ -72,14 +73,25 @@ export function deriveOccurrence(
 }
 
 /** Everything that should be derived now: occurrences of local calendars starting in `[now − 1 day, now + horizon]`. */
-export function desiredItems(db: ModuleDb, now: Date, ctx: { users: CommandUser[]; horizonDays: number; defaultReminderMin: number }): Wanted[] {
+export async function desiredItems(
+  db: ModuleDb,
+  now: Date,
+  ctx: { users: CommandUser[]; horizonDays: number; defaultReminderMin: number },
+  only?: ReadonlyArray<{ calendarId: string; uid: string }>,
+): Promise<Wanted[]> {
   const from = new Date(now.getTime() - DAY_MS);
   const to = new Date(now.getTime() + ctx.horizonDays * DAY_MS);
-  const local = db.all<{ id: string }>("SELECT id FROM m_calendar_calendars WHERE kind = 'local'").map((c) => c.id);
-  const rows = rowsInRange(db, local, from, to);
+  const rows = only
+    ? only.flatMap((c) =>
+        db.all<StoredEvent>(
+          "SELECT * FROM m_calendar_events WHERE calendar_id = ? AND uid = ? AND calendar_id IN (SELECT id FROM m_calendar_calendars WHERE kind = 'local')",
+          [c.calendarId, c.uid],
+        ),
+      )
+    : rowsInRange(db, db.all<{ id: string }>("SELECT id FROM m_calendar_calendars WHERE kind = 'local'").map((c) => c.id), from, to);
   const creators = new Map(rows.map((r) => [`${r.calendar_id}\u0000${r.uid}`, r.creator_id]));
   const out: Wanted[] = [];
-  for (const o of expand(rows, from, to, 5000)) {
+  for (const o of await expandChunked(rows, from, to, 5000)) {
     const startMs = Date.parse(o.startUtc);
     if (startMs < from.getTime() || startMs > to.getTime()) continue;
     const creatorId = creators.get(`${o.calendarId}\u0000${o.uid}`);
@@ -90,6 +102,8 @@ export function desiredItems(db: ModuleDb, now: Date, ctx: { users: CommandUser[
 }
 
 export interface ReconcileOptions {
+  /** Only these events (a write touched them): their desired items are diffed, nothing else is read or changed. */
+  only?: ReadonlyArray<{ calendarId: string; uid: string }>;
   /** Publish the create request of every desired item again, changed or not (receivers are idempotent by sourceKey). */
   replay?: boolean;
 }
@@ -104,11 +118,11 @@ export async function reconcile(host: HostServices, now: Date, opts: ReconcileOp
   const db = host.store.db;
   const config = await host.config<Partial<Config>>();
   const users = (await host.users()).map((u) => ({ id: u.id, handle: u.handle }));
-  const wanted = desiredItems(db, now, {
+  const wanted = await desiredItems(db, now, {
     users,
     horizonDays: config.deriveHorizonDays ?? 14,
     defaultReminderMin: config.defaultReminderMin ?? 0,
-  });
+  }, opts.only);
   const floor = new Date(now.getTime() - DAY_MS).toISOString();
 
   const byEvent = new Map<string, { wanted: Wanted[]; existing: DerivedRow[] }>();
@@ -119,7 +133,10 @@ export async function reconcile(host: HostServices, now: Date, opts: ReconcileOp
     return s;
   };
   for (const w of wanted) slot(w.calendarId, w.uid).wanted.push(w);
-  for (const row of db.all<DerivedRow>('SELECT * FROM m_calendar_derived ORDER BY source_key')) slot(row.calendar_id, row.uid).existing.push(row);
+  const existingRows = opts.only
+    ? opts.only.flatMap((c) => db.all<DerivedRow>('SELECT * FROM m_calendar_derived WHERE calendar_id = ? AND uid = ? ORDER BY source_key', [c.calendarId, c.uid]))
+    : db.all<DerivedRow>('SELECT * FROM m_calendar_derived ORDER BY source_key');
+  for (const row of existingRows) slot(row.calendar_id, row.uid).existing.push(row);
 
   for (const { wanted: want, existing } of byEvent.values()) {
     const have = new Map(existing.map((r) => [r.source_key, r]));

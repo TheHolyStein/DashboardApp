@@ -153,8 +153,24 @@ function tzidsOf(root: ICAL.Component): Set<string> {
   return out;
 }
 
-function parseRoot(ics: string, toYear?: number): ICAL.Component {
-  if (typeof ics !== 'string' || ics.trim() === '') throw invalid('empty calendar data');
+const zoneTables = new Map<string, string>();
+const ZONE_TABLE_CACHE = 64;
+
+/** The VTIMEZONE text of an IANA zone for a span of years. Building it costs ~365 Intl lookups per year, and a calendar holds hundreds of events in the same few zones. */
+function zoneTable(iana: string, lo: number, hi: number): string {
+  const key = `${iana}|${lo}|${hi}`;
+  const hit = zoneTables.get(key);
+  if (hit !== undefined) return hit;
+  const text = intlVTimezone(iana, lo, hi, false);
+  if (zoneTables.size >= ZONE_TABLE_CACHE) zoneTables.delete(zoneTables.keys().next().value as string);
+  zoneTables.set(key, text);
+  return text;
+}
+
+function parseRoot(text: string, toYear?: number): ICAL.Component {
+  if (typeof text !== 'string' || text.trim() === '') throw invalid('empty calendar data');
+  // A UTF-8 byte order mark is not part of the calendar text; the caller keeps the bytes as sent.
+  const ics = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   if (ics.length > MAX_ICS_BYTES || Buffer.byteLength(ics, 'utf8') > MAX_ICS_BYTES) throw invalid('calendar data is too large');
   let root: ICAL.Component;
   try {
@@ -171,7 +187,7 @@ function parseRoot(ics: string, toYear?: number): ICAL.Component {
     // A Windows zone name the file does not define gets a table built from its IANA zone, kept under the file's own TZID.
     const iana = isIanaZone(tzid) ? tzid : windowsToIana(tzid);
     if (iana === undefined) throw invalid(`unknown time zone "${tzid}" and the file does not define it`);
-    const text = intlVTimezone(iana, lo, Math.max(hi, toYear ?? hi), false).replace(`TZID:${iana}`, `TZID:${tzid}`);
+    const text = zoneTable(iana, lo, Math.max(hi, toYear ?? hi)).replace(`TZID:${iana}`, `TZID:${tzid}`);
     root.addSubcomponent(parseComponent(text));
   }
   return root;

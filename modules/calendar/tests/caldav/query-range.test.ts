@@ -69,7 +69,7 @@ describe('calendar-query time-range', () => {
     expect(to9999.ms).toBeLessThan(3000);
     const finite = await timed({ start: '20270201T000000Z', end: '20270301T000000Z' });
     expect(finite.n).toBeGreaterThanOrEqual(313);
-    expect(finite.ms).toBeLessThan(15_000);
+    expect(finite.ms).toBeLessThan(1500);
   }, 60_000);
 
   it('returns cancelled events, unreadable rows, and events far beyond ten years', async () => {

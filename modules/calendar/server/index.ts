@@ -21,7 +21,7 @@ import { CHORES_ID, CHORES_NAME, choresEnabled, recordSummary } from './chores.j
 import { reconcile } from './derive.js';
 import { announce, createViews, fireReminders, publishViews, type Views } from './reminders.js';
 import { migrations } from './migrations.js';
-import { registerEventRoutes, type AfterWrite } from './routes-events.js';
+import { registerEventRoutes, type AfterWrite, type EventChange } from './routes-events.js';
 import {
   NewSubscription,
   createSubscription,
@@ -65,14 +65,63 @@ export function toCalendarDto(host: HostServices, row: CalendarRow, userId: User
 }
 
 function createServer() {
-  /** After a committed event write: publish, then re-derive and refresh snapshots (failures logged, not thrown). */
+  /** More changes than this are reconciled as a whole (one scan beats thousands of single-event diffs). */
+  const TARGETED_MAX = 200;
+  const targeted = (changes: EventChange[]): { calendarId: string; uid: string }[] | undefined =>
+    changes.length > 0 && changes.length <= TARGETED_MAX ? changes.map((c) => ({ calendarId: c.calendarId, uid: c.uid })) : undefined;
+
+  /**
+   * After a committed event write: publish, then re-derive the changed events and refresh snapshots (failures logged,
+   * not thrown). The web API awaits this so its own change is derived when it answers.
+   */
   const afterWrite: AfterWrite = async (host, changes) => {
     try {
       for (const c of changes) host.bus.publish('calendar.event.changed', c);
-      await refresh(host);
+      await refresh(host, targeted(changes));
     } catch (err) {
       host.log.error('calendar: refresh after a write failed', { err: String(err) });
     }
+  };
+
+  // CalDAV writes (a phone syncing a burst of events) only mark what changed; one reconcile covers the burst. It runs
+  // from a timer, so the reply is on its way first, after a quiet period (or at the latest after the max wait), and
+  // never more than one run is queued behind the running one.
+  const DEBOUNCE_MS = 500;
+  const MAX_WAIT_MS = 5000;
+  const dirty = new Map<string, EventChange>();
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
+  let flushing = false;
+  let latestHost: HostServices | null = null;
+  const clearTimers = (): void => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    if (maxWaitTimer) clearTimeout(maxWaitTimer);
+    debounceTimer = maxWaitTimer = null;
+  };
+  const flush = (): void => {
+    clearTimers();
+    const host = latestHost;
+    if (!host || flushing || dirty.size === 0) return; // a finished run starts the next one itself
+    const batch = [...dirty.values()];
+    dirty.clear();
+    flushing = true;
+    refresh(host, targeted(batch))
+      .catch((err: unknown) => host.log.error('calendar: refresh after a write failed', { err: String(err) }))
+      .finally(() => {
+        flushing = false;
+        if (dirty.size > 0) debounceTimer = setTimeout(flush, 0);
+      });
+  };
+  const deferredAfterWrite: AfterWrite = (host, changes) => {
+    latestHost = host;
+    for (const c of changes) {
+      host.bus.publish('calendar.event.changed', c);
+      dirty.set(`${c.calendarId}\u0000${c.uid}`, c);
+    }
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(flush, DEBOUNCE_MS);
+    maxWaitTimer ??= setTimeout(flush, MAX_WAIT_MS);
+    return Promise.resolve();
   };
   // Derive runs one at a time (the job and post-write hooks would otherwise diff against each other's half-done work).
   let chain: Promise<void> = Promise.resolve();
@@ -86,9 +135,9 @@ function createServer() {
     if (!views) throw new Error('calendar: setup has not run');
     return views;
   };
-  const refresh = (host: HostServices): Promise<void> =>
+  const refresh = (host: HostServices, only?: { calendarId: string; uid: string }[]): Promise<void> =>
     serial(async () => {
-      await reconcile(host, host.now());
+      await reconcile(host, host.now(), only ? { only } : {});
       await publishViews(host, viewsOf(), host.now());
     });
 
@@ -99,6 +148,8 @@ function createServer() {
       views = createViews(host);
     },
     teardown() {
+      clearTimers();
+      dirty.clear();
       views = null;
     },
     onInstanceChange: async (kind, instance, host) => {
@@ -136,7 +187,7 @@ function createServer() {
       const db = host.store.db;
       // CalDAV: the core mounts these prefixes (manifest.rootMounts) and authenticates with an app password.
       const dav = (req: Parameters<Parameters<typeof r.raw>[1]>[0]): Promise<RawResponse> =>
-        handleDav({ method: req.method, path: req.path, headers: req.headers, rawBody: req.rawBody, user: req.user, level: req.level }, { host, afterWrite });
+        handleDav({ method: req.method, path: req.path, headers: req.headers, rawBody: req.rawBody, user: req.user, level: req.level }, { host, afterWrite: deferredAfterWrite });
       r.raw('/dav', dav);
       r.raw('/.well-known/caldav', dav);
 
