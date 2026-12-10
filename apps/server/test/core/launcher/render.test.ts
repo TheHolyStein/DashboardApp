@@ -52,10 +52,10 @@ describe('launcher render', () => {
     expect(unit).toContain('CPUQuota=150%');
     expect(unit).toContain('WorkingDirectory=/opt/skills-app');
     expect(unit).toContain('ReadWritePaths=/opt/skills-app');
-    for (const d of ['NoNewPrivileges=yes', 'ProtectSystem=strict', 'PrivateTmp=yes', 'Restart=no']) expect(unit).toContain(d);
+    for (const d of ['NoNewPrivileges=yes', 'ProtectSystem=strict', 'PrivateTmp=yes', 'Restart=no', 'ProtectHome=yes']) expect(unit).toContain(d);
     expect(unit).not.toContain('npm run start'); // the command lives in the root-owned script
     expect(unit).not.toContain('ExecStop=');
-    expect(readFileSync(join(r.out, 'scripts/skills.start.sh'), 'utf8')).toBe('#!/bin/sh\nnpm run start\n');
+    expect(readFileSync(join(r.out, 'scripts/skills.start.sh'), 'utf8')).toBe('#!/bin/sh\nexec npm run start\n');
     expect(existsSync(join(r.out, 'scripts/skills.stop.sh'))).toBe(false);
 
     const caddy = readFileSync(join(r.out, 'caddy/skills.caddy'), 'utf8');
@@ -66,6 +66,9 @@ describe('launcher render', () => {
     expect(caddy).toContain('header_up -Authorization');
     expect(caddy).toContain('dash_sid');
     expect(caddy).toContain('header_down -X-Frame-Options');
+    expect(caddy).toContain('header_down Set-Cookie "(?i)^[ \\t]*dash_sid[ \\t]*=" "app-blocked-dash_sid="');
+    expect(caddy).toContain('handle_errors');
+    expect(caddy).toContain('App unavailable');
 
     const rules = readFileSync(join(r.out, 'polkit/90-dashboard-launcher.rules'), 'utf8');
     expect(rules).toContain('"dashboard-app-skills.service"');
@@ -90,6 +93,14 @@ describe('launcher render', () => {
     const unit = readFileSync(join(r.out, 'units/dashboard-app-skills.service'), 'utf8');
     expect(unit).not.toContain('%h');
     expect(readFileSync(join(r.out, 'scripts/skills.start.sh'), 'utf8')).toContain('%h $HOME');
+  });
+
+  it('home directory: workdir under /home gets a read-only home, anything else a protected one', () => {
+    const home = render(replaceLine('/opt/skills-app', '/home/skills/app'));
+    expect(home.code).toBe(0);
+    const u = readFileSync(join(home.out, 'units/dashboard-app-skills.service'), 'utf8');
+    expect(u).toContain('ProtectHome=read-only');
+    expect(u).not.toContain('ProtectHome=yes');
   });
 
   it('an empty file or no apps renders nothing but succeeds', () => {
@@ -121,7 +132,8 @@ describe('launcher render', () => {
     ['newline in start', replaceLine('start: npm run start', 'start: "a\\nExecStartPre=/bin/evil"')],
     ['control char in name', replaceLine('name: Skills App', 'name: "x\\u0007y"')],
     ['unknown field', withApp('    shell: true')],
-    ['bad memoryMax', replaceLine('memoryMax: 1G', 'memoryMax: 1G\n    x: 1')],
+    ['bad memoryMax', replaceLine('memoryMax: 1G', 'memoryMax: lots')],
+    ['bad cpuQuota', replaceLine('cpuQuota: 150%', 'cpuQuota: fast')],
     ['memoryMax with newline', replaceLine('memoryMax: 1G', 'memoryMax: "1G\\nUser=root"')],
     ['health without slash', replaceLine('health: /', 'health: ping')],
     ['health protocol-relative', replaceLine('health: /', 'health: //evil.example')],

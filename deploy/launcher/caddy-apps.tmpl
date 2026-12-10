@@ -12,7 +12,20 @@ redir /apps/@ID@ /apps/@ID@/ 308
 			header_up -Authorization
 			header_up Cookie "dash_sid=[^;]*" "dash-stripped=1"
 			header_down -X-Frame-Options
-			header_down Set-Cookie "^ *dash_sid *=" "app-blocked-dash_sid="
+			header_down Set-Cookie "(?i)^[ \t]*dash_sid[ \t]*=" "app-blocked-dash_sid="
 		}
+	}
+}
+
+# A down or still starting app answers inside the dashboard's app layer: say so (the site's own error page would
+# talk about the dashboard service).
+handle_errors {
+	@app_@ID_UNDERSCORE@_down {
+		path /apps/@ID@ /apps/@ID@/*
+		expression {http.error.status_code} in [502, 503, 504]
+	}
+	handle @app_@ID_UNDERSCORE@_down {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "App unavailable (502). It is not running or still starting. Start it from the dashboard's Apps menu." 502
 	}
 }

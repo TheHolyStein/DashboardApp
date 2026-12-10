@@ -1,7 +1,7 @@
 # /etc/dashboard/launcher.yaml - edited over SSH only; root:dashboard 0640.
 # Copy this file there, edit it, then re-run `sudo /opt/dashboard/deploy/install.sh`: the installer validates it,
 # creates the app users, writes one systemd unit, one Caddy snippet and one polkit rule per app, and removes what
-# belongs to apps you took out. An invalid file stops the install before anything is changed.
+# belongs to apps you took out. An invalid file stops the install before any systemd unit, Caddy or firewall change (the build, backup and migrations of that run have already happened).
 #
 # SECURITY: an app is served on the dashboard's own origin (/apps/<id>/), so its JavaScript acts with the rights of
 # whoever opens it. Only add apps you trust. See docs/ops/launcher.md.

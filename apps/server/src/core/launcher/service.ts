@@ -106,6 +106,8 @@ interface Runtime {
   startedAt: number | null;
   error: AppError | null;
   startedBy: string | null;
+  /** A stop failed (or the stop after a failure did): the unit may still run, so minimal mode and the watch stay. */
+  unitMayRun: boolean;
   poll: ReturnType<typeof setTimeout> | null;
 }
 
@@ -113,7 +115,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   const { systemctl, scheduler, logger } = deps;
   const apps = new Map<string, ServiceApp>(deps.config.apps.map((a) => [a.id, a]));
   const rt = new Map<string, Runtime>(
-    deps.config.apps.map((a) => [a.id, { state: 'stopped', gen: 0, startedAt: null, error: null, startedBy: null, poll: null }]),
+    deps.config.apps.map((a) => [a.id, { state: 'stopped', gen: 0, startedAt: null, error: null, startedBy: null, unitMayRun: false, poll: null }]),
   );
   let rev = deps.now().getTime();
   let minimal = false;
@@ -121,7 +123,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   let closed = false;
 
   const nowMs = (): number => deps.now().getTime();
-  const holdsMinimal = (s: AppState): boolean => s === 'starting' || s === 'running' || s === 'stopping';
+  const holdsMinimal = (r: Runtime): boolean => r.state === 'starting' || r.state === 'running' || r.state === 'stopping' || r.unitMayRun;
 
   function canUse(app: ServiceApp, user: SessionUser): boolean {
     if (user.role === 'admin') return true;
@@ -143,7 +145,10 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   }
 
   function recomputeMinimal(): void {
-    const on = deps.config.apps.some((a) => a.minimalMode && holdsMinimal(rt.get(a.id)?.state ?? 'stopped'));
+    const on = deps.config.apps.some((a) => {
+      const r = rt.get(a.id);
+      return a.minimalMode && r !== undefined && holdsMinimal(r);
+    });
     if (on === minimal) return;
     minimal = on;
     scheduler.setMinimal(on);
@@ -185,8 +190,15 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     clearPoll(r);
     r.state = 'failed';
     r.error = error;
+    r.unitMayRun = error === 'stop-failed';
     if (stopUnit) {
-      systemctl.stop(unitName(app.id)).catch((err: unknown) => logger.error({ app: app.id, err: String(err) }, 'launcher: stop after failure failed'));
+      systemctl.stop(unitName(app.id)).catch((err: unknown) => {
+        logger.error({ app: app.id, err: String(err) }, 'launcher: stop after failure failed');
+        if (closed || r.state !== 'failed') return;
+        r.unitMayRun = true; // keep minimal mode and the watch until the unit is seen inactive
+        recomputeMinimal();
+        ensureWatch();
+      });
     }
     recomputeMinimal();
     changed();
@@ -218,7 +230,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   // The 15 s liveness check exists only while something is starting or running (idle CPU budget).
   function ensureWatch(): void {
     if (closed || watch) return;
-    if (![...rt.values()].some((r) => r.state === 'starting' || r.state === 'running')) return;
+    if (![...rt.values()].some((r) => r.state === 'starting' || r.state === 'running' || r.unitMayRun)) return;
     watch = setTimeout(() => {
       watch = null;
       void check();
@@ -229,7 +241,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   async function check(): Promise<void> {
     for (const app of deps.config.apps) {
       const r = rt.get(app.id);
-      if (!r || (r.state !== 'starting' && r.state !== 'running')) continue;
+      if (!r || (r.state !== 'starting' && r.state !== 'running' && !r.unitMayRun)) continue;
       const gen = r.gen;
       let s: UnitState;
       try {
@@ -238,7 +250,16 @@ export function createLauncher(deps: LauncherDeps): Launcher {
         logger.warn({ app: app.id, err: String(err) }, 'launcher: is-active failed');
         continue;
       }
-      if (closed || r.gen !== gen || (r.state !== 'starting' && r.state !== 'running')) continue;
+      if (closed || r.gen !== gen) continue;
+      if (r.unitMayRun && r.state === 'failed') {
+        if (s === 'inactive' || s === 'failed') {
+          r.unitMayRun = false;
+          recomputeMinimal();
+          changed();
+        }
+        continue;
+      }
+      if (r.state !== 'starting' && r.state !== 'running') continue;
       if (s === 'inactive' || s === 'failed' || s === 'deactivating') fail(app, r, 'died', false);
     }
     ensureWatch();
@@ -253,6 +274,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     r.startedAt = nowMs();
     r.error = null;
     r.startedBy = user.id;
+    r.unitMayRun = false;
     deps.audit({ userId: user.id, action: 'launcher.start', detail: { app: id } });
     recomputeMinimal();
     changed();
@@ -269,7 +291,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
 
   async function stop(id: string, user: SessionUser): Promise<void> {
     const { app, r } = lookup(id, user);
-    if (r.state === 'stopped' || r.state === 'failed' || r.state === 'stopping') return;
+    if (r.state === 'stopped' || (r.state === 'failed' && !r.unitMayRun) || r.state === 'stopping') return;
     r.gen += 1;
     const gen = r.gen;
     clearPoll(r);
@@ -305,8 +327,16 @@ export function createLauncher(deps: LauncherDeps): Launcher {
       }
       if (closed || r.state !== 'stopped') continue;
       if (s === 'active') {
-        r.state = 'running';
+        // The unit being active says nothing about the app: probe before calling it running.
+        const up = await deps.probe(app.port, app.health).catch(() => false);
+        if (closed || r.state !== 'stopped') continue;
         r.startedAt = nowMs();
+        if (up) r.state = 'running';
+        else {
+          r.gen += 1;
+          r.state = 'starting';
+          schedulePoll(app, r);
+        }
       } else if (s === 'activating') {
         r.gen += 1;
         r.state = 'starting';

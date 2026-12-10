@@ -43,7 +43,7 @@ export function parseApps(json: unknown): LauncherApp[] {
 export interface LauncherStoreDeps {
   get: (path: string) => Promise<unknown>;
   post: (path: string) => Promise<unknown>;
-  history: Pick<History, 'pushState' | 'replaceState' | 'back'>;
+  history: Pick<History, 'pushState' | 'replaceState'>;
   location: Pick<Location, 'pathname' | 'search' | 'hash'>;
   window: { addEventListener(type: 'popstate', fn: () => void): void };
 }
@@ -59,7 +59,6 @@ export function createLauncherStore(deps: LauncherStoreDeps) {
   let loaded = $state(false);
   let openId = $state<string | null>(read());
   const actionError = $state<Record<string, 'start' | 'stop'>>({});
-  let pushedOn: string | null = null;
   let seq = 0;
 
   const urlWith = (id: string | null): string => {
@@ -71,7 +70,6 @@ export function createLauncherStore(deps: LauncherStoreDeps) {
   };
   const sync = (): void => {
     openId = read();
-    if (!openId) pushedOn = null;
   };
   deps.window.addEventListener('popstate', sync);
 
@@ -116,20 +114,18 @@ export function createLauncherStore(deps: LauncherStoreDeps) {
     open(id: string): void {
       if (!ID_RE.test(id)) return;
       if (openId) deps.history.replaceState(null, '', urlWith(id));
-      else {
-        deps.history.pushState(null, '', urlWith(id));
-        pushedOn = deps.location.pathname;
-      }
+      else deps.history.pushState(null, '', urlWith(id));
       openId = id;
     },
+    /**
+     * Closes at once with replaceState, never history.back(): after the user navigated inside the app's iframe
+     * Back would only step the iframe (and a double click would leave the dashboard). The browser's own Back
+     * still closes the layer, through popstate.
+     */
     close(): void {
       if (!openId) return;
-      if (pushedOn === deps.location.pathname) deps.history.back(); // popstate updates the state
-      else {
-        deps.history.replaceState(null, '', urlWith(null));
-        openId = null;
-        pushedOn = null;
-      }
+      deps.history.replaceState(null, '', urlWith(null));
+      openId = null;
     },
     sync,
   };

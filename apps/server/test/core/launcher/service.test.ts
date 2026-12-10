@@ -78,7 +78,7 @@ const stateOf = (l: ReturnType<typeof setup>['launcher'], u: SessionUser, id = '
   l.list(u).find((a) => a.id === id)?.state;
 
 describe('launcher service', () => {
-  it('unknown id -> 404 and systemctl never called', async () => {
+  it('unknown id → 404 and systemctl never called', async () => {
     const t = setup();
     await expect(t.launcher.start('nope', admin)).rejects.toMatchObject({ code: 'not_found' });
     await expect(t.launcher.stop('../etc', admin)).rejects.toMatchObject({ code: 'not_found' });
@@ -112,7 +112,7 @@ describe('launcher service', () => {
     t.launcher.close();
   });
 
-  it('timeout -> failed, unit stopped, minimal mode restored, user notified', async () => {
+  it('timeout → failed, unit stopped, minimal mode restored, user notified', async () => {
     const t = setup();
     await t.launcher.start('skills', alice);
     await t.tick(31_000);
@@ -163,7 +163,7 @@ describe('launcher service', () => {
     expect(t.scheduler.setMinimal).not.toHaveBeenCalledWith(true);
   });
 
-  it('non-allowed member -> 403, and the app is not listed for them', async () => {
+  it('non-allowed member → 403, and the app is not listed for them', async () => {
     const t = setup();
     await expect(t.launcher.start('skills', bob)).rejects.toMatchObject({ code: 'forbidden' });
     await expect(t.launcher.stop('skills', bob)).rejects.toMatchObject({ code: 'forbidden' });
@@ -212,14 +212,47 @@ describe('launcher service', () => {
     expect(stateOf(t.launcher, alice)).toBe('stopped');
   });
 
-  it('adopts units that are already active, including minimal mode, and stop() clears timers', async () => {
+  it('adopts units that are already active only after a health probe, including minimal mode; close() clears timers', async () => {
     const t = setup([app('skills')], 'active');
+    t.probeResult.value = true;
     await t.launcher.adopt();
+    expect(t.probe).toHaveBeenCalledTimes(1);
     expect(stateOf(t.launcher, alice)).toBe('running');
     expect(t.minimal).toEqual([true]);
     expect(vi.getTimerCount()).toBeGreaterThan(0);
     t.launcher.close();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('an active unit that does not answer is adopted as starting and then polled', async () => {
+    const t = setup([app('skills')], 'active');
+    await t.launcher.adopt();
+    expect(stateOf(t.launcher, alice)).toBe('starting');
+    expect(t.minimal).toEqual([true]);
+    t.probeResult.value = true;
+    await t.tick(1000);
+    expect(stateOf(t.launcher, alice)).toBe('running');
+    t.launcher.close();
+  });
+
+  it('stop-failed keeps minimal mode and the watch until the unit is confirmed inactive', async () => {
+    const t = setup();
+    t.probeResult.value = true;
+    await t.launcher.start('skills', alice);
+    await t.tick(1000);
+    (t.systemctl.stop as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('timeout'));
+    await t.launcher.stop('skills', alice);
+    expect(t.launcher.list(alice)[0]).toMatchObject({ state: 'failed', error: 'stop-failed' });
+    expect(t.minimal.at(-1)).toBe(true);
+    await t.tick(15_000); // still active: nothing changes, the watch goes on
+    expect(t.minimal.at(-1)).toBe(true);
+    t.units.set('dashboard-app-skills.service', 'inactive');
+    await t.tick(15_000);
+    expect(t.minimal.at(-1)).toBe(false);
+    const before = (t.systemctl.isActive as ReturnType<typeof vi.fn>).mock.calls.length;
+    await t.tick(60_000);
+    expect((t.systemctl.isActive as ReturnType<typeof vi.fn>).mock.calls.length).toBe(before);
+    t.launcher.close();
   });
 
   it('adopts an activating unit as starting', async () => {
@@ -316,7 +349,9 @@ describe('launcher routes', () => {
     expect(t.systemctl.start).not.toHaveBeenCalled();
     expect((await server.inject({ method: 'POST', url, headers: h('alice') })).statusCode).toBe(204);
     expect(t.systemctl.start).toHaveBeenCalledTimes(1);
-    expect((await server.inject({ method: 'POST', url: '/api/launcher/skills/stop', headers: h('alice') })).statusCode).toBe(204);
+    expect((await server.inject({ method: 'POST', url: '/api/launcher/skills/stop', headers: h('alice') })).statusCode).toBe(202);
+    expect((await server.inject({ method: 'POST', url: '/api/launcher/nope/stop', headers: h('alice') })).statusCode).toBe(404);
+    expect((await server.inject({ method: 'POST', url: '/api/launcher/skills/stop', headers: h('bob') })).statusCode).toBe(403);
     t.launcher.close();
   });
 });

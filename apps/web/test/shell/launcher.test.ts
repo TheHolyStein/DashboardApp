@@ -69,7 +69,33 @@ describe('launcher menu', () => {
     expect(screen.getByRole('link', { name: 'Open without frame' }).getAttribute('href')).toBe('/apps/skills/');
 
     // "Dashboard" closes the layer and leaves the page below alone
+    const back = vi.spyOn(history, 'back');
     await user.click(screen.getByRole('button', { name: /Dashboard/ }));
+    await waitFor(() => expect(document.querySelector('iframe')).toBeNull());
+    expect(location.search).toBe('');
+    expect(back).not.toHaveBeenCalled(); // replaceState, so a navigated iframe cannot swallow the close
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Apps' })));
+    back.mockRestore();
+  });
+
+  it('the list is fetched once on mount and again only when core:launcher changes', async () => {
+    const t = makeStore([app()]);
+    render(Launcher, { props: { store: t.store } });
+    await screen.findByRole('button', { name: 'Apps' });
+    expect(t.get).toHaveBeenCalledTimes(1);
+    announce();
+    await waitFor(() => expect(t.get).toHaveBeenCalledTimes(2));
+  });
+
+  it('browser Back (popstate) closes the layer', async () => {
+    const t = makeStore([app({ state: 'running' })]);
+    const user = userEvent.setup();
+    render(Launcher, { props: { store: t.store } });
+    await user.click(await screen.findByRole('button', { name: 'Apps' }));
+    await user.click(screen.getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(document.querySelector('iframe')).not.toBeNull());
+    history.replaceState(null, '', '/');
+    window.dispatchEvent(new PopStateEvent('popstate'));
     await waitFor(() => expect(document.querySelector('iframe')).toBeNull());
   });
 

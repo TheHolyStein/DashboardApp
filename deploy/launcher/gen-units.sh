@@ -31,7 +31,13 @@ launcher_render() {
 launcher_check_user() {
   local user="$1" entry uid gecos
   entry="$(getent passwd "$user" 2>/dev/null || true)"
-  [ -n "$entry" ] || return 0
+  if [ -z "$entry" ]; then
+    # useradd --user-group would fail or share a foreign group: refuse a name whose group already exists
+    if [ -n "$(getent group "$user" 2>/dev/null || true)" ]; then
+      die "launcher.yaml: a group named '$user' already exists; use another user name. Nothing was changed."
+    fi
+    return 0
+  fi
   uid="$(printf '%s' "$entry" | cut -d: -f3)"
   gecos="$(printf '%s' "$entry" | cut -d: -f5)"
   if [ "$uid" -ge 1000 ] 2>/dev/null; then
@@ -50,6 +56,23 @@ launcher_remove_file() {
   run rm -f -- "$f"
   CHANGED=1
   LAUNCHER_REMOVED=1
+}
+
+# The server reads launcher.yaml once at start (access lists, app list). Remember which file content the running
+# server was started with; when it differs, set UNITS_CHANGED so install.sh restarts dashboard.service.
+launcher_track_config() {
+  local yaml="$1" marker sum
+  marker="$(rp "$CONF_DIR_ABS/launcher.applied")"
+  if [ -f "$yaml" ]; then
+    sum="$(sha256sum <"$yaml" | cut -d' ' -f1)"
+    printf '%s\n' "$sum" >"$TMP_DIR/launcher.applied"
+    install_file "$TMP_DIR/launcher.applied" "$marker" 0644 root root
+    [ "$FILE_CHANGED" = 1 ] && UNITS_CHANGED=1
+  elif [ -f "$marker" ]; then
+    launcher_remove_file "$marker"
+    UNITS_CHANGED=1
+  fi
+  return 0
 }
 
 gen_launcher_units() {
@@ -138,6 +161,8 @@ gen_launcher_units() {
     case "$keep_ids" in *" $id "*) continue ;; esac
     launcher_remove_file "$f"
   done
+
+  launcher_track_config "$yaml"
 
   if [ "$unit_changed" = 1 ]; then
     # UNITS_CHANGED is not set: it restarts dashboard.service, which a launcher app change does not need.

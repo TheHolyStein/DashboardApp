@@ -45,7 +45,7 @@ Caddy runs with `admin off`: apply Caddyfile changes with `systemctl restart cad
 
 ## Launcher apps
 
-If `/etc/dashboard/launcher.yaml` exists (example: `config/launcher.example.yaml`), `install.sh` validates it with `node apps/server/dist/cli.js launcher:render` before changing anything, then `deploy/launcher/gen-units.sh` creates the app users, installs one systemd unit, start script and Caddy snippet per app plus one polkit rule (`/etc/polkit-1/rules.d/90-dashboard-launcher.rules`), and removes the files of apps that are gone. Changing the file takes effect by re-running `install.sh`. Details, security notes and troubleshooting: `docs/ops/launcher.md`. Its tests are `deploy/test/launcher.bats`.
+If `/etc/dashboard/launcher.yaml` exists (example: `config/launcher.example.yaml`), `install.sh` validates it with `node apps/server/dist/cli.js launcher:render` as the first part of step 10, so an invalid file stops the install before any systemd unit, Caddy or firewall change (the build, backup and migrations of that run have already happened); then `deploy/launcher/gen-units.sh` creates the app users, installs one systemd unit, start script and Caddy snippet per app plus one polkit rule (`/etc/polkit-1/rules.d/90-dashboard-launcher.rules`), and removes the files of apps that are gone. Changing the file takes effect by re-running `install.sh`, which also restarts `dashboard.service` when the file's content changed (the server reads it at start). Details, security notes and troubleshooting: `docs/ops/launcher.md`. Its tests are `deploy/test/launcher.bats`.
 
 ## Running the tests
 

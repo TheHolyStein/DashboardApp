@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { t } from '../../lib/i18n.js';
 
-  let { id, name, onClose }: { id: string; name: string; onClose: () => void } = $props();
+  let { id, name, onClose, returnFocus }: { id: string; name: string; onClose: () => void; returnFocus: () => HTMLElement | null } = $props();
 
   const uid = $props.id();
   const src = $derived(`/apps/${id}/`);
@@ -16,7 +16,9 @@
     if (!el.open) el.showModal();
     return () => {
       if (el.open) el.close();
-      if (previous?.isConnected && previous !== document.body) previous.focus();
+      const target = returnFocus();
+      if (target?.isConnected) target.focus();
+      else if (previous?.isConnected && previous !== document.body) previous.focus();
       else document.querySelector<HTMLElement>('[data-focus-fallback]')?.focus();
     };
   });

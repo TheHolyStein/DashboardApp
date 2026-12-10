@@ -97,7 +97,7 @@ EOS
   grep -qxF 'MemoryMax=1G' "$u"
   grep -qxF 'NoNewPrivileges=yes' "$u"
   grep -qxF 'Restart=no' "$u"
-  grep -qxF 'npm run start' "$ROOT/usr/local/lib/dashboard-launcher/skills.start.sh"
+  grep -qxF 'exec npm run start' "$ROOT/usr/local/lib/dashboard-launcher/skills.start.sh"
   grep -q 'reverse_proxy 127.0.0.1:3000' "$ROOT/etc/caddy/dashboard-apps/skills.caddy"
   grep -q '^useradd .*--shell /usr/sbin/nologin .*skills$' "$CALLS"
   grep -q '^systemctl daemon-reload' "$CALLS"
@@ -218,5 +218,49 @@ EOS
   DASH_DRY_RUN=1 DASH_ROOT="$ROOT" PATH="$BIN:$PATH" DASH_LAUNCHER_RENDER="$RENDER" run bash "$DEPLOY/launcher/gen-units.sh"
   [ "$status" -eq 0 ]
   [[ "$output" == *"+ useradd"* ]]
+  [ -z "$(ls "$(UNIT_DIR)")" ]
+}
+
+# Source gen-units.sh the way install.sh does and report the flags it sets.
+gen_flags() {
+  DASH_ROOT="$ROOT" PATH="$BIN:$PATH" DASH_LAUNCHER_RENDER="$RENDER" DEPLOY="$DEPLOY" \
+    run bash -c '. "$DEPLOY/lib/common.sh"; APP_DIR=/nonexistent; CADDY_CHANGED=0; UNITS_CHANGED=0
+      . "$DEPLOY/launcher/gen-units.sh"; gen_launcher_units; echo "FLAGS units=$UNITS_CHANGED caddy=$CADDY_CHANGED"'
+}
+
+@test "a change to launcher.yaml alone makes install restart the dashboard" {
+  fake_render
+  echo 'apps: []' >"$YAML"
+  gen_flags
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"FLAGS units=1"* ]]
+  gen_flags
+  [[ "$output" == *"FLAGS units=0"* ]]
+  echo '# allowedUsers changed' >>"$YAML"
+  gen_flags
+  [[ "$output" == *"FLAGS units=1"* ]]
+  gen_flags
+  [[ "$output" == *"FLAGS units=0"* ]]
+  rm "$YAML"
+  gen_flags
+  [[ "$output" == *"FLAGS units=1"* ]]
+  gen_flags
+  [[ "$output" == *"FLAGS units=0"* ]]
+}
+
+@test "no launcher.yaml and nothing installed does not restart the dashboard" {
+  fake_render
+  gen_flags
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"FLAGS units=0"* ]]
+}
+
+@test "a user name whose group already exists is refused" {
+  fake_render
+  echo 'apps: []' >"$YAML"
+  stub getent 'case "$1" in group) [ "$2" = fake ] && echo "fake:x:500:" ;; passwd) exit 2 ;; esac'
+  gen
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"group"* ]]
   [ -z "$(ls "$(UNIT_DIR)")" ]
 }

@@ -1,6 +1,6 @@
 <!-- App launcher menu (plan 08): lists the user's apps with their state; renders nothing when there are none. -->
 <script lang="ts">
-  import { onMount, tick, type Component } from 'svelte';
+  import { tick, type Component } from 'svelte';
   import { stream } from '../lib/stream.svelte.js';
   import { t } from '../lib/i18n.js';
   import Confirm from './Confirm.svelte';
@@ -30,7 +30,7 @@
   });
 
   // The full-screen layer is a separate chunk, fetched when an app is opened.
-  let Layer = $state.raw<Component<{ id: string; name: string; onClose: () => void }> | null>(null);
+  let Layer = $state.raw<Component<{ id: string; name: string; onClose: () => void; returnFocus: () => HTMLElement | null }> | null>(null);
   const openApp = $derived(store.apps.find((a) => a.id === store.openId && a.state === 'running'));
   $effect(() => {
     if (!openApp || Layer) return;
@@ -74,7 +74,6 @@
     close();
     store.open(a.id);
   }
-  onMount(() => void store.refresh());
 </script>
 
 <svelte:document onclick={onDocClick} />
@@ -87,7 +86,6 @@
       class="icon"
       aria-expanded={menuOpen}
       aria-controls={panelId}
-      aria-haspopup="true"
       aria-label={t('launcher.menu', 'Apps')}
       onclick={() => (menuOpen = !menuOpen)}
     >
@@ -156,7 +154,7 @@
 {/if}
 
 {#if openApp && Layer}
-  <Layer id={openApp.id} name={openApp.name} onClose={() => store.close()} />
+  <Layer id={openApp.id} name={openApp.name} onClose={() => store.close()} returnFocus={() => button} />
 {/if}
 
 <style>

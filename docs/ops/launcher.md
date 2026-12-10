@@ -4,7 +4,7 @@ The launcher starts and stops separately installed apps (for example the Skills 
 
 ## Read this first: an app shares the dashboard's origin
 
-An app is served at `https://<your-host>/apps/<id>/`, which is the same origin as the dashboard. Its JavaScript therefore runs with the rights of whoever opens it: it can call the dashboard's API as that user. The proxy keeps the dashboard's session cookie and any `Authorization` header away from the app and renames a `dash_sid` cookie that an app tries to set, but that does not stop script running in the page. **Only add apps you trust.**
+An app is served at `https://<your-host>/apps/<id>/`, which is the same origin as the dashboard. Its JavaScript therefore runs with the rights of whoever opens it: it can call the dashboard's API as that user. The proxy keeps the dashboard's session cookie value and any `Authorization` header away from the app, and renames a `dash_sid` cookie that an app tries to set (also with spaces or tabs around the name, or in other letter case), but that does not stop script running in the page. **Only add apps you trust.**
 
 Access is checked on every request: Caddy asks the dashboard (`/api/launcher/<id>/access`) before proxying. Without a session the answer is 401, for a user who may not use the app 403. Admins may use every app; for everyone else the app's `allowedUsers` list names the handles or names that may (empty means admins only).
 
@@ -27,7 +27,7 @@ Access is checked on every request: Caddy asks the dashboard (`/api/launcher/<id
        name: Skills App
        icon: launch
        workdir: /opt/skills-app     # where the app lives; it may write only here
-       start: npm run start         # run by /bin/sh as the app's own user, in workdir
+       start: npm run start         # run by /bin/sh as the app's own user, in workdir, as `exec <start>`: give one command; for several steps put them in a script and name the script here
        stop: ""                     # empty = SIGTERM to the unit
        port: 3000                   # the app must listen on 127.0.0.1:<port>
        health: /                    # polled on 127.0.0.1:<port>; any status below 500 = ready
@@ -41,13 +41,13 @@ Access is checked on every request: Caddy asks the dashboard (`/api/launcher/<id
    ```
 
 3. Put the app in `workdir` (the installer does not create or fill it) and make sure the app's user can read it.
-4. Run the installer again. The file is validated first; if anything is wrong the installer stops and prints the reasons, before changing anything.
+4. Run the installer again. The file is validated first; if anything is wrong the installer stops and prints the reasons before any systemd unit, Caddy or firewall change (the build, backup and migrations of that run have already happened).
 
    ```sh
    sudo /opt/dashboard/deploy/install.sh
    ```
 
-Every change to `launcher.yaml` takes effect only through the installer. It writes one systemd unit (`dashboard-app-<id>.service`), the root-owned start script, a Caddy snippet and a polkit rule per app, restarts Caddy when a snippet changed, and removes the files of apps that are no longer listed (their units are stopped first). The system users are kept. A unit that is running keeps running with its old definition until you stop and start it from the launcher.
+Every change to `launcher.yaml` takes effect only through the installer (it also restarts the dashboard service when the file changed, so access lists and the app list apply at once). It writes one systemd unit (`dashboard-app-<id>.service`), the root-owned start script, a Caddy snippet and a polkit rule per app, restarts Caddy when a snippet changed, and removes the files of apps that are no longer listed (their units are stopped first). The system users are kept. A unit that is running keeps running with its old definition until you stop and start it from the launcher.
 
 ### Rules the installer enforces
 
@@ -63,7 +63,7 @@ The `start` and `stop` commands are written to `/usr/local/lib/dashboard-launche
 
 - It listens on `127.0.0.1` (not `0.0.0.0`) on the configured port, and answers the `health` path with a status below 500 once ready.
 - It works under the path prefix `/apps/<id>/`. Either it supports a base path itself (set `stripPrefix: false` and make it serve under `/apps/<id>/`), or it serves from `/` and you leave `stripPrefix: true`; then its own absolute links (`/static/app.js`) would point at the dashboard, so use relative links or configure its base path. A request to `/apps/<id>` is redirected to `/apps/<id>/`.
-- It does not need to run as root and only writes below `workdir` (the unit uses `ProtectSystem=strict` and `ReadWritePaths=<workdir>`; `/tmp` is private to the app).
+- It does not need to run as root and only writes below `workdir` (the unit uses `ProtectSystem=strict` and `ReadWritePaths=<workdir>`; `/tmp` is private to the app; home directories are inaccessible, or read-only when `workdir` is under `/home`).
 - It starts within `startTimeoutSec`; otherwise the launcher stops it and reports a failure.
 
 ## Using it
@@ -85,7 +85,7 @@ The proxy removes `X-Frame-Options` from the app's responses. If the app sends a
 | Start stays "Starting" and then fails | `journalctl -u dashboard-app-<id>` for the app's own output; check that it listens on 127.0.0.1 on the configured port and that `health` answers below 500. |
 | Unit fails immediately with status 226 (namespace) | `workdir` does not exist. Create it, then start again. |
 | Start does nothing, dashboard log shows "launcher: start failed" | polkit: `systemctl status polkit` (package `polkitd`), and `/etc/polkit-1/rules.d/90-dashboard-launcher.rules` must list the unit. Re-run the installer. |
-| `/apps/<id>/` shows 502 | The app is not running or listens on another port. |
+| `/apps/<id>/` shows "App unavailable (502)" | The app is not running (or still starting) or listens on another port. |
 | `/apps/<id>/` shows 401 or 403 | No dashboard session (open the dashboard first), or your user may not use the app. |
 | Page loads but styles or scripts are missing | The app uses absolute paths and needs `stripPrefix` or a base path (see above). |
 | App changed in `launcher.yaml` has no effect | Re-run `install.sh`, then stop and start the app from the launcher. |

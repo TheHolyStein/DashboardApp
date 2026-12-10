@@ -14,7 +14,7 @@ import { createLauncher, createSystemctl } from './service.js';
 export function probeLoopback(port: number, path: string): Promise<boolean> {
   return new Promise((resolve) => {
     const req = get({ host: '127.0.0.1', port, path, timeout: 2000, agent: false }, (res) => {
-      res.resume();
+      res.destroy(); // only the status matters; never read the body
       resolve((res.statusCode ?? 500) < 500);
     });
     req.on('timeout', () => req.destroy());
