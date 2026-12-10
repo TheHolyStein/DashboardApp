@@ -95,8 +95,9 @@ function skipAhead(master: ResourceEvent, fromMs: number): ICAL.Time {
   const steps = Math.floor((fromMs - marginMs - wallMsOf(t0)) / stepMs);
   if (steps <= 0) return t0;
   const t = t0.clone();
-  // adjust() moves the wall-clock fields by whole days and hours and resets the time's cached state. addDuration()
-  // leaves a stale day-of-week behind, which the iterator then reads (it put weekly series on the wrong weekday).
+  // adjust() moves the wall-clock fields by whole days and hours and normalises them. addDuration() left them
+  // unnormalised (day 3000 of a month and so on), and the day of the week the iterator computed from those fields
+  // was wrong (it put weekly series on the wrong weekday).
   const hours = rule.freq === 'HOURLY' ? steps * interval : 0;
   const days = rule.freq === 'HOURLY' ? 0 : steps * interval * (rule.freq === 'WEEKLY' ? 7 : 1);
   t.adjust(days + Math.floor(hours / 24), hours % 24, 0, 0);
@@ -139,9 +140,23 @@ function* instances(master: ResourceEvent, stopMs: number, fromMs = Number.NEGAT
     yield { startMs: master.startMs, key: '' };
     return;
   }
-  const it = new ICAL.RecurExpansion({ component: master.vevent, dtstart: Number.isFinite(fromMs) && !info?.noSkip ? skipAhead(master, fromMs) : t0 });
+  // Parsing refuses the rules ical.js cannot expand; should one still throw, the series ends here instead of taking
+  // the whole range read (all calendars of the viewer) down with it.
+  let it: ICAL.RecurExpansion;
+  try {
+    it = new ICAL.RecurExpansion({ component: master.vevent, dtstart: Number.isFinite(fromMs) && !info?.noSkip ? skipAhead(master, fromMs) : t0 });
+  } catch {
+    if (info) info.truncated = true;
+    return;
+  }
   for (let steps = 0; steps < MAX_STEPS; steps++) {
-    const t = it.next();
+    let t: ICAL.Time | null;
+    try {
+      t = it.next();
+    } catch {
+      if (info) info.truncated = true;
+      return;
+    }
     if (!t) return;
     const startMs = startOf(t);
     // Wall-clock order and UTC order differ by at most the DST shift; one day of slack is plenty.
@@ -201,7 +216,8 @@ export function expand(events: StoredEvent[], from: Date, to: Date, max: number 
 
     if (master && !master.cancelled) {
       const duration = master.endMs - master.startMs;
-      for (const inst of instances(master, toMs, fromMs, info)) {
+      // an instance that started up to one duration before the window still overlaps it: skip ahead no further
+      for (const inst of instances(master, toMs, fromMs - duration, info)) {
         if (inst.key !== '' && overridden.has(inst.key)) continue;
         const endMs = inst.startMs + duration;
         if (inWindow(inst.startMs, endMs, master.parsed.timeZone === 'floating')) {

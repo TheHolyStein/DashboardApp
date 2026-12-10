@@ -104,3 +104,13 @@ describe('a restart inside the debounce window', () => {
     await vi.waitFor(async () => expect(await dav.host.store.get('reconcilePending')).toBeUndefined(), { timeout: 3000 });
   });
 });
+
+describe('an unreadable pending marker', () => {
+  it('does not stop the module from starting', async () => {
+    const dav = await davSetup();
+    const spy = vi.spyOn(dav.host.store, 'get').mockRejectedValueOnce(new Error('disk I/O error'));
+    await expect(server.setup!(dav.host)).resolves.toBeUndefined();
+    expect(spy).toHaveBeenCalledWith('reconcilePending');
+    await server.teardown!(dav.host);
+  });
+});

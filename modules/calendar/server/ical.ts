@@ -88,11 +88,63 @@ function invalid(message: string): DashError {
   return new DashError('invalid', message);
 }
 
-/** A per-resource limit (rule frequency, COUNT, component or date-list caps). A feed import skips such a resource; local writes reject it. */
+/** A per-resource limit (rule frequency, COUNT, a rule ical.js cannot expand, component or date-list caps). A feed import skips such a resource; local writes reject it. */
 export class ResourceLimitError extends DashError {
   readonly limit = true;
   constructor(message: string) {
     super('invalid', message);
+  }
+}
+
+const BY_RANGES: Record<string, [number, number, boolean]> = {
+  // part: [lowest absolute value, highest absolute value, negative values allowed]
+  BYSECOND: [0, 60, false],
+  BYMINUTE: [0, 59, false],
+  BYHOUR: [0, 23, false],
+  BYMONTHDAY: [1, 31, true],
+  BYYEARDAY: [1, 366, true],
+  BYWEEKNO: [1, 53, true],
+  BYMONTH: [1, 12, false],
+  BYSETPOS: [1, 366, true],
+};
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * Refuses rules that RFC 5545 forbids and rules ical.js cannot expand. ical.js 2 loops forever inside one `next()`
+ * (no iteration cap can stop it) for an HOURLY or DAILY rule whose BYMONTH / BYMONTHDAY filter never matches, for a
+ * negative BYMONTHDAY in those rules, for BYWEEKNO outside YEARLY and for an ordinal BYDAY ("1MO") below MONTHLY;
+ * BYYEARDAY outside YEARLY and out-of-range values throw during expansion instead.
+ */
+export function checkRule(rule: ICAL.Recur): void {
+  const freq = rule.freq;
+  const part = (name: string): unknown[] => rule.getComponent(name) as unknown[];
+  for (const [name, [lo, hi, negative]] of Object.entries(BY_RANGES)) {
+    for (const v of part(name)) {
+      const n = typeof v === 'number' ? v : Number.NaN;
+      if (!Number.isInteger(n) || Math.abs(n) < lo || Math.abs(n) > hi || (n < 0 && !negative) || (n === 0 && lo > 0)) throw new ResourceLimitError(`bad RRULE: ${name} value ${String(v)}`);
+    }
+  }
+  if (part('BYWEEKNO').length > 0 && freq !== 'YEARLY') throw new ResourceLimitError('bad RRULE: BYWEEKNO is only allowed with FREQ=YEARLY');
+  if (part('BYYEARDAY').length > 0 && freq !== 'YEARLY') throw new ResourceLimitError('RRULE BYYEARDAY is only supported with FREQ=YEARLY');
+  if (part('BYMONTHDAY').length > 0 && freq === 'WEEKLY') throw new ResourceLimitError('bad RRULE: BYMONTHDAY is not allowed with FREQ=WEEKLY');
+  const byday = part('BYDAY').map(String);
+  if (byday.some((d) => !/^[+-]?\d{0,2}(MO|TU|WE|TH|FR|SA|SU)$/.test(d))) throw new ResourceLimitError('bad RRULE: BYDAY');
+  const ordinal = byday.filter((d) => /\d/.test(d));
+  if (ordinal.length > 0) {
+    if (freq !== 'MONTHLY' && freq !== 'YEARLY') throw new ResourceLimitError('bad RRULE: a numbered BYDAY is only allowed with FREQ=MONTHLY or YEARLY');
+    const limit = freq === 'MONTHLY' || part('BYMONTH').length > 0 ? 5 : 53;
+    if (ordinal.some((d) => {
+      const n = Math.abs(Number.parseInt(d, 10));
+      return n === 0 || n > limit;
+    })) throw new ResourceLimitError('bad RRULE: BYDAY number out of range');
+    // ical.js can loop forever on a numbered BYDAY combined with BYSETPOS (two ways of saying "the n-th")
+    if (part('BYSETPOS').length > 0) throw new ResourceLimitError('RRULE BYSETPOS together with a numbered BYDAY is not supported');
+  }
+  if (freq === 'HOURLY' || freq === 'DAILY') {
+    const monthDays = part('BYMONTHDAY') as number[];
+    if (monthDays.some((d) => d < 0)) throw new ResourceLimitError(`RRULE BYMONTHDAY below zero is only supported with FREQ=MONTHLY or YEARLY`);
+    const months = (part('BYMONTH') as number[]).length > 0 ? (part('BYMONTH') as number[]) : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    if (monthDays.length > 0 && !months.some((m) => monthDays.some((d) => d <= (DAYS_IN_MONTH[m - 1] ?? 0)))) throw new ResourceLimitError('bad RRULE: BYMONTH and BYMONTHDAY never match');
   }
 }
 
@@ -254,6 +306,16 @@ function readEvent(ve: ICAL.Component): ResourceEvent {
     if (!(rruleValue instanceof ICAL.Recur) || !rruleValue.freq) throw invalid('bad RRULE');
     // A rule that fires every minute or second gives no useful calendar and costs seconds to expand.
     if (rruleValue.freq === 'SECONDLY' || rruleValue.freq === 'MINUTELY') throw new ResourceLimitError('RRULE frequencies below hourly are not supported');
+    checkRule(rruleValue);
+    // ical.js refuses some combinations only when it starts expanding (BYYEARDAY with BYMONTH, BYWEEKNO with
+    // BYMONTHDAY, ...): try the first instances now, so such a rule is refused here and not met by every range read.
+    try {
+      const it = new ICAL.RecurExpansion({ component: ve, dtstart });
+      it.next();
+      it.next();
+    } catch (e) {
+      throw new ResourceLimitError(`bad RRULE: ${e instanceof Error ? e.message : 'cannot be expanded'}`);
+    }
     if (rruleValue.count != null && rruleValue.count > MAX_RRULE_COUNT) throw new ResourceLimitError(`RRULE COUNT is limited to ${MAX_RRULE_COUNT}`);
     rrule = rruleValue.toString();
   }

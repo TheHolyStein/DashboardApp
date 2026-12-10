@@ -170,7 +170,12 @@ function createServer() {
     async setup(host) {
       views = createViews(host);
       // Writes that were marked but not yet reconciled when the server last stopped: one full run, right after start.
-      if ((await host.store.get<boolean>(PENDING_KEY)) === true) {
+      const pending = await host.store.get<boolean>(PENDING_KEY).catch((err: unknown) => {
+        // an unreadable marker must not stop the module; the next derive job reconciles anyway
+        host.log.error('calendar: could not read the pending-reconcile marker', { err: String(err) });
+        return undefined;
+      });
+      if (pending === true) {
         pendingStored = host;
         const seen = generation;
         startTimer = setTimeout(() => {
