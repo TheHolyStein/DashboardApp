@@ -43,6 +43,10 @@ Caddy runs with `admin off`: apply Caddyfile changes with `systemctl restart cad
 
 `sudo /opt/dashboard/deploy/doctor.sh [--json]` loads `/etc/dashboard/env` (plain `KEY=value` lines only) and runs `node apps/server/dist/cli.js doctor` as the `dashboard` user. As root it also reads `ufw status` and passes it on, because the service user cannot. It changes nothing and exits 1 if any check is FAIL. The checks and thresholds are in `apps/server/src/core/doctor.ts`; the guides for the owner are in `docs/ops/`.
 
+## Launcher apps
+
+If `/etc/dashboard/launcher.yaml` exists (example: `config/launcher.example.yaml`), `install.sh` validates it with `node apps/server/dist/cli.js launcher:render` before changing anything, then `deploy/launcher/gen-units.sh` creates the app users, installs one systemd unit, start script and Caddy snippet per app plus one polkit rule (`/etc/polkit-1/rules.d/90-dashboard-launcher.rules`), and removes the files of apps that are gone. Changing the file takes effect by re-running `install.sh`. Details, security notes and troubleshooting: `docs/ops/launcher.md`. Its tests are `deploy/test/launcher.bats`.
+
 ## Running the tests
 
 The bats tests need root and Debian tooling, so they run in a container (from the repository root):
