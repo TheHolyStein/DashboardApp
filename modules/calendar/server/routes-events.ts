@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { DashError, type HostServices, type ModuleDb, type ModuleRouter, type UserId } from '@dash/contract';
 import { newId } from '@dash/module-kit';
 import { accessLevel, effectiveRight, getCalendar } from './calendars.js';
+import { CHORES_ID, choreEvents, choresEnabled } from './chores.js';
 import {
   CreateBody,
   DeleteFields,
@@ -194,7 +195,12 @@ export function registerEventRoutes(r: ModuleRouter, host: HostServices, afterWr
       log: host.log,
       ...(timeZone === undefined ? {} : { timeZone }),
     });
-    return { events: seen.map((s) => s.dto) };
+    const out = seen.map((s) => s.dto);
+    if ((ids.length === 0 || ids.includes(CHORES_ID)) && (await choresEnabled(host))) {
+      out.push(...choreEvents(db, req.user.id, new Date(req.query.from), new Date(req.query.to)));
+      out.sort((x, y) => (x.startUtc < y.startUtc ? -1 : x.startUtc > y.startUtc ? 1 : 0));
+    }
+    return { events: out };
   });
 
   r.post('/events', { level: 'edit', body: CreateBody }, async (req) => {

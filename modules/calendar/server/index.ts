@@ -17,6 +17,7 @@ import {
   type ShareLevel,
 } from './calendars.js';
 import { handleDav } from './caldav/router.js';
+import { CHORES_ID, CHORES_NAME, choresEnabled, recordSummary } from './chores.js';
 import { reconcile } from './derive.js';
 import { announce, createViews, fireReminders, publishViews, type Views } from './reminders.js';
 import { migrations } from './migrations.js';
@@ -125,6 +126,12 @@ function createServer() {
         if (changes.length > 0) await afterWrite(host, changes);
       },
     },
+    on: {
+      'todo.day.summary': (payload, host) => {
+        recordSummary(host.store.db, host.now(), payload);
+        return Promise.resolve();
+      },
+    },
     routes(r, host) {
       const db = host.store.db;
       // CalDAV: the core mounts these prefixes (manifest.rootMounts) and authenticates with an app password.
@@ -151,9 +158,14 @@ function createServer() {
         return undefined;
       });
 
-      r.get('/calendars', { level: 'view' }, (req) => {
+      r.get('/calendars', { level: 'view' }, async (req) => {
         ensurePersonal(db, req.user.id, host.now());
-        return { calendars: visibleCalendars(db, req.user.id).map((c) => toCalendarDto(host, c, req.user.id)) };
+        const calendars = visibleCalendars(db, req.user.id).map((c) => toCalendarDto(host, c, req.user.id));
+        // Optional virtual calendar fed by todo.day.summary; read-only, own data only, never offered over CalDAV.
+        if (await choresEnabled(host)) {
+          calendars.push({ id: CHORES_ID, name: CHORES_NAME, color: '#10b981', kind: 'subscription', sourceUrl: null, ownerId: req.user.id, access: 'view', shares: null });
+        }
+        return { calendars };
       });
 
       r.post('/calendars', { level: 'edit', body: NewCalendar }, (req) => {

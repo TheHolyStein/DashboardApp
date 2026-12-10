@@ -102,4 +102,14 @@ export const migrations: Migration[] = [
     up: `ALTER TABLE m_calendar_changes ADD COLUMN shared_before INTEGER NOT NULL DEFAULT 1;
       ALTER TABLE m_calendar_changes ADD COLUMN creator_id TEXT NOT NULL DEFAULT '';`,
   },
+  {
+    id: 5,
+    // The latest todo.day.summary per user and date (chores only), for the optional virtual "Chores" calendar.
+    up: `CREATE TABLE m_calendar_chores (
+        user_id TEXT NOT NULL,
+        date TEXT NOT NULL,
+        items_json TEXT NOT NULL,
+        PRIMARY KEY (user_id, date)
+      );`,
+  },
 ];
