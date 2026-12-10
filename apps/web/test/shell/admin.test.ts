@@ -75,12 +75,12 @@ describe('admin sections', () => {
   it('admins see all sections', async () => {
     signIn({ role: 'admin' });
     settingsArea.show('about');
-    server.use(http.get('/api/health', () => HttpResponse.json({ ok: true, version: '1.2.3', contract: 4 })));
+    server.use(http.get('/api/health', () => HttpResponse.json({ ok: true, version: '1.2.3', contract: 5 })));
     render(SettingsArea);
     const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
     expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Account', 'Appearance', 'Pages', 'Notifications', 'Users', 'Permissions', 'Modules', 'Automations', 'About']);
     expect(await screen.findByText('App version 1.2.3')).toBeTruthy();
-    expect(screen.getByText('Contract version 4')).toBeTruthy();
+    expect(screen.getByText('Contract version 5')).toBeTruthy();
     expect(within(nav).getByRole('button', { name: 'About' }).getAttribute('aria-current')).toBe('page');
   });
 

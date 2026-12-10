@@ -48,6 +48,8 @@ export interface Scheduler {
   syncInstances(moduleId: ModuleId): void;
   markViewed(instanceIds: InstanceId[], at: Date): void;
   setMinimal(on: boolean): void;
+  /** The internet is back: overdue jobs and jobs in failure backoff get a next run spread over at most 60 s (never later than before). */
+  recover(): void;
   runNow(moduleId: ModuleId, job: string, instanceId?: InstanceId): Promise<void>;
   status(): Array<{
     moduleId: ModuleId;

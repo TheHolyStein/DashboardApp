@@ -18,6 +18,12 @@ describe('Tile', () => {
     expect(screen.getByText('Stale')).toBeTruthy();
   });
 
+  it('offlineSince shows "Offline since" instead of the stale badge', () => {
+    render(Tile, { props: { title: 'Weather', stale: true, offlineSince: '2026-11-14T11:55:00Z', now: NOW, children: text('body') } });
+    expect(screen.queryByText('Stale')).toBeNull();
+    expect(screen.getByText(/^Offline since /)).toBeTruthy();
+  });
+
   it('shows header, body and freshness footer only with updatedAt', () => {
     const a = render(Tile, { props: { title: 'Clock', updatedAt: '2026-11-14T11:55:00Z', now: NOW, children: text('body') } });
     expect(screen.getByRole('heading', { name: 'Clock' })).toBeTruthy();

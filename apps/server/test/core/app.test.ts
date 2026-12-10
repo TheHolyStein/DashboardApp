@@ -41,13 +41,13 @@ async function make(webDir?: string): Promise<FastifyInstance> {
 }
 
 describe('app', () => {
-  it('GET /api/health → {ok:true, contract:4}', async () => {
+  it('GET /api/health → {ok:true, contract:5}', async () => {
     const app = await make();
     const res = await app.inject({ url: '/api/health' });
     expect(res.statusCode).toBe(200);
     const body = res.json<{ ok: boolean; contract: number; version: unknown }>();
     expect(body.ok).toBe(true);
-    expect(body.contract).toBe(4);
+    expect(body.contract).toBe(5);
     expect(typeof body.version).toBe('string');
   });
 

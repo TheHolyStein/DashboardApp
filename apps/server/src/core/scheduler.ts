@@ -353,6 +353,27 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     arm();
   }
 
+  /**
+   * The internet is back: overdue jobs and jobs waiting out a failure backoff (up to an hour after an outage)
+   * are spread over at most 60 s. A job is never moved later than it already was.
+   */
+  function recover(): void {
+    const t = nowMs();
+    for (const e of entries.values()) {
+      if (e.running || e.queued || e.nextAt === null) continue;
+      const overdue = e.nextAt <= t;
+      if (!overdue && e.failures === 0) continue;
+      const spread = t + spreadMs(e.spec);
+      e.nextAt = overdue ? spread : Math.min(e.nextAt, spread);
+      try {
+        persist(e);
+      } catch (err) {
+        log?.error({ module: e.mod.id, job: e.spec.name, err: String(err) }, 'job state write failed');
+      }
+    }
+    arm();
+  }
+
   function runNow(moduleId: ModuleId, job: string, instanceId?: InstanceId): Promise<void> {
     const usable = [...entries.values()].filter(
       (e) =>
@@ -419,5 +440,5 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     }));
   }
 
-  return { register, syncInstances, markViewed, setMinimal, runNow, status, start, stop };
+  return { register, syncInstances, markViewed, setMinimal, recover, runNow, status, start, stop };
 }

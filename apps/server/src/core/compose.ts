@@ -21,7 +21,7 @@ import { createScheduler } from './scheduler.js';
 import type { CoreFeature, FeatureDeps } from './features.js';
 import { createLauncherFeature } from './launcher/index.js';
 import { createLinksFeature } from './links/index.js';
-import { createOfflineState } from './offline.js';
+import { createOfflineState, type OfflineState } from './offline.js';
 import { createPushFeature } from './push/index.js';
 import { migrateConfigSecrets } from './config-secrets.js';
 import { createSecretsFactory, loadSecretKey } from './secrets.js';
@@ -96,6 +96,7 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
 
   // `stream` needs snapshots and auth, while snapshots and notifications need `stream` when they fire.
   let stream: StreamService;
+  let offlineRef: OfflineState | undefined;
   const bus = createBus({ manifests, logger });
   const snapshots = createSnapshots({
     db,
@@ -103,6 +104,7 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
     manifests,
     logger,
     onStored: (moduleId, instanceId, snap) => stream.sendSnapshot(moduleId, instanceId, snap),
+    offlineSince: () => offlineRef?.since() ?? null,
   });
   const notifications = createNotifications({
     db,
@@ -148,6 +150,7 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
     // The stream adds the `core:` prefix: clients see this as `core:offline`.
     const publishOffline = (since: string | null): void => stream.sendCore('offline', { offline: since !== null, since });
     const offline = createOfflineState(publishOffline);
+    offlineRef = offline;
     publishOffline(null);
 
     // The scheduler flags a failed job's snapshot itself (job_ok = 0 → stale at send time).

@@ -27,8 +27,8 @@ export interface Link {
   defaultOn: boolean;
   options?: z.ZodObject;
   on: { [E in EventName]?: (payload: EventPayload<E>, ctx: LinkContext) => void | Promise<void> };
-  /** Runs once when the server starts, and only if the link is active. */
-  start?(ctx: LinkContext): void | Promise<void>;
+  /** Runs once when the server starts, for every link (`active`: on and all needed modules present). */
+  start?(ctx: LinkContext, active: boolean): void | Promise<void>;
   /** Runs after an admin changed the link's switch or options (also when it was switched off). */
   changed?(ctx: LinkContext, active: boolean): void | Promise<void>;
 }
@@ -75,7 +75,7 @@ export interface LinkRegistry {
   list(): LinkStatus[];
   /** Throws `not_found` for an unknown id and `invalid` for options that do not match the schema. */
   update(id: string, patch: { enabled?: boolean; options?: unknown }): LinkStatus;
-  /** Runs the `start` hooks of the active links. */
+  /** Runs the `start` hooks. */
   start(): Promise<void>;
 }
 
@@ -233,9 +233,9 @@ export function registerLinks(bus: Bus, links: Link[], deps: LinkDeps): LinkRegi
     },
     async start() {
       for (const l of links) {
-        if (!l.start || !active(l)) continue;
+        if (!l.start) continue;
         try {
-          await l.start(ctxOf(l));
+          await l.start(ctxOf(l), active(l));
         } catch (err) {
           failed(l, 'start', err);
         }

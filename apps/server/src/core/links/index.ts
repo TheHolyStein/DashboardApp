@@ -4,16 +4,38 @@ import { z } from 'zod';
 import { DashError } from '@dash/contract';
 import { parseWith, secured } from '../csrf.js';
 import type { CoreFeature, FeatureDeps } from '../features.js';
+import { airNotifyLink } from './air-notify.js';
+import { airWledLink } from './air-wled.js';
+import { calendarWledLink } from './calendar-wled.js';
+import { choresCalendarLink } from './chores-calendar.js';
+import { deviceOfflineNotifyLink } from './device-offline-notify.js';
+import { focusWledLink } from './focus-wled.js';
+import { moonCalendarLink } from './moon-calendar.js';
+import { offlineQuietLink } from './offline-quiet.js';
+import { outdoorWeatherLink } from './outdoor-weather.js';
 import { registerLinks, type Link, type LinkDeps } from './registry.js';
+import { sunThemeLink } from './sun-theme.js';
+import { timerWledLink } from './timer-wled.js';
 
 export const LINKS_KV_MODULE = 'core-links';
 
 const UpdateBody = z.object({ id: z.string().min(1).max(64), enabled: z.boolean().optional(), options: z.unknown().optional() }).strict();
 
 /** Every built-in link; each one lives in its own file. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the links of task X2 take their services from it
-export function allLinks(_deps: FeatureDeps): Link[] {
-  return [];
+export function allLinks(deps: FeatureDeps): Link[] {
+  return [
+    sunThemeLink(deps),
+    calendarWledLink,
+    outdoorWeatherLink,
+    timerWledLink,
+    focusWledLink,
+    airWledLink,
+    airNotifyLink,
+    offlineQuietLink(deps),
+    deviceOfflineNotifyLink(deps),
+    moonCalendarLink(deps),
+    choresCalendarLink(deps),
+  ];
 }
 
 /** Synchronous kv access under `core-links` (events must see the settings without awaiting). */

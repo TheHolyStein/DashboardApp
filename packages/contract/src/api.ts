@@ -52,6 +52,8 @@ export const SnapshotDto = z.object({
   data: z.unknown(),
   updatedAt: z.string().nullable(),
   stale: z.boolean(),
+  /** While the internet is down: since when. Set (with `stale`) on modules that need the internet; absent otherwise. */
+  offlineSince: z.string().optional(),
 });
 
 export const NotificationDto = z.object({

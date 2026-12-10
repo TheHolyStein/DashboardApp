@@ -9,6 +9,7 @@
   import { t } from '../lib/i18n.js';
   import { pages, type Page } from '../lib/pages.svelte.js';
   import { session } from '../lib/session.svelte.js';
+  import { stream } from '../lib/stream.svelte.js';
   import { ticker } from '../lib/ticker.svelte.js';
   import { openSettings } from '../lib/ui-state.svelte.js';
 
@@ -125,7 +126,7 @@
 <!-- Mouse and touch: the whole frame opens the detail pane. Keyboard and assistive technology: the title button (Tile `onOpen`). -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="frame" bind:this={frame} class:openable data-openable={openable ? 'true' : undefined} onpointerdown={onFramePointerDown} onclick={onFrameClick}>
-<Tile {title} icon={entry?.manifest.icon} stale={base.stale} updatedAt={base.updatedAt} now={ticker.now} onSettings={canConfigure ? () => openSettings(instance.id) : undefined} onOpen={openable ? open : undefined} {actions}>
+<Tile {title} icon={entry?.manifest.icon} stale={base.stale} offlineSince={stream.snapshots[instance.id]?.offlineSince} updatedAt={base.updatedAt} now={ticker.now} onSettings={canConfigure ? () => openSettings(instance.id) : undefined} onOpen={openable ? open : undefined} {actions}>
   {#if !allowed || !loading}
     <p class="unavailable" data-unavailable="true">{t('tile.unavailable', 'Module unavailable')}</p>
   {:else}
