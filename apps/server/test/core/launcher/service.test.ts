@@ -242,7 +242,7 @@ describe('launcher service', () => {
     await t.tick(1000);
     (t.systemctl.stop as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('timeout'));
     await t.launcher.stop('skills', alice);
-    expect(t.launcher.list(alice)[0]).toMatchObject({ state: 'failed', error: 'stop-failed' });
+    expect(t.launcher.list(alice)[0]).toMatchObject({ state: 'failed', error: 'stop-failed', unitMayRun: true });
     expect(t.minimal.at(-1)).toBe(true);
     await t.tick(15_000); // still active: nothing changes, the watch goes on
     expect(t.minimal.at(-1)).toBe(true);
@@ -252,6 +252,19 @@ describe('launcher service', () => {
     const before = (t.systemctl.isActive as ReturnType<typeof vi.fn>).mock.calls.length;
     await t.tick(60_000);
     expect((t.systemctl.isActive as ReturnType<typeof vi.fn>).mock.calls.length).toBe(before);
+    t.launcher.close();
+  });
+
+  it('an adopted unit whose probe keeps failing is never stopped by the start timeout', async () => {
+    const t = setup([app('skills')], 'active');
+    await t.launcher.adopt();
+    await t.tick(200_000);
+    expect(stateOf(t.launcher, alice)).toBe('starting');
+    expect(t.systemctl.stop).not.toHaveBeenCalled();
+    expect(t.minimal.at(-1)).toBe(true);
+    t.probeResult.value = true;
+    await t.tick(1000);
+    expect(stateOf(t.launcher, alice)).toBe('running');
     t.launcher.close();
   });
 

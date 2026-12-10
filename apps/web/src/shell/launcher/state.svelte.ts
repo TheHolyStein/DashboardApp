@@ -12,6 +12,8 @@ export interface LauncherApp {
   startedAt: string | null;
   timeoutSec: number;
   error: AppError | null;
+  /** Failed, but the unit may still run (Stop stays available). */
+  unitMayRun: boolean;
 }
 
 const STATES: readonly string[] = ['stopped', 'starting', 'running', 'stopping', 'failed'];
@@ -35,6 +37,7 @@ export function parseApps(json: unknown): LauncherApp[] {
       startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : null,
       timeoutSec: typeof raw.timeoutSec === 'number' ? raw.timeoutSec : 90,
       error: typeof raw.error === 'string' && ERRORS.includes(raw.error) ? (raw.error as AppError) : null,
+      unitMayRun: raw.unitMayRun === true,
     });
   }
   return out;

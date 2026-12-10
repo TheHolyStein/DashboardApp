@@ -16,6 +16,7 @@ const app = (over: Dto = {}): Dto => ({
   startedAt: null,
   timeoutSec: 90,
   error: null,
+  unitMayRun: false,
   ...over,
 });
 
@@ -107,6 +108,23 @@ describe('launcher menu', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Skills App did not become ready in time and was stopped.');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(t.post).toHaveBeenCalledWith('/launcher/skills/start');
+  });
+
+  it('a failed app whose unit may still run offers Stop next to Retry', async () => {
+    const t = makeStore([app({ state: 'failed', error: 'stop-failed', unitMayRun: true })]);
+    const user = userEvent.setup();
+    render(Launcher, { props: { store: t.store } });
+    await user.click(await screen.findByRole('button', { name: 'Apps' }));
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+  });
+
+  it('a failed app whose unit is gone has no Stop', async () => {
+    const t = makeStore([app({ state: 'failed', error: 'timeout' })]);
+    const user = userEvent.setup();
+    render(Launcher, { props: { store: t.store } });
+    await user.click(await screen.findByRole('button', { name: 'Apps' }));
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
 
   it('a rejected start request is reported', async () => {

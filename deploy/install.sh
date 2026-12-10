@@ -112,6 +112,8 @@ if [ "$BUILT" = 1 ] || [ "$UNITS_CHANGED" = 1 ] || ! systemctl is-active --quiet
   log "starting dashboard.service"
   run systemctl restart dashboard.service
 fi
+# Only now is the new launcher.yaml known to be in effect (a failed run earlier retries the restart next time).
+launcher_commit_applied
 if [ "$CADDY_CHANGED" = 1 ] || ! systemctl is-active --quiet caddy.service 2>/dev/null; then
   log "restarting caddy.service"
   run systemctl restart caddy.service

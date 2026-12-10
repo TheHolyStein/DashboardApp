@@ -63,6 +63,14 @@ ${TS_HOSTNAME} {
 	# Plain page when the app is down; other errors keep Caddy's default response.
 	# ({http.error.status_code} works on Caddy 2.6 (Debian) and later.)
 	handle_errors {
+		# A launcher app that is down or still starting answers inside the dashboard's app layer: say so. There is
+		# ONE handle_errors block (Caddy 2.6 runs only one per site), so the app branch comes first. The original
+		# URI is matched because handle_path has already stripped the prefix by the time the error route runs.
+		@appdown expression {http.error.status_code} in [502, 503, 504] && {http.request.orig_uri.path}.startsWith('/apps/')
+		handle @appdown {
+			header Content-Type "text/plain; charset=utf-8"
+			respond "App unavailable (502). It is not running or still starting. Start it from the dashboard's Apps menu." 502
+		}
 		@down expression {http.error.status_code} in [502, 503, 504]
 		handle @down {
 			header Content-Type "text/plain; charset=utf-8"

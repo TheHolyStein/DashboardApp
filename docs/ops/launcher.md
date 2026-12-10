@@ -27,7 +27,7 @@ Access is checked on every request: Caddy asks the dashboard (`/api/launcher/<id
        name: Skills App
        icon: launch
        workdir: /opt/skills-app     # where the app lives; it may write only here
-       start: npm run start         # run by /bin/sh as the app's own user, in workdir, as `exec <start>`: give one command; for several steps put them in a script and name the script here
+       start: npm run start         # run by /bin/sh as the app's own user, in workdir
        stop: ""                     # empty = SIGTERM to the unit
        port: 3000                   # the app must listen on 127.0.0.1:<port>
        health: /                    # polled on 127.0.0.1:<port>; any status below 500 = ready

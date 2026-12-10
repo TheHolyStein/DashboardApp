@@ -97,7 +97,7 @@ EOS
   grep -qxF 'MemoryMax=1G' "$u"
   grep -qxF 'NoNewPrivileges=yes' "$u"
   grep -qxF 'Restart=no' "$u"
-  grep -qxF 'exec npm run start' "$ROOT/usr/local/lib/dashboard-launcher/skills.start.sh"
+  grep -qxF 'npm run start' "$ROOT/usr/local/lib/dashboard-launcher/skills.start.sh"
   grep -q 'reverse_proxy 127.0.0.1:3000' "$ROOT/etc/caddy/dashboard-apps/skills.caddy"
   grep -q '^useradd .*--shell /usr/sbin/nologin .*skills$' "$CALLS"
   grep -q '^systemctl daemon-reload' "$CALLS"
@@ -222,10 +222,12 @@ EOS
 }
 
 # Source gen-units.sh the way install.sh does and report the flags it sets.
+# COMMIT=1 (default) means the dashboard restart of install.sh step 11 succeeded.
 gen_flags() {
-  DASH_ROOT="$ROOT" PATH="$BIN:$PATH" DASH_LAUNCHER_RENDER="$RENDER" DEPLOY="$DEPLOY" \
-    run bash -c '. "$DEPLOY/lib/common.sh"; APP_DIR=/nonexistent; CADDY_CHANGED=0; UNITS_CHANGED=0
-      . "$DEPLOY/launcher/gen-units.sh"; gen_launcher_units; echo "FLAGS units=$UNITS_CHANGED caddy=$CADDY_CHANGED"'
+  DASH_ROOT="$ROOT" PATH="$BIN:$PATH" DASH_LAUNCHER_RENDER="$RENDER" DEPLOY="$DEPLOY" COMMIT="${COMMIT:-1}" \
+    run bash -c '. "$DEPLOY/lib/common.sh"; APP_DIR=/nonexistent; CADDY_CHANGED=0; UNITS_CHANGED=0; make_tmp
+      . "$DEPLOY/launcher/gen-units.sh"; gen_launcher_units; echo "FLAGS units=$UNITS_CHANGED caddy=$CADDY_CHANGED"
+      if [ "$COMMIT" = 1 ]; then launcher_commit_applied; fi; cleanup_tmp'
 }
 
 @test "a change to launcher.yaml alone makes install restart the dashboard" {
@@ -263,4 +265,45 @@ gen_flags() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"group"* ]]
   [ -z "$(ls "$(UNIT_DIR)")" ]
+}
+
+@test "an install that dies after the launcher step retries the restart on the next run" {
+  fake_render
+  echo 'apps: []' >"$YAML"
+  COMMIT=0 gen_flags
+  [[ "$output" == *"FLAGS units=1"* ]]
+  COMMIT=0 gen_flags # step 11 never happened
+  [[ "$output" == *"FLAGS units=1"* ]]
+  COMMIT=1 gen_flags # the restart succeeded this time
+  [[ "$output" == *"FLAGS units=1"* ]]
+  gen_flags
+  [[ "$output" == *"FLAGS units=0"* ]]
+  # revocation: the file changes, the install dies, the next run still restarts
+  echo '# user removed from allowedUsers' >>"$YAML"
+  COMMIT=0 gen_flags
+  COMMIT=0 gen_flags
+  [[ "$output" == *"FLAGS units=1"* ]]
+}
+
+@test "standalone gen-units.sh restarts dashboard.service when the config changed, once" {
+  fake_render
+  echo 'apps: []' >"$YAML"
+  gen
+  [ "$status" -eq 0 ]
+  grep -q '^systemctl restart dashboard.service' "$CALLS"
+  : >"$CALLS"
+  gen
+  ! grep -q 'restart dashboard.service' "$CALLS"
+  echo '# changed' >>"$YAML"
+  gen
+  grep -q '^systemctl restart dashboard.service' "$CALLS"
+}
+
+@test "the Caddyfile has one handle_errors with the app branch before the dashboard branch" {
+  f="$DEPLOY/caddy/Caddyfile.tmpl"
+  [ "$(grep -cE '^[[:space:]]*handle_errors \{' "$f")" -eq 1 ]
+  app="$(grep -n 'App unavailable' "$f" | head -1 | cut -d: -f1)"
+  dash="$(grep -n 'Dashboard unavailable' "$f" | head -1 | cut -d: -f1)"
+  [ -n "$app" ] && [ -n "$dash" ] && [ "$app" -lt "$dash" ]
+  grep -qF "orig_uri.path}.startsWith('/apps/')" "$f"
 }

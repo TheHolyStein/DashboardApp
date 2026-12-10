@@ -48,7 +48,7 @@ export function renderApps(apps: LauncherApp[], dir = templateDir()): Rendered {
   for (const a of apps) {
     const startScript = `${SCRIPT_DIR}/${a.id}.start.sh`;
     const stopScript = `${SCRIPT_DIR}/${a.id}.stop.sh`;
-    files.set(`scripts/${a.id}.start.sh`, `#!/bin/sh\nexec ${a.start}\n`);
+    files.set(`scripts/${a.id}.start.sh`, `#!/bin/sh\n${a.start}\n`);
     if (a.stop !== '') files.set(`scripts/${a.id}.stop.sh`, `#!/bin/sh\n${a.stop}\n`);
     files.set(
       `units/${unitName(a.id)}`,
@@ -67,7 +67,6 @@ export function renderApps(apps: LauncherApp[], dir = templateDir()): Rendered {
       `caddy/${a.id}.caddy`,
       fill(caddyTmpl, {
         ID: a.id,
-        ID_UNDERSCORE: a.id.replaceAll('-', '_'),
         PORT: String(a.port),
         DASH_PORT: String(DASH_SERVER_PORT),
         HANDLE: a.stripPrefix ? 'handle_path' : 'handle',

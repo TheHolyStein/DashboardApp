@@ -102,7 +102,7 @@
             </div>
             {#if a.state === 'starting'}
               <p role="status" class="note">
-                {t('launcher.progress', 'Starting… {seconds} s of {max} s', { seconds: elapsed(a), max: a.timeoutSec })}
+                {t('launcher.progress', 'Starting… {seconds} s of {max} s', { seconds: Math.min(elapsed(a), a.timeoutSec), max: a.timeoutSec })}
               </p>
             {/if}
             {#if a.minimalMode && (a.state === 'starting' || a.state === 'running')}
@@ -127,7 +127,7 @@
               {#if a.state === 'running'}
                 <button type="button" onclick={() => open(a)}>{t('launcher.open', 'Open')}</button>
               {/if}
-              {#if a.state === 'running' || a.state === 'starting'}
+              {#if a.state === 'running' || a.state === 'starting' || (a.state === 'failed' && a.unitMayRun)}
                 <button type="button" onclick={() => (confirmStop = a)}>{t('launcher.stop', 'Stop')}</button>
               {/if}
             </div>

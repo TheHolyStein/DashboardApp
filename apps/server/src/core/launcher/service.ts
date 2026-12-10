@@ -29,6 +29,8 @@ export interface AppView {
   startedAt: string | null;
   timeoutSec: number;
   error: AppError | null;
+  /** Failed, but the unit may still be running: the UI offers Stop. */
+  unitMayRun: boolean;
 }
 
 export interface Launcher {
@@ -108,6 +110,8 @@ interface Runtime {
   startedBy: string | null;
   /** A stop failed (or the stop after a failure did): the unit may still run, so minimal mode and the watch stay. */
   unitMayRun: boolean;
+  /** Adopted after a dashboard restart: the unit was already running, so a failing probe never ends in a stop. */
+  adopted: boolean;
   poll: ReturnType<typeof setTimeout> | null;
 }
 
@@ -115,7 +119,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
   const { systemctl, scheduler, logger } = deps;
   const apps = new Map<string, ServiceApp>(deps.config.apps.map((a) => [a.id, a]));
   const rt = new Map<string, Runtime>(
-    deps.config.apps.map((a) => [a.id, { state: 'stopped', gen: 0, startedAt: null, error: null, startedBy: null, unitMayRun: false, poll: null }]),
+    deps.config.apps.map((a) => [a.id, { state: 'stopped', gen: 0, startedAt: null, error: null, startedBy: null, unitMayRun: false, adopted: false, poll: null }]),
   );
   let rev = deps.now().getTime();
   let minimal = false;
@@ -217,7 +221,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
         if (ok) {
           r.state = 'running';
           changed();
-        } else if (nowMs() - (r.startedAt ?? 0) >= app.startTimeoutSec * 1000) {
+        } else if (!r.adopted && nowMs() - (r.startedAt ?? 0) >= app.startTimeoutSec * 1000) {
           fail(app, r, 'timeout', true);
         } else {
           schedulePoll(app, r);
@@ -275,6 +279,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     r.error = null;
     r.startedBy = user.id;
     r.unitMayRun = false;
+    r.adopted = false;
     deps.audit({ userId: user.id, action: 'launcher.start', detail: { app: id } });
     recomputeMinimal();
     changed();
@@ -331,6 +336,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
         const up = await deps.probe(app.port, app.health).catch(() => false);
         if (closed || r.state !== 'stopped') continue;
         r.startedAt = nowMs();
+        r.adopted = true;
         if (up) r.state = 'running';
         else {
           r.gen += 1;
@@ -374,6 +380,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
             startedAt: r?.startedAt != null && (r.state === 'starting' || r.state === 'running') ? new Date(r.startedAt).toISOString() : null,
             timeoutSec: a.startTimeoutSec,
             error: r?.state === 'failed' ? r.error : null,
+            unitMayRun: r?.unitMayRun === true,
           };
         });
     },

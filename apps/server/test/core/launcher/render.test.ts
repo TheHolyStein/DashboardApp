@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -55,7 +56,7 @@ describe('launcher render', () => {
     for (const d of ['NoNewPrivileges=yes', 'ProtectSystem=strict', 'PrivateTmp=yes', 'Restart=no', 'ProtectHome=yes']) expect(unit).toContain(d);
     expect(unit).not.toContain('npm run start'); // the command lives in the root-owned script
     expect(unit).not.toContain('ExecStop=');
-    expect(readFileSync(join(r.out, 'scripts/skills.start.sh'), 'utf8')).toBe('#!/bin/sh\nexec npm run start\n');
+    expect(readFileSync(join(r.out, 'scripts/skills.start.sh'), 'utf8')).toBe('#!/bin/sh\nnpm run start\n');
     expect(existsSync(join(r.out, 'scripts/skills.stop.sh'))).toBe(false);
 
     const caddy = readFileSync(join(r.out, 'caddy/skills.caddy'), 'utf8');
@@ -67,8 +68,8 @@ describe('launcher render', () => {
     expect(caddy).toContain('dash_sid');
     expect(caddy).toContain('header_down -X-Frame-Options');
     expect(caddy).toContain('header_down Set-Cookie "(?i)^[ \\t]*dash_sid[ \\t]*=" "app-blocked-dash_sid="');
-    expect(caddy).toContain('handle_errors');
-    expect(caddy).toContain('App unavailable');
+    expect(caddy).toContain('header_down Set-Cookie "(?i)^[ \\t]*=" "app-blocked-nameless="');
+    expect(caddy).not.toContain('handle_errors'); // one error page for all apps lives in the Caddyfile
 
     const rules = readFileSync(join(r.out, 'polkit/90-dashboard-launcher.rules'), 'utf8');
     expect(rules).toContain('"dashboard-app-skills.service"');
@@ -101,6 +102,22 @@ describe('launcher render', () => {
     const u = readFileSync(join(home.out, 'units/dashboard-app-skills.service'), 'utf8');
     expect(u).toContain('ProtectHome=read-only');
     expect(u).not.toContain('ProtectHome=yes');
+  });
+
+  it.each([
+    ['an environment prefix', 'FOO=bar sh -c \'echo "$FOO" > out\'', 'out', 'bar\n'],
+    ['cd and &&', 'mkdir -p sub && cd sub && pwd > ../out', 'out', null],
+    ['a list with ;', 'echo a > out; echo b >> out', 'out', 'a\nb\n'],
+    ['an if block', 'if true; then echo yes > out; fi', 'out', 'yes\n'],
+  ])('the start script runs %s as a shell command', (_n, cmd, file, expected) => {
+    const r = render(replaceLine('npm run start', JSON.stringify(cmd)));
+    expect(r.code).toBe(0);
+    const cwd = mkdtempSync(join(tmpdir(), 'launcher-run-'));
+    mkdirSync(join(cwd, 'sub'), { recursive: true });
+    execFileSync('/bin/sh', [join(r.out, 'scripts/skills.start.sh')], { cwd });
+    const got = readFileSync(join(cwd, file), 'utf8');
+    if (expected === null) expect(got.trim()).toBe(join(cwd, 'sub'));
+    else expect(got).toBe(expected);
   });
 
   it('an empty file or no apps renders nothing but succeeds', () => {

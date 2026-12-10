@@ -58,20 +58,39 @@ launcher_remove_file() {
   LAUNCHER_REMOVED=1
 }
 
-# The server reads launcher.yaml once at start (access lists, app list). Remember which file content the running
-# server was started with; when it differs, set UNITS_CHANGED so install.sh restarts dashboard.service.
+# The server reads launcher.yaml once at start (access lists, app list). `launcher.applied` remembers which file
+# content the running server was started with. A difference sets UNITS_CHANGED, so install.sh restarts
+# dashboard.service, but the marker is only updated by launcher_commit_applied AFTER that restart succeeded: an
+# install that dies in between (Caddy, firewall) finds the difference again on the next run and retries.
+LAUNCHER_PENDING=""
 launcher_track_config() {
-  local yaml="$1" marker sum
+  local yaml="$1" marker sum cur=""
   marker="$(rp "$CONF_DIR_ABS/launcher.applied")"
+  LAUNCHER_PENDING=""
   if [ -f "$yaml" ]; then
     sum="$(sha256sum <"$yaml" | cut -d' ' -f1)"
     printf '%s\n' "$sum" >"$TMP_DIR/launcher.applied"
-    install_file "$TMP_DIR/launcher.applied" "$marker" 0644 root root
-    [ "$FILE_CHANGED" = 1 ] && UNITS_CHANGED=1
+    [ -f "$marker" ] && cur="$(cat "$marker")"
+    if [ "$cur" != "$sum" ]; then
+      LAUNCHER_PENDING=write
+      UNITS_CHANGED=1
+    fi
   elif [ -f "$marker" ]; then
-    launcher_remove_file "$marker"
+    LAUNCHER_PENDING=remove
     UNITS_CHANGED=1
   fi
+  return 0
+}
+
+# Call after `systemctl restart dashboard.service` succeeded.
+launcher_commit_applied() {
+  local marker
+  marker="$(rp "$CONF_DIR_ABS/launcher.applied")"
+  case "$LAUNCHER_PENDING" in
+    write) install_file "$TMP_DIR/launcher.applied" "$marker" 0644 root root ;;
+    remove) launcher_remove_file "$marker" ;;
+  esac
+  LAUNCHER_PENDING=""
   return 0
 }
 
@@ -179,7 +198,13 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   APP_DIR="$(rp "$APP_DIR_ABS")"
   CADDY_CHANGED=0
   trap cleanup_tmp EXIT
+  UNITS_CHANGED=0
   gen_launcher_units
+  if [ "$UNITS_CHANGED" = 1 ]; then
+    # standalone there is no install.sh step 11: restart the dashboard here so the new config applies
+    run systemctl restart dashboard.service
+    launcher_commit_applied
+  fi
   if [ "$CADDY_CHANGED" = 1 ]; then
     echo "Caddy snippets changed: run install.sh (or: systemctl restart caddy.service) to apply them."
   fi
