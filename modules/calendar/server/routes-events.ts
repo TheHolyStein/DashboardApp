@@ -23,6 +23,7 @@ import {
   withOverride,
   withOverridesOf,
   type EventInput,
+  type ResourceEvent,
 } from './ical.js';
 
 export type ChangeKind = 'created' | 'updated' | 'deleted';
@@ -161,7 +162,13 @@ export function removeEvent(
     const rows = visibleRows(db, calendarId, uid, ctx.userId);
     const first = rows[0]!;
     if (body.etag.replace(/^W\//, '') !== first.etag) throw conflict(rows, calendarId);
-    const master = readResource(first.ics).events.find((e) => e.parsed.recurrenceId === '');
+    let master: ResourceEvent | undefined;
+    try {
+      master = readResource(first.ics).events.find((e) => e.parsed.recurrenceId === '');
+    } catch (err) {
+      // a row stored before a newer parse check refuses it can still be deleted as a whole
+      if (body.scope !== 'all') throw err;
+    }
     const recurring = master?.recurring ?? false;
     let scope: Scope = recurring ? body.scope : 'all';
     const key = recurring ? scopeKey(scope, body.occurrenceStart) : '';

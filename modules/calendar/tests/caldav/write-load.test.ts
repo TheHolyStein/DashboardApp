@@ -109,8 +109,12 @@ describe('an unreadable pending marker', () => {
   it('does not stop the module from starting', async () => {
     const dav = await davSetup();
     const spy = vi.spyOn(dav.host.store, 'get').mockRejectedValueOnce(new Error('disk I/O error'));
-    await expect(server.setup!(dav.host)).resolves.toBeUndefined();
-    expect(spy).toHaveBeenCalledWith('reconcilePending');
-    await server.teardown!(dav.host);
+    try {
+      await expect(server.setup!(dav.host)).resolves.toBeUndefined();
+      expect(spy).toHaveBeenCalledWith('reconcilePending');
+    } finally {
+      spy.mockRestore();
+      await server.teardown!(dav.host);
+    }
   });
 });

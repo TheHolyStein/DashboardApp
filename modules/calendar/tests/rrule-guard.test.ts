@@ -1,3 +1,4 @@
+import { Worker } from 'node:worker_threads';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ICAL from 'ical.js';
 import { readResource, ResourceLimitError, splitFeed } from '../server/ical.js';
@@ -8,8 +9,12 @@ const ve = (uid: string, rule: string): string =>
   `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:20270101T000000Z\r\nDTSTART:20270601T100000Z\r\nDTEND:20270601T110000Z\r\nSUMMARY:${uid}\r\nRRULE:${rule}\r\nEND:VEVENT\r\n`;
 const cal = (...b: string[]): string => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//T//EN\r\n${b.join('')}END:VCALENDAR\r\n`;
 
-// Each of these made ical.js 2 loop forever inside one next(): one such event froze the whole server.
+// Each of these made unpatched ical.js 2 loop forever inside one next(): one such event froze the whole server.
+// DTSTART of ve() is Tuesday 2027-06-01.
 const HANGING = [
+  'FREQ=DAILY;INTERVAL=7;BYDAY=WE',
+  'FREQ=DAILY;INTERVAL=14;BYDAY=MO;UNTIL=20280101T000000Z',
+  'FREQ=HOURLY;INTERVAL=168;BYDAY=WE',
   'FREQ=DAILY;BYMONTHDAY=-1',
   'FREQ=HOURLY;BYMONTHDAY=-1',
   'FREQ=DAILY;INTERVAL=3;BYDAY=FR,SU;BYMONTHDAY=-1;UNTIL=20290223',
@@ -32,7 +37,12 @@ const THROWING = [
   'FREQ=YEARLY;BYMONTHDAY=-15;BYWEEKNO=-22,12',
   'FREQ=MONTHLY;BYMONTHDAY=3;BYDAY=2WE',
 ];
+// Never match: refused (ical.js gave wrong dates for the YEARLY one, Mar 1 and Mar 2).
+const NEVER = ['FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=MONTHLY;BYMONTH=4,6;BYMONTHDAY=31,-31'];
 const FINE = [
+  'FREQ=DAILY;INTERVAL=7;BYDAY=TU,WE',
+  'FREQ=DAILY;INTERVAL=14',
+  'FREQ=MONTHLY;BYMONTHDAY=-31',
   'FREQ=DAILY;BYMONTHDAY=1,15',
   'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29',
   'FREQ=HOURLY;BYDAY=MO;BYMONTH=3;BYMONTHDAY=13',
@@ -46,8 +56,13 @@ const FINE = [
 ];
 
 describe('rules ical.js cannot expand are refused when read', () => {
-  it.each([...HANGING, ...THROWING])('refuses %s', (rule) => {
+  it.each([...HANGING, ...THROWING, ...NEVER])('refuses %s', (rule) => {
     expect(() => readResource(cal(ve('x', rule)))).toThrow(ResourceLimitError);
+  });
+
+  it.each(['BYHOUR=9', 'BYDAY=MO', 'BYMONTHDAY=3', 'INTERVAL=2'])('refuses an all-day HOURLY series (%s)', (extra) => {
+    const allDay = `BEGIN:VEVENT\r\nUID:d\r\nDTSTAMP:20270101T000000Z\r\nDTSTART;VALUE=DATE:20270601\r\nDTEND;VALUE=DATE:20270602\r\nSUMMARY:d\r\nRRULE:FREQ=HOURLY;${extra}\r\nEND:VEVENT\r\n`;
+    expect(() => readResource(cal(allDay))).toThrow(ResourceLimitError);
   });
 
   it('an out-of-range value is refused as well (ical.js already fails to parse it)', () => {
@@ -87,4 +102,38 @@ describe('a series ical.js throws on while expanding', () => {
     expect(out.map((o) => o.uid)).toEqual(Array(7).fill('good'));
     expect(info.truncated).toBe(true);
   });
+});
+
+describe('the ical.js patch (patches/ical.js@2.2.1.patch)', () => {
+  // Run in a worker: without the patch these loop forever, and a synchronous loop would hang the test run.
+  it('ends rules whose filters never match instead of looping forever', async () => {
+    const icalUrl = import.meta.resolve('ical.js');
+    const code = `
+      const { parentPort, workerData } = require('node:worker_threads');
+      import(workerData.url).then(({ default: ICAL }) => {
+        const out = [];
+        for (const rule of workerData.rules) {
+          const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:x', 'BEGIN:VEVENT', 'UID:s', 'DTSTAMP:20200101T000000Z', 'DTSTART:20270601T100000Z', 'RRULE:' + rule, 'END:VEVENT', 'END:VCALENDAR'].join('\\r\\n');
+          const v = new ICAL.Component(ICAL.parse(ics)).getFirstSubcomponent('vevent');
+          const it = new ICAL.RecurExpansion({ component: v, dtstart: v.getFirstPropertyValue('dtstart') });
+          let n = 0;
+          while (n < 10 && it.next()) n++;
+          out.push(n);
+        }
+        parentPort.postMessage(out);
+      });`;
+    const rules = ['FREQ=DAILY;BYMONTHDAY=-1', 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=WEEKLY;BYWEEKNO=2', 'FREQ=DAILY;INTERVAL=7;BYDAY=WE', 'FREQ=YEARLY;BYMONTH=11,6,7;BYDAY=2SA;BYSETPOS=7,5,-9'];
+    const w = new Worker(code, { eval: true, workerData: { url: icalUrl, rules } });
+    try {
+      const got = await new Promise<number[]>((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('ical.js still loops: is the patch applied (pnpm install)?')), 20_000);
+        w.once('message', (m: number[]) => (clearTimeout(t), resolve(m)));
+        w.once('error', (e) => (clearTimeout(t), reject(e)));
+      });
+      // only DTSTART itself (or nothing) comes back, and every call returned
+      expect(got.every((n) => n <= 1)).toBe(true);
+    } finally {
+      await w.terminate();
+    }
+  }, 30_000);
 });

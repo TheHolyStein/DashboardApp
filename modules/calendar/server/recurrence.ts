@@ -278,7 +278,7 @@ export function seriesIntersects(master: ResourceEvent, fromMs: number, toMs: nu
   const duration = master.endMs - master.startMs;
   const slack = master.parsed.allDay || master.parsed.timeZone === 'floating' ? DAY_MS : 0;
   const info = { truncated: false };
-  for (const inst of instances(master, toMs + slack, fromMs - slack, info)) {
+  for (const inst of instances(master, toMs + slack, fromMs - slack - duration, info)) {
     if (inst.startMs < toMs + slack && Math.max(inst.startMs + duration, inst.startMs + 1) > fromMs - slack) return true;
   }
   return info.truncated ? null : false;
