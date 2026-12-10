@@ -131,7 +131,10 @@ fi
 # Staging in the root-owned parent (same file system, so the final moves are renames). mktemp -d creates a new
 # directory with a random name, mode 0700, owned by root; nobody else can write into or swap it.
 STAGE="$(mktemp -d "$PARENT/.dashboard-restore-stage.XXXXXX")"
-ARCHIVE="$FILE"
+# The archive is read from its given place exactly once (decrypted or copied into staging). Every check and the
+# extraction below read that root-owned copy, so a file swapped in the service user's backups/ directory between
+# the check and the extraction cannot slip past the checks.
+ARCHIVE="$STAGE/archive.tar.zst"
 
 if [[ $FILE == *.age ]]; then
   if [ -z "$IDENTITY" ]; then
@@ -142,8 +145,9 @@ if [[ $FILE == *.age ]]; then
   fi
   [ -r "$IDENTITY" ] || die "cannot read the identity file $IDENTITY"
   log "decrypting"
-  age -d -i "$IDENTITY" -o "$STAGE/archive.tar.zst" "$FILE" || die "decryption failed (wrong identity?)"
-  ARCHIVE="$STAGE/archive.tar.zst"
+  age -d -i "$IDENTITY" -o "$ARCHIVE" "$FILE" || die "decryption failed (wrong identity?)"
+else
+  cat -- "$FILE" >"$ARCHIVE" || die "cannot copy $FILE into the staging directory"
 fi
 
 # All listings go to files and are searched there: `... | grep -q` under pipefail fails open on big archives

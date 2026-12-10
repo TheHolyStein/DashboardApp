@@ -545,9 +545,12 @@ victim() {
   arc="$DATA/backups/$(archives)"
   flock -n "$DATA/backups" -c 'sleep 4' &
   sleep 1
+  rm -f "$STATE/notices"
   run_backup
   [ "$status" -ne 0 ]
   [[ "$output" == *"another backup or restore"* ]]
+  # the lock holder may be a restore swapping the database: no notice is written into it
+  [ ! -s "$STATE/notices" ]
   run_restore "$arc"
   [ "$status" -ne 0 ]
   [[ "$output" == *"backup is running"* ]]

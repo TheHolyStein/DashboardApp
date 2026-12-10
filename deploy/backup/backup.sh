@@ -74,7 +74,12 @@ fi
 # One run at a time. The lock is on the backups directory itself (no lock file that could be replaced by a link);
 # stale temporary files are cleaned only while holding it.
 exec 9<"$BACKUPS"
-flock -n 9 || die "another backup or restore is running"
+# No failure notice when the lock is busy: the holder may be a restore that is swapping the database right now,
+# and the notice would open it. The unit still fails, so the journal and `systemctl --failed` show the skip.
+if ! flock -n 9; then
+  NOTIFIED=1
+  die "another backup or restore is running"
+fi
 find "$BACKUPS" -maxdepth 1 \( -name '.work.*' -o -name '.dash-*.tmp' \) -exec rm -rf -- {} +
 
 WORK="$(mktemp -d "$BACKUPS/.work.XXXXXX")"
