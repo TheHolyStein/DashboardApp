@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- iOS Calendar, PROPFIND on the principal. Hand-written from the documented behaviour of the client; NOT a recording. -->
+<A:propfind xmlns:A="DAV:" xmlns:B="urn:ietf:params:xml:ns:caldav">
+  <A:prop>
+    <B:calendar-home-set/>
+    <B:calendar-user-address-set/>
+    <A:displayname/>
+    <A:principal-URL/>
+    <A:resourcetype/>
+  </A:prop>
+</A:propfind>

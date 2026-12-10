@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DashError, type HostServices, type UserId } from '@dash/contract';
+import { DashError, type HostServices, type RawResponse, type UserId } from '@dash/contract';
 import { defineServer } from '@dash/module-kit';
 import manifest from '../manifest.js';
 import {
@@ -16,6 +16,7 @@ import {
   type CalendarRow,
   type ShareLevel,
 } from './calendars.js';
+import { handleDav } from './caldav/router.js';
 import { reconcile } from './derive.js';
 import { announce, createViews, fireReminders, publishViews, type Views } from './reminders.js';
 import { migrations } from './migrations.js';
@@ -126,10 +127,11 @@ function createServer() {
     },
     routes(r, host) {
       const db = host.store.db;
-      // TODO(plan 08): CalDAV. The core mounts these prefixes (manifest.rootMounts) and authenticates with an app password.
-      const notImplemented = (): Promise<{ status: number }> => Promise.resolve({ status: 501 });
-      r.raw('/dav', notImplemented);
-      r.raw('/.well-known/caldav', notImplemented);
+      // CalDAV: the core mounts these prefixes (manifest.rootMounts) and authenticates with an app password.
+      const dav = (req: Parameters<Parameters<typeof r.raw>[1]>[0]): Promise<RawResponse> =>
+        handleDav({ method: req.method, path: req.path, headers: req.headers, rawBody: req.rawBody, user: req.user, level: req.level }, { host, afterWrite });
+      r.raw('/dav', dav);
+      r.raw('/.well-known/caldav', dav);
 
       registerEventRoutes(r, host, afterWrite);
 

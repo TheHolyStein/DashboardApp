@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Thunderbird, PROPFIND Depth 1 on the calendar home. Hand-written from the documented behaviour of the client; NOT a recording. -->
+<propfind xmlns="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:ic="http://apple.com/ns/ical/">
+  <prop>
+    <resourcetype/>
+    <owner/>
+    <displayname/>
+    <current-user-principal/>
+    <current-user-privilege-set/>
+    <ic:calendar-color/>
+    <cs:getctag/>
+    <c:supported-calendar-component-set/>
+  </prop>
+</propfind>
