@@ -137,6 +137,18 @@ describe('pages store', () => {
     expect(e.store.currentId).toBe('p2');
   });
 
+  it('a new page is shown without a history entry of its own, so closing settings does not land on the open settings again', async () => {
+    servePages(three);
+    const e = makeEnv('/p/p1?s=pages');
+    await e.store.load();
+    const first = e.store.list[0]!;
+    e.history.pushState.mockClear();
+    e.store.addPage({ ...first, id: 'p9', name: 'New', instances: [] });
+    expect(e.store.currentId).toBe('p9');
+    expect(e.history.pushState).not.toHaveBeenCalled();
+    expect(e.history.replaceState).toHaveBeenLastCalledWith(null, '', '/p/p9?s=pages');
+  });
+
   it('next and prev stop at the ends', async () => {
     servePages(three);
     const e = makeEnv('/p/p1');
