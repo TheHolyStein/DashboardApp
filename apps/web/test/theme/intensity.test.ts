@@ -427,14 +427,14 @@ describe('sceneEnv ticker', () => {
   it('weather and moon come from setters or bound snapshots', () => {
     const env = createSceneEnv({ now: () => new Date(0), sun: () => null, setInterval: () => 0, clearInterval: () => {}, document: undefined });
     expect([env.weather, env.moonPhase]).toEqual([null, null]);
-    env.bindSnapshots(() => ({ weather: { condition: 'rain', tempC: 3 }, moon: { phase: 0.5 } }));
+    env.bindSnapshots(() => ({ weather: { now: { condition: 'rain', tempC: 3 } }, moon: { phase: 0.5 } }));
     expect([env.weather, env.moonPhase]).toEqual(['rain', 0.5]);
     env.setWeather('snow');
     env.setMoonPhase(0.25);
     expect([env.weather, env.moonPhase]).toEqual(['snow', 0.25]);
     env.setWeather(null);
     env.setMoonPhase(null);
-    env.bindSnapshots(() => ({ weather: { condition: 'bogus' }, moon: { phase: 7 } }));
+    env.bindSnapshots(() => ({ weather: { now: { condition: 'bogus' } }, moon: { phase: 7 } }));
     expect([env.weather, env.moonPhase]).toEqual([null, null]);
   });
 });

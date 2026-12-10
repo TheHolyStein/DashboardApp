@@ -31,6 +31,7 @@ export function recordingContext(): RecordingContext {
         calls.push({ name: key, args });
         if (key === 'measureText') return { width: 10 };
         if (key === 'createPattern') return {};
+        if (key === 'createImageData') return { data: new Uint8ClampedArray((args[0] as number) * (args[1] as number) * 4) };
         if (GRADIENTS.has(key)) {
           return {
             addColorStop: (at: number, colour: string) => {

@@ -93,7 +93,8 @@
 
 <style>
   .pages { padding: var(--db-gap, 8px) 0; }
-  .state { padding: 1rem; color: var(--db-muted, #4a5260); }
+  /* On its own surface: the theme's scene is behind it. */
+  .state { padding: 1rem; color: var(--db-fg, #15181d); background: var(--db-surface, #fff); border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); }
   .page { animation: page-in 150ms ease-out; }
   button {
     font: inherit; padding: 0.5rem 1rem; color: var(--db-fg, #15181d); background: var(--db-surface, #fff);

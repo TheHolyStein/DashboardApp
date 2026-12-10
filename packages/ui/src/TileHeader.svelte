@@ -37,7 +37,7 @@
 </header>
 
 <style>
-  .head { display: flex; align-items: center; gap: 0.25rem; margin-bottom: 0.5rem; color: var(--db-fg, #15181d); }
+  .head { display: flex; align-items: center; gap: 0.25rem; margin-bottom: 0.25rem; color: var(--db-fg, #15181d); }
   .title { flex: 1; margin: 0; font-size: 0.95rem; font-weight: 600; font-family: var(--db-font-heading, inherit); text-transform: var(--db-heading-case, none); letter-spacing: var(--db-heading-track, normal); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .open { font: inherit; text-transform: inherit; letter-spacing: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; max-width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; border-radius: var(--db-radius, 8px); }
   .open:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }

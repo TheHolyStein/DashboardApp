@@ -53,5 +53,5 @@
     color: var(--db-fg, #15181d); overflow: hidden; box-shadow: var(--db-shadow, none); clip-path: var(--db-tile-clip, none);
   }
   .body { flex: 1; min-height: 0; overflow: auto; }
-  .foot { display: flex; gap: 0.5rem; align-items: center; justify-content: flex-end; margin-top: 0.5rem; font-size: 0.75rem; color: var(--db-muted, #4a5260); }
+  .foot { display: flex; gap: 0.5rem; align-items: center; justify-content: flex-end; margin-top: 0.25rem; font-size: 0.75rem; line-height: 1.1; color: var(--db-muted, #4a5260); }
 </style>

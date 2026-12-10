@@ -24,6 +24,7 @@ import {
 import { clientContractCases } from './suite-client.js';
 import type { ContractCase } from './suite-server.js';
 
+export { cleanup, render } from '@testing-library/svelte';
 export { recordingContext, runSceneSuite, type CanvasCall, type RecordingContext } from './scene-testing.js';
 
 export interface ThemeSuiteOptions {
@@ -606,7 +607,7 @@ export function themeContractCases(theme: ThemeManifest, opts: ThemeSuiteOptions
           const mod = (await load()) as { default: ModuleClient['Tile']; minSize?: TileSize };
           const cases = clientContractCases(
             { manifest, Tile: mod.default, Detail: mod.default as unknown as ModuleClient['Detail'] },
-            { moduleDir, tileFixture: 'tile.json', tileOnly: true, ...(mod.minSize ? { minSize: mod.minSize } : {}) },
+            { moduleDir, tileFixture: 'tile', tileOnly: true, ...(mod.minSize ? { minSize: mod.minSize } : {}) },
           );
           for (const c of cases) {
             try {

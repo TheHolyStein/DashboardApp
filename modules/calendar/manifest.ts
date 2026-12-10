@@ -25,7 +25,7 @@ export default defineManifest({
   name: 'Calendar',
   description: 'Shared calendars with recurring events, reminders, subscriptions and CalDAV access.',
   version: '0.1.0',
-  icon: 'note',
+  icon: 'calendar',
   scope: 'shared',
   multiInstance: true,
   tile: { default: { w: 4, h: 4 }, min: { w: 2, h: 2 }, max: { w: 12, h: 8 } },

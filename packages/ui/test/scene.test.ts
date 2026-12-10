@@ -159,7 +159,7 @@ describe('scene helpers', () => {
   it('moonPath lights the right side while waxing and the left while waning', () => {
     expect(moonPath(0.25)).toMatch(/^M 0 -1 A 1 1 0 0 1 0 1/);
     expect(moonPath(0.75)).toMatch(/^M 0 -1 A 1 1 0 0 0 0 1/);
-    expect(moonPath(0.25, true)).toBe(moonPath(0.75));
+    expect(moonPath(0.2, true)).toBe(moonPath(0.8));
   });
   it('mix blends hex colours and takes an alpha', () => {
     expect(mix('#000000', '#ffffff', 0.5)).toBe('rgba(128,128,128,1)');

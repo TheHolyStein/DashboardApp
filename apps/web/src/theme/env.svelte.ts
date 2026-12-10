@@ -59,7 +59,7 @@ export function createSceneEnv(deps: SceneEnvDeps) {
 
   const weather = $derived.by<Condition | null>(() => {
     if (manualWeather) return manualWeather;
-    const parsed = WeatherCondition.safeParse((lookup?.().weather as { condition?: unknown } | undefined)?.condition);
+    const parsed = WeatherCondition.safeParse((lookup?.().weather as { now?: { condition?: unknown } } | undefined)?.now?.condition);
     return parsed.success ? parsed.data : null;
   });
   const moonPhase = $derived.by<number | null>(() => {
@@ -92,7 +92,7 @@ export function createSceneEnv(deps: SceneEnvDeps) {
     /**
      * Wire in the user's weather/moon snapshots. `lookup` is called inside reactive contexts and returns the
      * `data` of the snapshots to use (e.g. the first visible weather and moon instance); the host reads only
-     * `condition` (weather.updated) and `phase` (moon.updated). Explicit setters take precedence. Pass null to unbind.
+     * `now.condition` (weather) and `phase` (moon). Explicit setters take precedence. Pass null to unbind.
      */
     bindSnapshots(lookup: (() => BoundSnapshots) | null): void;
     /** Start/stop the minute ticker (the background host does this). */
