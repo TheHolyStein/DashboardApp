@@ -263,8 +263,20 @@ describe('launcher service', () => {
     expect(t.systemctl.stop).not.toHaveBeenCalled();
     expect(t.minimal.at(-1)).toBe(true);
     t.probeResult.value = true;
-    await t.tick(1000);
+    await t.tick(15_000);
     expect(stateOf(t.launcher, alice)).toBe('running');
+    t.launcher.close();
+  });
+
+  it('an adopted unit that still fails its probe after the start timeout is probed every 15 s, not every second', async () => {
+    const t = setup([app('skills')], 'active');
+    await t.launcher.adopt();
+    await t.tick(31_000); // past startTimeoutSec (30): the 1 s polling phase is over
+    t.probe.mockClear();
+    await t.tick(60_000);
+    expect(t.probe.mock.calls.length).toBeLessThanOrEqual(5);
+    expect(t.probe.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(stateOf(t.launcher, alice)).toBe('starting');
     t.launcher.close();
   });
 

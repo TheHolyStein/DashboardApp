@@ -213,6 +213,9 @@ export function createLauncher(deps: LauncherDeps): Launcher {
     if (closed) return;
     const gen = r.gen;
     clearPoll(r);
+    // An adopted unit is never stopped by the start timeout, so once that time has passed without an answer it
+    // falls back to the 15 s watch pace instead of probing every second for as long as it stays broken.
+    const late = r.adopted && nowMs() - (r.startedAt ?? 0) >= app.startTimeoutSec * 1000;
     r.poll = setTimeout(() => {
       r.poll = null;
       void (async () => {
@@ -227,7 +230,7 @@ export function createLauncher(deps: LauncherDeps): Launcher {
           schedulePoll(app, r);
         }
       })();
-    }, POLL_MS);
+    }, late ? WATCH_MS : POLL_MS);
     r.poll.unref();
   }
 
