@@ -128,7 +128,7 @@ describe('the ical.js patch (patches/ical.js@2.2.1.patch)', () => {
       const got = await new Promise<number[]>((resolve, reject) => {
         const t = setTimeout(() => reject(new Error('ical.js still loops: is the patch applied (pnpm install)?')), 20_000);
         w.once('message', (m: number[]) => (clearTimeout(t), resolve(m)));
-        w.once('error', (e) => (clearTimeout(t), reject(e)));
+        w.once('error', (e: unknown) => (clearTimeout(t), reject(e instanceof Error ? e : new Error(String(e)))));
       });
       // only DTSTART itself (or nothing) comes back, and every call returned
       expect(got.every((n) => n <= 1)).toBe(true);
