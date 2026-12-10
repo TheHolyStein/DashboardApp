@@ -5,6 +5,20 @@ import { stream } from './stream.svelte.js';
 
 type Me = z.infer<typeof MeDto>;
 
+const PUSH_WAIT_MS = 2000;
+
+/** Removes this device's Web Push subscription while the session still works. Never throws, never waits longer than 2 s. */
+async function dropPushDevice(): Promise<void> {
+  try {
+    if (!localStorage.getItem('dash.push.device')) return; // nothing subscribed: do not even load the push code
+    const work = import('./push.js').then((m) => m.unsubscribeThisDevice());
+    work.catch(() => {});
+    await Promise.race([work, new Promise<void>((r) => setTimeout(r, PUSH_WAIT_MS))]);
+  } catch {
+    /* signing out goes on */
+  }
+}
+
 class Session {
   me = $state<Me | null>(null);
   status = $state<'loading' | 'signedOut' | 'signedIn'>('loading');
@@ -30,6 +44,7 @@ class Session {
   }
 
   async logout(): Promise<void> {
+    await dropPushDevice();
     try {
       await api.post('/auth/logout');
     } finally {
