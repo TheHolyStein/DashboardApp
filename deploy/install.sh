@@ -19,7 +19,7 @@ REPO_ROOT="$(dirname -- "$DEPLOY_DIR")"
 
 # shellcheck source=lib/common.sh
 . "$DEPLOY_DIR/lib/common.sh"
-for f in net checks packages node users-dirs secret build backup migrate services health admin; do
+for f in net checks packages node users-dirs secret build backup migrate services launcher nightly-backup health admin; do
   # shellcheck source=/dev/null
   . "$DEPLOY_DIR/lib/$f.sh"
 done
@@ -98,6 +98,8 @@ fi
 
 # 10. units, caddy, tailscale permission, ssh, firewall
 install_units
+install_nightly_backup
+install_launcher
 ensure_tailscale_cert_permission
 install_caddy
 install_ssh_dropin

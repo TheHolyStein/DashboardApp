@@ -6,6 +6,7 @@
   import { settingsArea } from '../lib/ui-state.svelte.js';
   import { theme, type ThemeEngine } from '../theme/engine.svelte.js';
   import EditBar from './EditBar.svelte';
+  import Launcher from './Launcher.svelte';
   import Notifications from './Notifications.svelte';
 
   let {
@@ -84,6 +85,7 @@
       <span aria-hidden="true">{GLYPH[policy]}</span>
     </button>
     {#if modeError}<span role="alert" class="err">{t('topbar.modeFailed', 'Could not save the colour mode.')}</span>{/if}
+    <Launcher />
     <Notifications />
     <div class="user" bind:this={menuRoot} onkeydown={onMenuKey} role="presentation">
       <button

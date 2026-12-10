@@ -69,6 +69,33 @@ describe('start()', () => {
     await expect(fetch(`${s.address}/api/health`)).rejects.toThrow();
   });
 
+  it('the live stream carries the internet state as core:offline', async () => {
+    const s = await boot();
+    const now = (): Date => new Date();
+    await createUser(
+      { db: s.db, audit: createAudit(s.db, now), now, applyChange: (id, m) => s.services.auth.applyUserChange(id, m) },
+      { name: 'Admin', password: PASSWORD, role: 'admin' },
+    );
+    const login = await fetch(`${s.address}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Admin', password: PASSWORD }),
+    });
+    const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const abort = new AbortController();
+    const res = await fetch(`${s.address}/api/stream`, { headers: { cookie }, signal: abort.signal });
+    let text = '';
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    while (!text.includes('offline')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += value;
+    }
+    abort.abort();
+    expect(text).toContain('"instanceId":"core:offline"');
+    expect(text).toContain('"data":{"offline":false,"since":null}');
+  });
+
   it('production without a secret key file refuses to start and names the path', async () => {
     const env = envFor({ NODE_ENV: 'production' });
     const keyFile = join(env['DASH_CONFIG_DIR'] as string, 'secret.key');

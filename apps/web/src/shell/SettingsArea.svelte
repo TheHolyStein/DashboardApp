@@ -6,24 +6,28 @@
   import { settingsArea, type SettingsSection } from '../lib/ui-state.svelte.js';
   import './settings/settings.css';
 
-  const ADMIN: readonly SettingsSection[] = ['users', 'grants', 'modules'];
+  const ADMIN: readonly SettingsSection[] = ['users', 'grants', 'modules', 'links'];
   // Each section is its own chunk, fetched on first open.
   const LOADERS: Record<SettingsSection, () => Promise<{ default: Component }>> = {
     account: () => import('./settings/Account.svelte'),
     appearance: () => import('./settings/Appearance.svelte'),
     pages: () => import('./settings/PageManager.svelte'),
+    push: () => import('./settings/Push.svelte'),
     users: () => import('./settings/Users.svelte'),
     grants: () => import('./settings/Grants.svelte'),
     modules: () => import('./settings/Modules.svelte'),
+    links: () => import('./settings/Links.svelte'),
     about: () => import('./settings/About.svelte'),
   };
   const NAMES: Record<SettingsSection, () => string> = {
     account: () => t('settings.account', 'Account'),
     appearance: () => t('settings.appearance', 'Appearance'),
     pages: () => t('settings.pages', 'Pages'),
+    push: () => t('settings.push', 'Notifications'),
     users: () => t('settings.users', 'Users'),
     grants: () => t('settings.grants', 'Permissions'),
     modules: () => t('settings.modules', 'Modules'),
+    links: () => t('settings.links', 'Automations'),
     about: () => t('settings.about', 'About'),
   };
 

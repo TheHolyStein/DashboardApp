@@ -56,7 +56,7 @@ describe('admin sections', () => {
     render(SettingsArea);
     const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
     const names = within(nav).getAllByRole('button').map((b) => b.textContent);
-    expect(names).toEqual(['Account', 'Appearance', 'Pages', 'About']);
+    expect(names).toEqual(['Account', 'Appearance', 'Pages', 'Notifications', 'About']);
     expect(screen.queryByText('Permissions')).toBeNull();
     // the admin URL falls back to the account section; no admin request is made
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Account' })).toBeTruthy());
@@ -78,7 +78,7 @@ describe('admin sections', () => {
     server.use(http.get('/api/health', () => HttpResponse.json({ ok: true, version: '1.2.3', contract: 4 })));
     render(SettingsArea);
     const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
-    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Account', 'Appearance', 'Pages', 'Users', 'Permissions', 'Modules', 'About']);
+    expect(within(nav).getAllByRole('button').map((b) => b.textContent)).toEqual(['Account', 'Appearance', 'Pages', 'Notifications', 'Users', 'Permissions', 'Modules', 'Automations', 'About']);
     expect(await screen.findByText('App version 1.2.3')).toBeTruthy();
     expect(screen.getByText('Contract version 4')).toBeTruthy();
     expect(within(nav).getByRole('button', { name: 'About' }).getAttribute('aria-current')).toBe('page');

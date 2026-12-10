@@ -1,7 +1,7 @@
 /** Request routing of the service worker as pure functions (the worker imports them; tests call them directly). */
 
 /** Paths that belong to the server: the worker has no handler for them, so the browser goes to the network. */
-export const NEVER_HANDLED: readonly string[] = ['/api', '/dav', '/.well-known'];
+export const NEVER_HANDLED: readonly string[] = ['/api', '/dav', '/.well-known', '/apps'];
 
 export interface RequestLike {
   mode: string;

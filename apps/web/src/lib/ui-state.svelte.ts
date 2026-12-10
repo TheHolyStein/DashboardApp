@@ -10,7 +10,7 @@ export function openSettings(instanceId: string): void {
 export const catalogUi = $state<{ open: boolean }>({ open: false });
 
 /** The settings area (account, appearance, admin). Mirrored in the URL as `?s=<section>`. */
-export const SETTINGS_SECTIONS = ['account', 'appearance', 'pages', 'users', 'grants', 'modules', 'about'] as const;
+export const SETTINGS_SECTIONS = ['account', 'appearance', 'pages', 'push', 'users', 'grants', 'modules', 'links', 'about'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 const isSection = (v: string | null): v is SettingsSection => v !== null && (SETTINGS_SECTIONS as readonly string[]).includes(v);

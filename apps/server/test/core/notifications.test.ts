@@ -54,6 +54,14 @@ describe('notifications', () => {
     expect(got['k'.repeat(64)]).toBe('y'.repeat(500));
   });
 
+  it("a 'core' notice reaches the users it names although nobody has a grant for 'core'", async () => {
+    env = await makeEnv();
+    env.auth.grants['alice:core'] = 'none';
+    env.auth.grants['bob:core'] = 'none';
+    env.notifications.notify('core', { level: 'warn', title: 'Backup failed', userIds: ['bob'] });
+    expect(rows(env).map((r) => r.user_id)).toEqual(['bob']);
+  });
+
   it('dedupe after 24 h inserts a new row', async () => {
     env = await makeEnv();
     env.notifications.notify('demo', { level: 'info', title: 'One', dedupeKey: 'k', userIds: ['alice'] });

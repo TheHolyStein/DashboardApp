@@ -58,6 +58,7 @@ export async function start(env: NodeJS.ProcessEnv = process.env, opts: StartOpt
     logger.attach(app.log);
     await app.listen({ host: config.host, port: config.port });
     services.scheduler.start();
+    services.startFeatures();
 
     const running = services;
     const tick = (): void => {

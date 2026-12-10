@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 # Step 2: apt packages. Source only.
 
+# polkitd lets the service start/stop launcher units; zstd, age and rsync are for the nightly backup.
 # gnupg verifies and dearmors the NodeSource key; iproute2 is used for LAN detection.
-PACKAGES=(curl ca-certificates git sqlite3 caddy ufw unattended-upgrades gnupg iproute2)
+PACKAGES=(curl ca-certificates git sqlite3 caddy ufw unattended-upgrades gnupg iproute2 polkitd zstd age rsync)
 
 pkg_installed() {
   dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'

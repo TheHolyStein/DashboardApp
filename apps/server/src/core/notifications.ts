@@ -133,6 +133,8 @@ export function createNotifications(deps: NotificationsDeps): NotificationsServi
   function targets(moduleId: ModuleId, n: Notification): UserId[] {
     const known = auth.listUsers().map((u) => u.id);
     const wanted = n.userIds ? known.filter((id) => n.userIds?.includes(id)) : known;
+    // 'core' is not a module (nobody holds a grant for it): its notices go to exactly the users it names.
+    if (moduleId === 'core') return wanted;
     return wanted.filter((id) => auth.levelFor(id, moduleId) !== 'none');
   }
 

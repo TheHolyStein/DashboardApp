@@ -11,6 +11,7 @@
     "@dash/contract": "workspace:*",
     "@dash/module-kit": "workspace:*",
     "@dash/ui": "workspace:*",
+    "fast-xml-parser": "^5.12.1",
     "ical.js": "^2.2.1",
     "zod": "^4.6.7"
   },
