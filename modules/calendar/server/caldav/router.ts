@@ -64,7 +64,7 @@ export async function handleDav(req: DavRequest, deps: DavDeps): Promise<RawResp
       case 'HEAD':
       case 'PUT':
       case 'DELETE':
-        return await resource(ctx, target, method, headers, req.rawBody);
+        return resource(ctx, target, method, headers, req.rawBody);
       default:
         return text(405, 'method not allowed', { Allow: ALLOW });
     }

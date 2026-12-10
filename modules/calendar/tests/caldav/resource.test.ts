@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createCalendar } from '../../server/calendars.js';
 import { create, personal, share } from '../api-helpers.js';
 import { bodyOf, davSetup, eventPath, vevent } from './helpers.js';
@@ -78,14 +78,15 @@ describe('CalDAV GET / PUT / DELETE', () => {
     const cal = await personal(router, 'u2');
     const res = await call('u2', 'PUT', eventPath('eli', cal, 'cmd-1'), { body: vevent('cmd-1', 'Dentist @dani !remind 30m') });
     expect(res.status).toBe(201);
-    const requests = host.published.filter((p) => p.name === 'todo.create.request').map((p) => p.payload as Record<string, unknown>);
-    expect(requests).toEqual([expect.objectContaining({ title: 'Dentist @dani', assigneeId: 'u1', due: '2027-01-05T09:00:00.000Z' })]);
-    expect(host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_calendar_reminders')?.n).toBe(1);
+    // The follow-up work runs after the response, so wait for it.
+    const requests = (): Array<Record<string, unknown>> => host.published.filter((p) => p.name === 'todo.create.request').map((p) => p.payload as Record<string, unknown>);
+    await vi.waitFor(() => expect(requests()).toEqual([expect.objectContaining({ title: 'Dentist @dani', assigneeId: 'u1', due: '2027-01-05T09:00:00.000Z' })]));
+    await vi.waitFor(() => expect(host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_calendar_reminders')?.n).toBe(1));
     expect(host.published.filter((p) => p.name === 'calendar.event.changed').map((p) => p.payload)).toEqual([{ uid: 'cmd-1', calendarId: cal, kind: 'created' }]);
     // an edit that removes the command withdraws what was derived
     const etag = res.headers!['ETag']!;
     await call('u2', 'PUT', eventPath('eli', cal, 'cmd-1'), { body: vevent('cmd-1', 'Dentist'), headers: { 'if-match': etag } });
-    expect(host.published.filter((p) => p.name === 'todo.remove.request')).toHaveLength(1);
+    await vi.waitFor(() => expect(host.published.filter((p) => p.name === 'todo.remove.request')).toHaveLength(1));
     expect(host.published.filter((p) => p.name === 'calendar.event.changed').at(-1)?.payload).toEqual({ uid: 'cmd-1', calendarId: cal, kind: 'updated' });
   });
 

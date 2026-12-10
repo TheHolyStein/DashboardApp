@@ -114,6 +114,8 @@ export function upsertEvent(
     );
     if (opts.mustNotExist && existing) throw new DashError('conflict', 'the event already exists', { etag: existing.etag });
     checkIfMatch(opts.ifMatch, existing?.etag);
+    // The same bytes again (a re-imported feed, a client re-sending): nothing to rewrite, log or announce.
+    if (existing?.etag === etag) return { uid: resource.uid, etag, created: false };
 
     db.run('DELETE FROM m_calendar_events WHERE calendar_id = ? AND uid = ?', [calendarId, resource.uid]);
     for (const ev of resource.events) {

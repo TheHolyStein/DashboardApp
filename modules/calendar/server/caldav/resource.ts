@@ -10,6 +10,16 @@ export const MAX_RESOURCE_BYTES = 256 * 1024;
 const validData = (message: string): DavError => new DavError(403, message, { ns: NS.caldav, name: 'valid-calendar-data' });
 const validObject = (message: string): DavError => new DavError(403, message, { ns: NS.caldav, name: 'valid-calendar-object-resource' });
 
+/**
+ * Publishes, re-derives and refreshes snapshots after the commit, without making the client wait: the work is
+ * serialized and logs its own failures, and a failure here must not turn a stored write into an error.
+ */
+function afterCommit(ctx: Ctx, changes: Parameters<Ctx['afterWrite']>[1]): void {
+  ctx.afterWrite(ctx.host, changes).catch((err: unknown) => {
+    ctx.host.log.error('calendar: work after a CalDAV write failed', { err: err instanceof Error ? err.message : String(err) });
+  });
+}
+
 type EventTarget = Extract<Target, { kind: 'event' }>;
 
 /** The calendar the caller may write to; 404 for a stranger, 403 for read-only (also subscriptions, even for their owner). */
@@ -26,16 +36,28 @@ function get(ctx: Ctx, t: EventTarget): RawResponse {
   return { status: 200, headers: { 'Content-Type': 'text/calendar; charset=utf-8', ETag: event.etag }, body: event.ics };
 }
 
-async function put(ctx: Ctx, t: EventTarget, headers: Record<string, string>, raw: Buffer): Promise<RawResponse> {
+function put(ctx: Ctx, t: EventTarget, headers: Record<string, string>, raw: Buffer): RawResponse {
   // The calendar's rights first: a read-only user learns nothing from the body checks.
   if (!calendarFor(ctx, t.calId)) throw new DavError(404, 'not found');
   writableCalendar(ctx, t.calId);
   if (raw.length > MAX_RESOURCE_BYTES) throw validData('the calendar object is larger than 256 KB');
-  const ics = raw.toString('utf8');
+  let ics: string;
+  try {
+    // Fatal: a body that is not UTF-8 must not be stored with its bytes silently replaced. A BOM stays as sent.
+    ics = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw);
+  } catch {
+    throw validData('the calendar object is not valid UTF-8');
+  }
   let uid: string;
   try {
-    uid = readResource(ics).uid;
+    const parsed = readResource(ics);
+    uid = parsed.uid;
+    // Every component (a VTODO beside the VEVENT, say) must belong to this one UID.
+    for (const c of parsed.root.getAllSubcomponents()) {
+      if (c.name !== 'vtimezone' && c.getFirstPropertyValue('uid') !== uid) throw validObject('every component must carry the resource UID');
+    }
   } catch (err) {
+    if (err instanceof DavError) throw err;
     if (err instanceof DashError && /exactly one UID/.test(err.message)) throw validObject(err.message);
     throw validData(err instanceof DashError ? err.message : 'not a calendar object');
   }
@@ -61,11 +83,11 @@ async function put(ctx: Ctx, t: EventTarget, headers: Record<string, string>, ra
     if (err instanceof DashError && err.code === 'invalid') throw validData(err.message);
     throw err;
   }
-  await ctx.afterWrite(ctx.host, [{ uid, calendarId: t.calId, kind: result.created ? 'created' : 'updated' }]);
+  afterCommit(ctx, [{ uid, calendarId: t.calId, kind: result.created ? 'created' : 'updated' }]);
   return { status: result.created ? 201 : 204, headers: { ETag: result.etag } };
 }
 
-async function remove(ctx: Ctx, t: EventTarget, headers: Record<string, string>): Promise<RawResponse> {
+function remove(ctx: Ctx, t: EventTarget, headers: Record<string, string>): RawResponse {
   if (!calendarFor(ctx, t.calId)) throw new DavError(404, 'not found');
   if (!getEvent(ctx, t.calId, t.uid)) throw new DavError(404, 'not found'); // absent, or private to someone else
   writableCalendar(ctx, t.calId);
@@ -75,12 +97,12 @@ async function remove(ctx: Ctx, t: EventTarget, headers: Record<string, string>)
     if (err instanceof DashError && err.code === 'conflict') throw new DavError(412, 'precondition failed');
     throw err;
   }
-  await ctx.afterWrite(ctx.host, [{ uid: t.uid, calendarId: t.calId, kind: 'deleted' }]);
+  afterCommit(ctx, [{ uid: t.uid, calendarId: t.calId, kind: 'deleted' }]);
   return { status: 204 };
 }
 
 /** GET, HEAD, PUT and DELETE of one calendar object resource. */
-export function resource(ctx: Ctx, target: Target, method: string, headers: Record<string, string>, rawBody: Buffer): Promise<RawResponse> | RawResponse {
+export function resource(ctx: Ctx, target: Target, method: string, headers: Record<string, string>, rawBody: Buffer): RawResponse {
   if (target.kind !== 'event') {
     if ('handle' in target) ownOnly(ctx, target.handle);
     return { status: 405, headers: { Allow: 'OPTIONS, PROPFIND, REPORT' }, body: 'not a calendar object' };

@@ -232,3 +232,18 @@ export function seriesEnd(master: ResourceEvent): number | null {
   if (count >= MAX_STEPS) return null;
   return last === null ? master.endMs : last + duration;
 }
+
+/**
+ * Whether any instance of the series (the master's own, overrides aside) intersects `[fromMs, toMs)`; stops at the
+ * first hit. null when the per-series iteration cap ended the search first. All-day and floating series are
+ * compared with a day of slack on both sides (they have no instant).
+ */
+export function seriesIntersects(master: ResourceEvent, fromMs: number, toMs: number): boolean | null {
+  const duration = master.endMs - master.startMs;
+  const slack = master.parsed.allDay || master.parsed.timeZone === 'floating' ? DAY_MS : 0;
+  const info = { truncated: false };
+  for (const inst of instances(master, toMs + slack, fromMs - slack, info)) {
+    if (inst.startMs < toMs + slack && Math.max(inst.startMs + duration, inst.startMs + 1) > fromMs - slack) return true;
+  }
+  return info.truncated ? null : false;
+}

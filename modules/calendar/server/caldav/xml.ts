@@ -136,9 +136,18 @@ export function esc(s: string): string {
 /** `<D:name>inner</D:name>`; `inner` must already be escaped XML. Namespaces outside the four known are declared inline. */
 export function el(ns: string, name: string, inner = ''): string {
   if (!/^[A-Za-z_][\w.-]*$/.test(name)) return '';
-  const prefix = PREFIX[ns];
-  const open = prefix === undefined ? `n0:${name} xmlns:n0="${esc(ns)}"` : `${prefix}:${name}`;
-  const close = prefix === undefined ? `n0:${name}` : `${prefix}:${name}`;
+  const known = Object.hasOwn(PREFIX, ns) ? PREFIX[ns] : undefined;
+  let open: string;
+  let close: string;
+  if (known !== undefined) {
+    open = close = `${known}:${name}`;
+  } else if (ns === '') {
+    open = `${name} xmlns=""`;
+    close = name;
+  } else {
+    open = `n0:${name} xmlns:n0="${esc(ns)}"`;
+    close = `n0:${name}`;
+  }
   return inner === '' ? `<${open}/>` : `<${open}>${inner}</${close}>`;
 }
 
