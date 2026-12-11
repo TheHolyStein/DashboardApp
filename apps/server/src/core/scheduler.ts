@@ -39,6 +39,8 @@ interface Entry {
   queued: boolean;
   removed: boolean;
   controller?: AbortController;
+  /** Clears the run's timeout timers (stop() abandons runs that ignore their signal). */
+  clearTimers?: () => void;
   waiters: Array<() => void>;
 }
 
@@ -70,6 +72,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
   const knownInstances = new Map<ModuleId, ModuleInstance[]>();
   const viewed = new Map<InstanceId, number>();
   const queue: Entry[] = [];
+  /** Entries with a run in flight, including ones already removed from `entries`. */
+  const active = new Set<Entry>();
   let running = 0;
   let started = false;
   let stopped = false;
@@ -84,7 +88,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
   const spreadMs = (spec: JobSpec): number => random() * Math.min(spec.intervalSec, SPREAD_CAP_SEC) * 1000;
   const okDelay = (spec: JobSpec): number => spec.intervalSec * 1000 * jitter();
   const failDelay = (spec: JobSpec, failures: number): number =>
-    Math.min(spec.intervalSec * 2 ** Math.min(failures, 20), MAX_BACKOFF_SEC) * 1000 * jitter();
+    Math.min(spec.intervalSec * 2 ** Math.min(failures, 20) * 1000 * jitter(), MAX_BACKOFF_SEC * 1000);
 
   const critical = (e: Entry): boolean => CRITICAL_MODULES.includes(e.mod.id);
   const pausedByMinimal = (e: Entry): boolean => minimal && (e.spec.mode === 'whenViewed' || !critical(e));
@@ -183,6 +187,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
   function run(e: Entry): void {
     running++;
     e.running = true;
+    active.add(e);
     e.lastRunAt = nowMs();
     const controller = new AbortController();
     e.controller = controller;
@@ -196,7 +201,9 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       if (hardTimer !== undefined) clearT(hardTimer);
       running--;
       e.running = false;
+      active.delete(e);
       delete e.controller;
+      delete e.clearTimers;
       if (!stopped && !e.removed) {
         const t = nowMs();
         if (ok) {
@@ -228,6 +235,11 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       controller.abort(new Error('job timeout'));
       hardTimer = setT(() => finish(false, new Error('job did not stop after timeout')), ABORT_GRACE_MS);
     }, (e.spec.timeoutSec ?? DEFAULT_TIMEOUT_SEC) * 1000);
+
+    e.clearTimers = () => {
+      clearT(softTimer);
+      if (hardTimer !== undefined) clearT(hardTimer);
+    };
 
     let p: Promise<void>;
     try {
@@ -395,7 +407,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
   }
 
   function start(): void {
-    if (started) return;
+    if (started && !stopped) return;
     started = true;
     stopped = false;
     for (const e of entries.values()) initSchedule(e);
@@ -411,12 +423,12 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       e.queued = false;
       flushWaiters(e);
     }
-    const active = [...entries.values()].filter((e) => e.running);
-    if (active.length === 0) return;
+    const runs = [...active];
+    if (runs.length === 0) return;
     await new Promise<void>((resolve) => {
-      let left = active.length;
+      let left = runs.length;
       const grace = setT(resolve, ABORT_GRACE_MS);
-      for (const e of active) {
+      for (const e of runs) {
         e.waiters.push(() => {
           if (--left === 0) {
             clearT(grace);
@@ -426,6 +438,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
         e.controller?.abort(new Error('scheduler stopping'));
       }
     });
+    // Runs that ignored the abort must not keep their timeout timers alive after shutdown.
+    for (const e of runs) e.clearTimers?.();
   }
 
   function status(): ReturnType<Scheduler['status']> {
