@@ -24,7 +24,7 @@ export function overall(r: NasReading): { status: Health; detail: string } {
 
 export const isBadDisk = (status: string): boolean => status === 'failing' || status === 'failed';
 
-type Online = Extract<Snapshot, { online: boolean }>;
+export type Online = Extract<Snapshot, { online: boolean }>;
 
 export function toSnapshot(r: NasReading): Online {
   const { status, detail } = overall(r);

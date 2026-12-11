@@ -5,7 +5,11 @@
   import { formatTemp, statusLabel } from './format.js';
 
   let { disk, t, locale }: { disk: NasReading['disks'][number]; t: Translate; locale: string } = $props();
-  const level = $derived(disk.status === 'failed' ? 'crit' : disk.status === 'failing' || disk.status === 'warning' ? 'warn' : 'ok');
+  const level = $derived.by(() => {
+    if (disk.status === 'failed') return 'crit';
+    if (disk.status === 'failing' || disk.status === 'warning') return 'warn';
+    return 'ok';
+  });
 </script>
 
 <tr data-status={disk.status}>
