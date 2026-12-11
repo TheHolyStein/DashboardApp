@@ -1,7 +1,7 @@
 import { execSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test } from 'vitest';
 import { generate, REPO_ROOT } from './gen-registry.ts';
 
 const ID = 'zz-scaffold-test';
@@ -14,9 +14,16 @@ const lockBefore = readFileSync(lockFile, 'utf8');
 const LINK = 'pnpm install --prefer-offline --no-frozen-lockfile';
 const run = (cmd: string): string => execSync(cmd, { cwd: REPO_ROOT, encoding: 'utf8', stdio: 'pipe' });
 
-afterAll(() => {
+const removeScaffolds = (): void => {
   rmSync(path.join(REPO_ROOT, 'modules', ID), { recursive: true, force: true });
   rmSync(path.join(REPO_ROOT, 'themes', THEME), { recursive: true, force: true });
+};
+
+// A killed earlier run leaves its scaffolds behind, which would make the next run refuse to overwrite them.
+beforeAll(removeScaffolds);
+
+afterAll(() => {
+  removeScaffolds();
   writeFileSync(lockFile, lockBefore);
   try {
     run('pnpm install --offline --frozen-lockfile');

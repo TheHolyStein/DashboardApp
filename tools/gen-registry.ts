@@ -1,6 +1,6 @@
 // Generates the module and theme registries from the folders under modules/ and themes/.
 // Reads package.json only; never imports module code. Run: node tools/gen-registry.ts
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +24,12 @@ interface Pkg {
   name?: unknown;
   dash?: { name?: unknown };
 }
+
+// Files the generated registries import; a missing one would only fail later, in the bundler.
+const REQUIRED_FILES: Record<Kind, string[]> = {
+  module: ['manifest.ts', 'server/index.ts', 'client/index.ts'],
+  theme: ['theme.ts'],
+};
 
 function scan(rootDir: string, kind: Kind, errors: string[]): Entry[] {
   const base = path.join(rootDir, `${kind}s`);
@@ -56,8 +62,17 @@ function scan(rootDir: string, kind: Kind, errors: string[]): Entry[] {
       continue;
     }
     seen.set(id, dir);
+    if (!ID_RE.test(dir)) {
+      errors.push(`${kind}s/${dir}: folder name must match ${ID_RE}`);
+      continue;
+    }
     if (id !== dir) {
       errors.push(`${kind}s/${dir}: folder name must equal the id "${id}"`);
+      continue;
+    }
+    const missing = REQUIRED_FILES[kind].filter((f) => !existsSync(path.join(base, dir, f)));
+    if (missing.length > 0) {
+      errors.push(`${kind}s/${dir}: missing ${missing.join(', ')}`);
       continue;
     }
     const dashName = pkg.dash?.name;
