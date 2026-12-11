@@ -1,12 +1,18 @@
+import { z } from 'zod';
 import { BinaryResponse, DashError, type HostServices } from '@dash/contract';
 import { createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
 import manifest from '../manifest.js';
 import { datedItems, shoppingNeeds } from './answers.js';
+import { importRecipe } from './import/index.js';
 import { migrations } from './migrations.js';
 import { addEntry, getEntry, patchEntry, PlanInput, PlanPatch, PlanQuery, planBetween, removeEntry } from './plan.js';
 import { BLOB_RE, createRecipe, deleteRecipe, getRecipe, ListQuery, listRecipes, RecipeInput, RecipeUpdate, updateRecipe } from './recipes.js';
 import { buildSnapshot, householdToday } from './snapshot.js';
 import { createTag, deleteTag, listTags, TagInput, TagPatch, updateTag } from './tags.js';
+
+const ImportInput = z.object({
+  url: z.string().trim().max(2000).refine((u) => /^https?:\/\//i.test(u) && URL.canParse(u), 'not an http(s) URL'),
+});
 
 const IMAGE_TYPE = 'image/webp';
 const CACHE = 'private, max-age=604800';
@@ -67,6 +73,8 @@ function createServer() {
         await changed(host);
         return undefined;
       });
+
+      r.post('/import', { level: 'edit', body: ImportInput }, (req) => importRecipe(host, req.body.url));
 
       r.get('/tags', { level: 'view' }, () => listTags(db));
       r.post('/tags', { level: 'edit', body: TagInput }, (req) => createTag(db, req.body, host.now()));
