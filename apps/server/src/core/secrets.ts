@@ -9,7 +9,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  statSync,
+  fstatSync,
   writeSync,
 } from 'node:fs';
 import path from 'node:path';
@@ -24,11 +24,6 @@ const TAG_BYTES = 16;
 const MAX_NAME = 100;
 const MAX_VALUE_BYTES = 8 * 1024;
 
-/**
- * Reads the 32-byte key once. Production: the file must exist with mode 0600 or 0640 (group read is for
- * root:dashboard); any other permission bit is an error. Development/test: a missing file is created with
- * 32 random bytes, mode 0600. A wrong length is always an error. Messages name the path, never content.
- */
 /** Runs sync work so that thrown errors become rejections. */
 function attempt<T>(fn: () => T): Promise<T> {
   return new Promise((resolve) => {
@@ -36,6 +31,11 @@ function attempt<T>(fn: () => T): Promise<T> {
   });
 }
 
+/**
+ * Reads the 32-byte key once. Production: the file must exist with mode 0600 or 0640 (group read is for
+ * root:dashboard); any other permission bit is an error. Development/test: a missing file is created with
+ * 32 random bytes, mode 0600. A wrong length is always an error. Messages name the path, never content.
+ */
 export function loadSecretKey(config: AppConfig): Buffer {
   const file = config.secretKeyFile;
   if (!existsSync(file)) {
@@ -51,7 +51,16 @@ export function loadSecretKey(config: AppConfig): Buffer {
     }
     chmodSync(file, 0o600); // umask-proof
   }
-  const st = statSync(file);
+  const fd = openSync(file, 'r'); // stat and read the same inode
+  try {
+    return readKey(fd, file, config);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function readKey(fd: number, file: string, config: AppConfig): Buffer {
+  const st = fstatSync(fd);
   if (!st.isFile()) throw new Error(`Secret key file ${file} is not a regular file`);
   if (config.env === 'production') {
     const mode = st.mode & 0o777;
@@ -61,7 +70,7 @@ export function loadSecretKey(config: AppConfig): Buffer {
       );
     }
   }
-  const key = readFileSync(file);
+  const key = readFileSync(fd);
   if (key.length !== KEY_BYTES) {
     throw new Error(
       `Secret key file ${file} must contain exactly ${KEY_BYTES} bytes (found ${key.length})`,
@@ -106,7 +115,7 @@ export function createSecretsFactory(deps: {
             throw new Error('shape');
           const body = row.ciphertext.subarray(0, row.ciphertext.length - TAG_BYTES);
           const tag = row.ciphertext.subarray(row.ciphertext.length - TAG_BYTES);
-          const d = createDecipheriv('aes-256-gcm', key, row.nonce);
+          const d = createDecipheriv('aes-256-gcm', key, row.nonce, { authTagLength: TAG_BYTES });
           d.setAAD(aad(moduleId, name));
           d.setAuthTag(tag);
           return Buffer.concat([d.update(body), d.final()]).toString('utf8');
