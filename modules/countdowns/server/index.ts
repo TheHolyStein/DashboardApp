@@ -105,10 +105,18 @@ function createServer() {
   const canEdit = (item: Item, userId: string, role: 'admin' | 'member'): boolean =>
     item.ownerId === null ? role === 'admin' : item.ownerId === userId;
 
-  const visibleOrNotFound = (db: ModuleDb, id: string, userId: string): Item => {
+  /** The item the caller may change: hidden ones are not found, visible ones they may not edit are forbidden. */
+  const editableOrThrow = (db: ModuleDb, id: string, user: { id: string; role: 'admin' | 'member' }): Item => {
     const item = getItem(db, id);
-    if (!item || (item.visibility !== 'shared' && item.ownerId !== userId)) throw new DashError('not_found', 'Not found');
+    if (!item || (item.visibility !== 'shared' && item.ownerId !== user.id)) throw new DashError('not_found', 'Not found');
+    if (!canEdit(item, user.id, user.role)) throw new DashError('forbidden', 'Not allowed');
     return item;
+  };
+
+  /** Birthdays lie in the past; one-off countdowns lie today or later. */
+  const assertDateFits = (birthday: boolean, yearly: boolean, date: string, today: string): void => {
+    if (birthday && date >= today) throw new DashError('invalid', 'a birthday must be in the past');
+    if (!birthday && !yearly && date < today) throw new DashError('invalid', 'a countdown must be in the future');
   };
 
   return defineServer({
@@ -249,8 +257,7 @@ function createServer() {
         const b = req.body;
         const { today } = await todayFor(req.user.id);
         const birthday = b.kind === 'birthday';
-        if (birthday && b.date >= today) throw new DashError('invalid', 'a birthday must be in the past');
-        if (!birthday && !(b.yearly ?? false) && b.date < today) throw new DashError('invalid', 'a countdown must be in the future');
+        assertDateFits(birthday, b.yearly ?? false, b.date, today);
         const now = host.now();
         const id = newId(now);
         insertItem(db, {
@@ -274,15 +281,13 @@ function createServer() {
       });
 
       r.patch('/items/:id', { level: 'edit', body: PatchItem }, async (req) => {
-        const item = visibleOrNotFound(db, req.params['id'] ?? '', req.user.id);
-        if (!canEdit(item, req.user.id, req.user.role)) throw new DashError('forbidden', 'Not allowed');
+        const item = editableOrThrow(db, req.params['id'] ?? '', req.user);
         const b = req.body;
         const { today } = await todayFor(req.user.id);
         const date = b.date ?? item.date;
         const birthday = item.kind === 'birthday';
-        if (birthday && date >= today) throw new DashError('invalid', 'a birthday must be in the past');
         const yearly = birthday ? true : (b.yearly ?? item.yearly);
-        if (!birthday && !yearly && date < today) throw new DashError('invalid', 'a countdown must be in the future');
+        assertDateFits(birthday, yearly, date, today);
         updateItem(db, item.id, {
           title: b.title ?? item.title,
           icon: b.icon ?? item.icon,
@@ -299,8 +304,7 @@ function createServer() {
       });
 
       r.delete('/items/:id', { level: 'edit' }, async (req) => {
-        const item = visibleOrNotFound(db, req.params['id'] ?? '', req.user.id);
-        if (!canEdit(item, req.user.id, req.user.role)) throw new DashError('forbidden', 'Not allowed');
+        const item = editableOrThrow(db, req.params['id'] ?? '', req.user);
         deleteItem(db, item.id);
         bump(host);
         await pushAll(host);
