@@ -42,7 +42,7 @@ export interface ModuleManifest<
 }
 export const SECRET_NAME_RE = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/;
 
-export const SEMVER_RE =/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
+export const SEMVER_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 
 function sizeWithin(size: TileSize, lo: TileSize, hi: TileSize): boolean {
   return size.w >= lo.w && size.h >= lo.h && size.w <= hi.w && size.h <= hi.h;
@@ -63,11 +63,16 @@ export function validateManifest(m: ModuleManifest): string[] {
     problems.push(`tile max width ${tile.max.w} exceeds ${GRID_COLUMNS} grid columns`);
   }
 
+  for (const [label, size] of [['default', tile.default], ['min', tile.min], ['max', tile.max]] as const) {
+    if (!(size.w >= 1 && size.h >= 1)) problems.push(`tile ${label} size must be at least 1x1`);
+  }
+
   const seenJobs = new Set<string>();
   for (const job of m.jobs) {
     if (seenJobs.has(job.name)) problems.push(`duplicate job name "${job.name}"`);
     seenJobs.add(job.name);
     if (job.intervalSec < 5) problems.push(`job "${job.name}" intervalSec must be >= 5`);
+    if (job.timeoutSec !== undefined && !(job.timeoutSec > 0)) problems.push(`job "${job.name}" timeoutSec must be > 0`);
   }
 
   for (const rule of m.outbound) {
