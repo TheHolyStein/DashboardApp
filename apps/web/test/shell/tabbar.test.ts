@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -41,7 +41,7 @@ describe('phone tab bar', () => {
     render(TabBar, { props: { modules, store: mkStore() } });
     const nav = screen.getByRole('navigation');
     const tabs = within(nav).getAllByRole('button');
-    expect(tabs.map((b) => b.textContent?.trim())).toEqual(['BRAVO', 'CHARLIE', 'DELTA', 'ECHO', 'More']);
+    expect(tabs.map((b) => b.textContent?.trim())).toEqual(['Home', 'BRAVO', 'CHARLIE', 'DELTA', 'ECHO', 'More']);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'More' }));
     const menu = screen.getByRole('list');
@@ -50,10 +50,39 @@ describe('phone tab bar', () => {
     expect(location.search).toBe('?p=alpha');
   });
 
+  it('Home is first, active on the dashboard, and closes the open page', async () => {
+    width(400);
+    const store = mkStore();
+    store.open('bravo');
+    render(TabBar, { props: { modules, store } });
+    const home = screen.getAllByRole('button')[0]!;
+    expect(home.textContent?.trim()).toBe('Home');
+    expect(home.getAttribute('aria-current')).toBeNull();
+    await userEvent.setup().click(home);
+    expect(store.current).toBeNull();
+    expect(location.search).toBe('');
+    expect(home.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('More menu: focus moves in on open; Escape closes and returns focus; outside click closes', async () => {
+    width(400);
+    render(TabBar, { props: { modules, store: mkStore() } });
+    const user = userEvent.setup();
+    const more = screen.getByRole('button', { name: 'More' });
+    await user.click(more);
+    await waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe('FOXTROT'));
+    await user.keyboard('{Escape}');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    await waitFor(() => expect(document.activeElement).toBe(more));
+    await user.click(more);
+    await user.click(document.body);
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('modules without a grant get no tab', () => {
     signIn({ grants: { bravo: 'view' } });
     render(TabBar, { props: { modules, store: mkStore() } });
-    expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['BRAVO']);
+    expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Home', 'BRAVO']);
   });
 });
 

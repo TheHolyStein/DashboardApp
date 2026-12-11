@@ -63,8 +63,9 @@ describe('createPage', () => {
     const x = deps('?p=ghost', (id) => id === 'calendar');
     const p = createPage(x.d);
     expect(p.current).toBeNull();
-    p.drop();
+    p.dropIfUnavailable();
     expect(x.loc.search).toBe('');
+    expect(x.history.replaceState).toHaveBeenCalled();
   });
 
   it('parsePage ignores prototype keys', () => {
@@ -79,6 +80,12 @@ describe('callModule', () => {
     await expect(callModule('POST', '/api/x')).rejects.toMatchObject({ code: 'invalid' });
     await expect(callModule('POST', '/api/m/todo/../../admin')).rejects.toMatchObject({ code: 'invalid' });
   });
+  it.each(['/api/m/todo/../x', '/api/m/todo/%2e%2e/x', '/api/m/todo/%2E%2E/x', '/api/m/todo?x=/y', '/api/m/todo/a?x=1', '/api/m/todo/a#b', '/api/m/todo/a\\b', '/api/m/todo//x'])(
+    'rejects %s',
+    async (path) => {
+      await expect(callModule('GET', path)).rejects.toMatchObject({ code: 'invalid' });
+    },
+  );
   it('sends the CSRF header on writes', async () => {
     let csrf: string | null = null;
     server.use(

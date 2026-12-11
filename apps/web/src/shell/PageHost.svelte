@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { getContext, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { Button } from '@dash/ui';
   import { clientModules } from '../generated/modules.js';
-  import { grantLevel, loadClient, THEME_KEY, userFormat, type HostRegistry, type ThemeSeam } from '../lib/host.js';
+  import { grantLevel, loadClient, userFormat, type HostRegistry } from '../lib/host.js';
   import { t } from '../lib/i18n.js';
   import { moduleApi } from '../lib/api.js';
   import { callModule, page as defaultPage, type PageStore } from '../lib/page.svelte.js';
@@ -11,9 +11,6 @@
   import { users } from '../lib/users.svelte.js';
 
   let { modules = clientModules, store = defaultPage }: { modules?: HostRegistry; store?: PageStore } = $props();
-
-  const theme = getContext<ThemeSeam | undefined>(THEME_KEY);
-  void theme;
 
   const moduleId = $derived(store.current?.moduleId ?? null);
   const entry = $derived(moduleId ? modules[moduleId] : undefined);

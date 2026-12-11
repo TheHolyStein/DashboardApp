@@ -47,3 +47,10 @@ export function createUsers(deps: UsersDeps) {
 }
 
 export const users = createUsers({ get: (p) => api.get(p), getUserId: () => session.me?.id ?? null });
+
+// Sign-out drops the list so the next user never sees it.
+$effect.root(() => {
+  $effect(() => {
+    if (!session.me) users.clear();
+  });
+});

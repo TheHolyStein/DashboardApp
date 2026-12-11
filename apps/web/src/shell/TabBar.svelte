@@ -18,28 +18,52 @@
   let moreOpen = $state(false);
   let moreButton = $state<HTMLButtonElement | null>(null);
 
-  function pick(id: string): void {
+  let moreRoot = $state<HTMLElement | null>(null);
+
+  function closeMore(refocus: boolean): void {
     moreOpen = false;
+    if (refocus) void tick().then(() => moreButton?.focus());
+  }
+  async function toggleMore(): Promise<void> {
+    moreOpen = !moreOpen;
+    if (!moreOpen) return;
+    await tick();
+    moreRoot?.querySelector<HTMLElement>('#tabbar-more button')?.focus();
+  }
+  function pick(id: string): void {
+    const wasOpen = moreOpen;
+    closeMore(wasOpen);
     store.open(id);
+  }
+  function home(): void {
+    closeMore(false);
+    store.drop();
   }
   function onKey(e: KeyboardEvent): void {
     if (moreOpen && e.key === 'Escape') {
       e.stopPropagation();
-      moreOpen = false;
-      void tick().then(() => moreButton?.focus());
+      closeMore(true);
     }
+  }
+  function onDocClick(e: MouseEvent): void {
+    if (moreOpen && moreRoot && e.target instanceof Node && !moreRoot.contains(e.target)) closeMore(false);
   }
 </script>
 
+<svelte:document onclick={onDocClick} />
+
 {#if list.length > 0}
   <nav class="tabbar" aria-label={t('shell.pages', 'Full pages')}>
+    <button type="button" class="tab" aria-current={store.current ? undefined : 'page'} onclick={home}>
+      <Icon name="home" /><span>{t('shell.home', 'Home')}</span>
+    </button>
     {#each shown as m (m.id)}
       <button type="button" class="tab" aria-current={store.current?.moduleId === m.id ? 'page' : undefined} onclick={() => pick(m.id)}>
         <Icon name={m.icon} /><span>{t(`module.${m.id}.page`, m.title)}</span>
       </button>
     {/each}
     {#if overflow}
-      <div class="more" role="presentation" onkeydown={onKey}>
+      <div class="more" bind:this={moreRoot} role="presentation" onkeydown={onKey}>
         <button
           bind:this={moreButton}
           type="button"
@@ -48,7 +72,7 @@
           aria-controls="tabbar-more"
           aria-haspopup="true"
           data-active={moreActive || undefined}
-          onclick={() => (moreOpen = !moreOpen)}
+          onclick={() => void toggleMore()}
         >
           <Icon name="more" /><span>{t('shell.more', 'More')}</span>
         </button>

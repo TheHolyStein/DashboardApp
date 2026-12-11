@@ -90,6 +90,10 @@ export function createPage(deps: PageDeps) {
       raw = null;
       pushed = false;
     },
+    /** A `?p=` the user cannot open (unknown module, no grant) is removed from the URL. */
+    dropIfUnavailable(): void {
+      if (raw && !isAvailable(raw.moduleId)) this.drop();
+    },
     sync: onPopState,
     destroy(): void {
       deps.window.removeEventListener('popstate', onPopState);
@@ -124,19 +128,17 @@ export function pageModules(modules: Record<string, { manifest: Pick<ModuleManif
 }
 
 /**
- * `PageProps.call`: another module's route by full path. Only `/api/m/<id>/...` is allowed; the module API helper
- * validates the rest of the path, sends the CSRF header on writes and resolves to the parsed body.
+ * `PageProps.call`: another module's route by full path. Only `/api/m/<id>/...` is allowed, with no dot segments,
+ * encoded dots, backslashes, query, fragment or `//` anywhere; the module API helper validates the rest, sends the
+ * CSRF header on writes and resolves to the parsed body. Put parameters in the body.
  */
 export async function callModule(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<unknown> {
   const m = /^\/api\/m\/([^/]+)(\/.*)$/.exec(path);
-  if (!m) throw new DashError('invalid', `Invalid module API path: ${path}`);
+  if (!m || path.includes('..') || /%2e/i.test(path) || /[\\?#]/.test(path) || path.includes('//'))
+    throw new DashError('invalid', `Invalid module API path: ${path}`);
   const rest = m[2]!;
   const api = moduleApi(m[1]!);
-  if (method === 'GET') {
-    const qi = rest.indexOf('?');
-    if (qi < 0) return api.get(rest);
-    return api.get(rest.slice(0, qi), Object.fromEntries(new URLSearchParams(rest.slice(qi + 1))));
-  }
+  if (method === 'GET') return api.get(rest);
   if (method === 'DELETE') return api.delete(rest);
   return method === 'POST' ? api.post(rest, body) : api.patch(rest, body);
 }

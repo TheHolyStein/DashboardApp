@@ -153,6 +153,7 @@ export function createStream(deps: StreamDeps) {
         }
         break;
       case 'revoked':
+        delete snapshots[`m:${ev.moduleId}`]; // the module's full-page data
         for (const [iid, mid] of Object.entries(instanceModules)) {
           if (mid === ev.moduleId) {
             delete snapshots[iid];

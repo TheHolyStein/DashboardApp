@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { clientModules } from '../generated/modules.js';
   import { onMount, type Component } from 'svelte';
   import { viewport } from '../lib/narrow.svelte.js';
   import { offline } from '../lib/offline.svelte.js';
-  import { page } from '../lib/page.svelte.js';
+  import { page, pageModules } from '../lib/page.svelte.js';
   import { pages } from '../lib/pages.svelte.js';
   import { rememberTheme } from '../lib/prefs.js';
   import { session } from '../lib/session.svelte.js';
@@ -33,6 +34,13 @@
     return undefined;
   }
 
+  const tabBarShown = $derived(viewport.narrow && pageModules(clientModules).length > 0);
+
+  // A deep link to a page the user cannot open leaves no `?p=` behind.
+  $effect(() => {
+    if (session.me) page.dropIfUnavailable();
+  });
+
   onMount(() => {
     sceneEnv.bindSnapshots(() => ({ weather: firstData('weather'), moon: firstData('moon') }));
     return () => sceneEnv.bindSnapshots(null);
@@ -59,14 +67,14 @@
 
 <BackgroundHost background={pages.current?.background ?? null} page={pages.currentId ?? undefined} />
 <Banners />
-<main class="signed-in" data-region="shell-content" style:padding-bottom={viewport.narrow ? "4.5rem" : undefined}>
+<main class="signed-in" data-region="shell-content" style:padding-bottom={tabBarShown ? '4.5rem' : undefined}>
   <TopBar><PageTabs /></TopBar>
   {#if page.current}<PageHost />{:else}<Pages />{/if}
   <DetailHost />
   <SettingsDialog />
   <Catalog />
   {#if SettingsArea}<SettingsArea />{/if}
-  {#if viewport.narrow}<TabBar />{/if}
+  {#if tabBarShown}<TabBar />{/if}
 </main>
 <NotificationToasts />
 
