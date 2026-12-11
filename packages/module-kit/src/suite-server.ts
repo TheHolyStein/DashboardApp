@@ -347,6 +347,9 @@ export function serverContractCases(server: ModuleServer, opts: ServerSuiteOptio
         const leaked = JSON.stringify([host.pushed, host.published, host.notified]) ?? '';
         if (leaked.includes(SENTINEL_PREFIX)) fail('a secret value appears in pushed data, published events or notifications');
         for (const s of issued) if (leaked.includes(s)) fail(`secret ${s} leaked`);
+        // Logs go to the journal: a secret there is as bad as one in a snapshot.
+        const logs = JSON.stringify(host.logged) ?? '';
+        if (logs.includes(SENTINEL_PREFIX)) fail('a secret value appears in host.log output');
       },
     },
     {

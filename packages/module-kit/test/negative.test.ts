@@ -55,6 +55,18 @@ describe('server contract cases fail for the matching fault', () => {
     expect(await failedCases(server)).toEqual(['snapshots contain no secrets']);
   });
 
+  test('snapshots contain no secrets: a secret written to host.log fails the case', async () => {
+    const server: ModuleServer = {
+      ...goodServer,
+      jobs: {
+        refresh: async ({ host }) => {
+          host.log.warn('refresh failed', { key: await host.secrets.get('apiKey') });
+        },
+      },
+    };
+    expect(await failedCases(server)).toContain('snapshots contain no secrets');
+  });
+
   test('job honors abort signal', async () => {
     const server: ModuleServer = {
       ...goodServer,
