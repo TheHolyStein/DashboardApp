@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, request as pwRequest, test as base, type APIRequestContext, type APIResponse, type Page } from '@playwright/test';
 
 export const ADMIN = { name: 'e2e-admin', role: 'admin', password: 'e2e-admin-password-1' };
 export const MEMBER = { name: 'e2e-member', role: 'member', password: 'e2e-member-password-1' };
@@ -85,4 +85,38 @@ export async function addClock(page: Page): Promise<void> {
   await page.keyboard.press('Escape'); // closes the catalog
   await expect(tiles).toHaveCount(before + 1);
   await expect(clockTile(page)).toBeVisible();
+}
+
+/** A signed-in API session (own cookie jar) for seeding and for direct permission probes. */
+export interface Api {
+  ctx: APIRequestContext;
+  csrf: string;
+  id: string;
+  get(url: string): Promise<APIResponse>;
+  send(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, data?: object): Promise<APIResponse>;
+  json<T>(res: APIResponse): Promise<T>;
+  dispose(): Promise<void>;
+}
+
+export async function apiAs(user: { name: string; password: string }): Promise<Api> {
+  const baseURL = process.env['E2E_BASE_URL'];
+  const ctx = await pwRequest.newContext({ baseURL: baseURL ?? '' });
+  const login = await ctx.post('/api/auth/login', { data: { name: user.name, password: user.password } });
+  if (!login.ok()) throw new Error(`login ${user.name}: ${login.status()} ${await login.text()}`);
+  const me = (await login.json()) as { csrf: string; id: string };
+  const headers = { 'X-CSRF': me.csrf };
+  return {
+    ctx,
+    csrf: me.csrf,
+    id: me.id,
+    get: (url) => ctx.get(url),
+    send: (method, url, data) => ctx.fetch(url, { method, headers, ...(data === undefined ? {} : { data }) }),
+    json: async <T>(res: APIResponse) => (await res.json()) as T,
+    dispose: () => ctx.dispose(),
+  };
+}
+
+/** Signs a browser context's page in as `user` through the real login form. */
+export async function signInAs(page: Page, user: { name: string; password: string }): Promise<void> {
+  await signIn(page, user);
 }
