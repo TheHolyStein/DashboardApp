@@ -48,7 +48,7 @@
       {/if}
       {#if data.devices.unknown > 0}
         <p class="badge">
-          <span data-value>{data.devices.unknown}</span> {t('m.network.unknownDevices', 'unknown devices')}
+          <span data-value>{data.devices.unknown}</span> {data.devices.unknown === 1 ? t('m.network.unknownDevice', 'unknown device') : t('m.network.unknownDevices', 'unknown devices')}
         </p>
       {/if}
     {/if}
