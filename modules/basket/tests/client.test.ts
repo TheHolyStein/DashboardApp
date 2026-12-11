@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Component } from 'svelte';
 import { afterEach, describe, expect, test, vi, type Mock } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
@@ -36,15 +37,16 @@ const base = (): BasketView => ({
   failed: [],
 });
 
+type Get = (path: string, query?: unknown) => Promise<unknown>;
 type Post = (path: string, body?: unknown) => Promise<unknown>;
 interface Harness {
   server: { view: BasketView };
-  api: { get: ReturnType<typeof vi.fn>; post: Mock<Post>; put: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
+  api: { get: Mock<Get>; post: Mock<Post>; put: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
 }
 function harness(view: BasketView = base()): Harness {
   const server = { view };
   const api = {
-    get: vi.fn(() => Promise.resolve(structuredClone(server.view))),
+    get: vi.fn<Get>(() => Promise.resolve(structuredClone(server.view))),
     post: vi.fn<Post>(() => Promise.resolve(undefined)),
     put: vi.fn(() => Promise.resolve(undefined)),
     delete: vi.fn(() => Promise.resolve(undefined)),
@@ -175,12 +177,63 @@ describe('basket page', () => {
   test('two snapshot pushes with the same ticked key render one row', async () => {
     const ticked = (): BasketView => ({ ...base(), rows: base().rows.map((r) => (r.key === 'milk' ? { ...r, done: true } : r)) });
     const h = harness(ticked());
+    h.api.get.mockImplementation(() => new Promise<never>(() => undefined)); // the page shows the pushed snapshot
     const { rerender } = render(Page, { props: pageProps(h) });
     await loaded();
     await rerender(pageProps(h, { data: ticked() }));
     await rerender(pageProps(h, { data: ticked() }));
     await fireEvent.click(await screen.findByRole('button', { name: 'In the basket (1)' }));
     expect(screen.getAllByRole('checkbox', { name: 'milk' })).toHaveLength(1);
+    expect(screen.getAllByText('milk')).toHaveLength(1);
+  });
+
+  test('a failed POST /items keeps the typed text and shows an error', async () => {
+    const h = harness();
+    h.api.post.mockImplementation(() => Promise.reject(new Error('offline')));
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Add item' });
+    await fireEvent.input(input, { target: { value: 'bananas' } });
+    await fireEvent.submit(input.closest('form')!);
+    expect((await screen.findAllByText('Could not add item')).length).toBe(1);
+    expect(input.value).toBe('bananas');
+  });
+
+  test('the strip include toggle has a 44 px hit area wrapper', async () => {
+    const h = harness();
+    const { container } = render(Page, { props: pageProps(h) });
+    await loaded();
+    const box = container.querySelector('.chip .box');
+    expect(box).toBeTruthy();
+    expect(box!.contains(screen.getByRole('checkbox', { name: 'Include Lasagne' }))).toBe(true);
+    const src = readFileSync(moduleDir + '/client/RecipeStrip.svelte', 'utf8');
+    expect(src).toMatch(/\.box\s*\{[^}]*min-width: 44px;[^}]*min-height: 44px/);
+  });
+
+  test('an optimistic tick is not overwritten by a refresh already in flight', async () => {
+    const h = harness();
+    const { rerender } = render(Page, { props: pageProps(h) });
+    await loaded();
+    const stale = structuredClone(h.server.view);
+    let release!: (v: BasketView) => void;
+    h.api.get.mockImplementationOnce(() => new Promise<BasketView>((r) => (release = r)));
+    h.api.post.mockImplementation(() => new Promise<never>(() => undefined)); // the server never answers
+    await rerender(pageProps(h, { data: base() })); // a snapshot starts a slow refresh
+    await waitFor(() => expect(release).toBeTypeOf('function'));
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'milk' }));
+    release(stale);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole('checkbox', { name: 'milk' })).toBeNull(); // still ticked (moved to the basket)
+  });
+
+  test('New trip confirm moves focus to Yes and back to New trip on cancel', async () => {
+    const h = harness();
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    await fireEvent.click(screen.getByRole('button', { name: 'New trip' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Yes, new trip' })));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'New trip' })));
   });
 
   test('a new snapshot makes the page ask for its own view again', async () => {

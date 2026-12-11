@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { PageProps } from '@dash/contract';
   import { Button, RangePicker, type RangePreset } from '@dash/ui';
   import AddItem from './AddItem.svelte';
@@ -8,12 +9,20 @@
 
   let { data, level, api, t, locale, timeZone, users }: PageProps<BasketView> = $props();
 
-  const store = new BasketStore(api, timeZone);
+  const store = new BasketStore(() => api, () => timeZone);
   const view = $derived(store.view ?? data);
   const editable = $derived(level === 'edit');
 
   let grouping = $state<Grouping>('aisle');
   let confirming = $state(false);
+  let bar = $state<HTMLElement>();
+
+  /** Swapping the button for the confirm group would drop keyboard focus: put it on the new control. */
+  async function ask(on: boolean): Promise<void> {
+    confirming = on;
+    await tick();
+    bar?.querySelector<HTMLElement>(on ? '.confirm button' : '[data-newtrip]')?.focus();
+  }
 
   // First load, and again whenever the household snapshot changes (somebody ticked, planned or added).
   $effect(() => {
@@ -28,7 +37,7 @@
   }
 
   async function newTrip(): Promise<void> {
-    confirming = false;
+    void ask(false);
     await store.newTrip();
   }
 </script>
@@ -43,7 +52,7 @@
         onchange={onrange}
       />
     {/if}
-    <div class="bar">
+    <div class="bar" bind:this={bar}>
       <div class="seg" role="group" aria-label={t('module.basket.grouping', 'Grouping')}>
         <button type="button" aria-pressed={grouping === 'aisle'} onclick={() => (grouping = 'aisle')}>{t('module.basket.byAisle', 'By aisle')}</button>
         <button type="button" aria-pressed={grouping === 'recipe'} onclick={() => (grouping = 'recipe')}>{t('module.basket.byRecipe', 'By recipe')}</button>
@@ -53,10 +62,10 @@
           <span class="confirm" role="group" aria-label={t('module.basket.newTrip', 'New trip')}>
             <span>{t('module.basket.newTripAsk', 'Clear ticks and start a new trip?')}</span>
             <Button variant="danger" onclick={() => void newTrip()} data-edit>{t('module.basket.newTripYes', 'Yes, new trip')}</Button>
-            <Button onclick={() => (confirming = false)}>{t('module.basket.cancel', 'Cancel')}</Button>
+            <Button onclick={() => void ask(false)}>{t('module.basket.cancel', 'Cancel')}</Button>
           </span>
         {:else}
-          <Button onclick={() => (confirming = true)} data-edit>{t('module.basket.newTrip', 'New trip')}</Button>
+          <Button onclick={() => void ask(true)} data-edit data-newtrip>{t('module.basket.newTrip', 'New trip')}</Button>
         {/if}
       {/if}
     </div>

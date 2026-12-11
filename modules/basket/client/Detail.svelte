@@ -7,7 +7,7 @@
 
   let { data, level, isOwner, api, t, locale, timeZone, close }: DetailProps<BasketView> = $props();
 
-  const store = new BasketStore(api, timeZone);
+  const store = new BasketStore(() => api, () => timeZone);
   const view = $derived(store.view ?? data);
   const editable = $derived(level === 'edit' && isOwner);
 

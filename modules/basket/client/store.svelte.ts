@@ -22,9 +22,16 @@ export class BasketStore {
   private seq = 0;
 
   constructor(
-    private readonly api: ModuleApi,
-    private readonly timeZone: string,
+    private readonly getApi: () => ModuleApi,
+    private readonly getTimeZone: () => string,
   ) {}
+
+  private get api(): ModuleApi {
+    return this.getApi();
+  }
+  private get timeZone(): string {
+    return this.getTimeZone();
+  }
 
   /** Newest answer wins: a slow older answer never overwrites a newer one. */
   async refresh(): Promise<void> {
@@ -40,25 +47,30 @@ export class BasketStore {
     }
   }
 
-  private async mutate(call: () => Promise<unknown>, optimistic?: () => void): Promise<void> {
+  /** Resolves true when the server accepted the change. */
+  private async mutate(call: () => Promise<unknown>, optimistic?: () => void): Promise<boolean> {
     this.failure = null;
+    this.seq++; // an older refresh still in flight must not overwrite the optimistic change
     optimistic?.();
+    let ok = true;
     try {
       await call();
     } catch (err) {
+      ok = false;
       this.failure = (err as { code?: string } | null)?.code === 'invalid' ? 'invalid' : 'save';
     }
     await this.refresh(); // on failure too: drops the optimistic change
+    return ok;
   }
 
-  toggleRow(row: BasketRow, done: boolean): Promise<void> {
+  toggleRow(row: BasketRow, done: boolean): Promise<boolean> {
     return this.mutate(
       () => this.api.post(`/needs/${encodeURIComponent(row.key)}/toggle?tz=${encodeURIComponent(this.timeZone)}`, { done }),
       () => this.patchRow(row.key, { done }),
     );
   }
 
-  toggleGroup(id: string, on: boolean): Promise<void> {
+  toggleGroup(id: string, on: boolean): Promise<boolean> {
     return this.mutate(
       () => this.api.post(`/groups/${encodeURIComponent(id)}/toggle`, { on }),
       () => {
@@ -67,15 +79,15 @@ export class BasketStore {
     );
   }
 
-  addItem(item: { name: string; qty?: number | null; unit?: string | null }): Promise<void> {
+  addItem(item: { name: string; qty?: number | null; unit?: string | null }): Promise<boolean> {
     return this.mutate(() => this.api.post('/items', item));
   }
 
-  removeItem(manualId: string): Promise<void> {
+  removeItem(manualId: string): Promise<boolean> {
     return this.mutate(() => this.api.delete(`/items/${encodeURIComponent(manualId)}`));
   }
 
-  setTrip(preset: string, custom?: { from: string; to: string }): Promise<void> {
+  setTrip(preset: string, custom?: { from: string; to: string }): Promise<boolean> {
     return this.mutate(
       () => this.api.put('/trip', { preset, ...(preset === 'custom' && custom ? custom : {}) }),
       () => {
@@ -84,7 +96,7 @@ export class BasketStore {
     );
   }
 
-  newTrip(): Promise<void> {
+  newTrip(): Promise<boolean> {
     return this.mutate(() => this.api.post('/trip/new'));
   }
 

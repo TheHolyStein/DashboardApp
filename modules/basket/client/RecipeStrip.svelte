@@ -24,13 +24,15 @@
     <ul>
       {#each groups as g (g.id)}
         <li class="chip" class:off={!g.on}>
-          <input
-            type="checkbox"
-            checked={g.on}
-            disabled={!editable}
-            aria-label={t('module.basket.include', 'Include {title}', { title: g.title })}
-            onchange={(e) => ontoggle(g.id, e.currentTarget.checked)}
-          />
+          <span class="box">
+            <input
+              type="checkbox"
+              checked={g.on}
+              disabled={!editable}
+              aria-label={t('module.basket.include', 'Include {title}', { title: g.title })}
+              onchange={(e) => ontoggle(g.id, e.currentTarget.checked)}
+            />
+          </span>
           <button type="button" aria-expanded={open === g.id} onclick={() => (open = open === g.id ? null : g.id)}>
             <span data-user>{g.title}</span> <span class="day" data-value>{day(g.date)}</span>
           </button>
@@ -56,10 +58,11 @@
   }
   .chip.off { background: transparent; border-style: dashed; }
   .chip.off button { text-decoration: line-through; color: var(--db-muted, #4a5260); }
-  input { width: 1.25rem; height: 1.25rem; margin: 0 0 0 0.6rem; accent-color: var(--db-accent); }
+  .box { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; flex: none; }
+  input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--db-accent); cursor: pointer; }
   button {
     font: inherit; color: var(--db-fg, #15181d); background: transparent; border: 0; cursor: pointer;
-    min-height: 44px; padding: 0 0.7rem 0 0.5rem; text-align: start;
+    min-height: 44px; padding: 0 0.7rem 0 0.1rem; text-align: start;
   }
   .day { color: var(--db-muted, #4a5260); font-size: 0.85em; }
   input:focus-visible, button:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
