@@ -178,8 +178,11 @@ export interface Entry extends OccLike {
   editable?: boolean;
 }
 
-/** Local date of a dated item for the viewer. */
-export const datedDay = (i: Dated, timeZone: string): string => (i.allDay ? i.start.slice(0, 10) : localDay(Date.parse(i.start), timeZone));
+/**
+ * Local date of a dated item for the viewer. Providers send an instant even for all-day items (the local 23:59 of a
+ * todo, the slot hour of a meal), so the day is the viewer's local day of that instant, never the UTC date.
+ */
+export const datedDay = (i: Dated, timeZone: string): string => localDay(Date.parse(i.start), timeZone);
 
 /** Who added a dated item: the user it names, else its label (a feed, a recipe book …). */
 export function datedAuthor(i: Dated, users: ReadonlyArray<{ id: string; name: string }>): Author | undefined {
@@ -193,8 +196,9 @@ export function datedToEntry(i: Dated, timeZone: string, users: ReadonlyArray<{ 
   const common = { uid: i.id, calendarId: `dated:${i.kind}`, recurrenceId: null, displayTitle: i.title, color: i.color ?? '', tags: [], mentions: [], item: i };
   const withAuthor = author ? { author } : {};
   if (i.allDay) {
-    const start = i.start.slice(0, 10);
-    const end = i.end && i.end.slice(0, 10) > start ? i.end.slice(0, 10) : addDays(start, 1);
+    const start = datedDay(i, timeZone);
+    const endDay = i.end ? localDay(Date.parse(i.end), timeZone) : start;
+    const end = endDay > start ? endDay : addDays(start, 1);
     return { ...common, ...withAuthor, start, end, startUtc: `${start}T00:00:00.000Z`, endUtc: `${end}T00:00:00.000Z`, allDay: true, timeZone: 'UTC' };
   }
   const s = Date.parse(i.start);
