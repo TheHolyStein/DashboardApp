@@ -150,6 +150,10 @@ export function checkRule(rule: ICAL.Recur, dtstart: ICAL.Time): void {
   const byMonth = part('BYMONTH') as number[];
   const months = byMonth.length > 0 ? byMonth : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   if (monthDays.length > 0 && !months.some((m) => monthDays.some((d) => Math.abs(d) <= (DAYS_IN_MONTH[m - 1] ?? 0)))) throw new ResourceLimitError('bad RRULE: BYMONTH and BYMONTHDAY never match');
+  // BYMONTH, BYMONTHDAY and BYDAY together ("Monday 29 February") can leave decades between instances: longer than
+  // ical.js searches (its own YEARLY stop after 28 empty years, the patch's caps below YEARLY), so later instances
+  // would be lost without a word.
+  if (byMonth.length > 0 && monthDays.length > 0 && byday.length > 0) throw new ResourceLimitError('RRULE BYMONTH, BYMONTHDAY and BYDAY together are not supported');
   // A DAILY interval of whole weeks (HOURLY: 168 hours) only ever lands on DTSTART's weekday.
   const interval = Math.max(1, rule.interval || 1);
   const wholeWeeks = (freq === 'DAILY' && interval % 7 === 0) || (freq === 'HOURLY' && interval % 168 === 0);
@@ -320,8 +324,11 @@ function readEvent(ve: ICAL.Component): ResourceEvent {
     try {
       const it = new ICAL.RecurExpansion({ component: ve, dtstart });
       it.next();
-      it.next();
+      const second = it.next();
+      // An open-ended rule that never repeats within the search limit would pay that search on every read.
+      if (!second && rruleValue.count == null && rruleValue.until == null && !ve.hasProperty('rdate')) throw new ResourceLimitError('RRULE never repeats');
     } catch (e) {
+      if (e instanceof ResourceLimitError) throw e;
       throw new ResourceLimitError(`bad RRULE: ${e instanceof Error ? e.message : 'cannot be expanded'}`);
     }
     if (rruleValue.count != null && rruleValue.count > MAX_RRULE_COUNT) throw new ResourceLimitError(`RRULE COUNT is limited to ${MAX_RRULE_COUNT}`);

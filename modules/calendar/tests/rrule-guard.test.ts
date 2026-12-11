@@ -38,14 +38,23 @@ const THROWING = [
   'FREQ=MONTHLY;BYMONTHDAY=3;BYDAY=2WE',
 ];
 // Never match: refused (ical.js gave wrong dates for the YEARLY one, Mar 1 and Mar 2).
-const NEVER = ['FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=MONTHLY;BYMONTH=4,6;BYMONTHDAY=31,-31'];
+const NEVER = [
+  'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30',
+  'FREQ=MONTHLY;BYMONTH=4,6;BYMONTHDAY=31,-31',
+  // never repeats after DTSTART: no month has a sixth Monday
+  'FREQ=MONTHLY;BYDAY=MO;BYSETPOS=6',
+];
+// Decades between instances, beyond what ical.js searches: later instances would be lost silently.
+const SPARSE = ['FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO', 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO', 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO', 'FREQ=HOURLY;BYMONTH=1;BYMONTHDAY=26;BYDAY=TH,FR', 'FREQ=HOURLY;BYDAY=MO;BYMONTH=3;BYMONTHDAY=13'];
 const FINE = [
+  'FREQ=WEEKLY;BYDAY=TU;UNTIL=20280101T000000Z',
+  'FREQ=YEARLY;BYDAY=FR;BYMONTHDAY=13',
+  'FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=29',
   'FREQ=DAILY;INTERVAL=7;BYDAY=TU,WE',
   'FREQ=DAILY;INTERVAL=14',
   'FREQ=MONTHLY;BYMONTHDAY=-31',
   'FREQ=DAILY;BYMONTHDAY=1,15',
   'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29',
-  'FREQ=HOURLY;BYDAY=MO;BYMONTH=3;BYMONTHDAY=13',
   'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE',
   'FREQ=MONTHLY;BYMONTHDAY=-1',
   'FREQ=MONTHLY;BYDAY=-1FR',
@@ -56,7 +65,7 @@ const FINE = [
 ];
 
 describe('rules ical.js cannot expand are refused when read', () => {
-  it.each([...HANGING, ...THROWING, ...NEVER])('refuses %s', (rule) => {
+  it.each([...HANGING, ...THROWING, ...NEVER, ...SPARSE])('refuses %s', (rule) => {
     expect(() => readResource(cal(ve('x', rule)))).toThrow(ResourceLimitError);
   });
 
