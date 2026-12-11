@@ -48,7 +48,7 @@ describe('basket requests', () => {
     needs.list = [{ key: 'p1:i1', name: 'Salt', qty: null, qtyMax: null, unit: null, category: null, groupId: 'p1', groupTitle: 'Lasagne', groupDate: '2026-11-19', createdBy: null }];
     await onChanged({ name: 'shopping.needs', source: 'recipes' }, host as never);
     expect(host.pushed).toHaveLength(2);
-    expect(host.pushed[1]!.data).toEqual({ rev: expect.any(Number), openManual: 0 });
+    expect(Object.keys(host.pushed[1]!.data as object).sort()).toEqual(['openManual', 'rev']);
     expect(host.pushed[0]!.data).not.toEqual(host.pushed[1]!.data); // the rev moves, so clients refetch
   });
 

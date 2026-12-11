@@ -265,7 +265,7 @@ describe('basket tile', () => {
     await waitFor(() => expect(container.querySelector('[data-value]')!.textContent).toBe('1'));
   });
 
-  test('a page never renders the pushed snapshot, only its own view', async () => {
+  test('a page never renders the pushed snapshot, only its own view', () => {
     const h = harness();
     h.api.get.mockImplementation(() => new Promise<never>(() => undefined));
     render(Page, { props: pageProps(h, { data: { rev: 1, openManual: 0, groups: [{ title: 'Leaked' }] } as unknown as BasketSnapshot }) });
