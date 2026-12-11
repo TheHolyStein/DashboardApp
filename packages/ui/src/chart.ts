@@ -55,6 +55,8 @@ function lttb(run: Point[], target: number): Point[] {
  * `null` values are gaps: each contiguous non-null run is reduced on its own (budget shared by length), gaps are kept
  * (consecutive gap points collapse to one). Pure: never mutates the input.
  * Assumes timestamps are ascending (as the module data contract requires).
+ * The result has at least 2 points (maxPoints below 2 is treated as 2). Every non-null run keeps at least its two
+ * ends and every gap is kept, so data with many short runs can return more than maxPoints (up to about 3 per run).
  */
 export function downsample(points: Point[], maxPoints: number): Point[] {
   if (points.length <= maxPoints) return points;
@@ -82,6 +84,13 @@ export function downsample(points: Point[], maxPoints: number): Point[] {
     for (const q of lttb(run, Math.max(2, Math.floor((budget * run.length) / nonNull)))) out.push(q);
   }
   return out;
+}
+
+/** Y range for bar/area charts: always includes zero; an all-zero or empty series shows 0..1, an all-negative one -min..0. */
+export function yRange(min: number, max: number): [number, number] {
+  const lo = Math.min(0, min);
+  const hi = Math.max(0, max);
+  return lo === 0 && hi === 0 ? [0, 1] : [lo, hi];
 }
 
 // ---------------------------------------------------------------- data
@@ -344,7 +353,7 @@ export function buildOptions(b: BuildInput): Record<string, any> {
   const opts: Record<string, any> = {
     width: b.width, height: b.height, series, hooks,
     legend: { show: false },
-    scales: { x: { time: true }, y: kind === 'bar' || kind === 'area' ? { range: (_u: unknown, min: number, max: number) => [Math.min(0, min), Math.max(0, max) || 1] } : {} },
+    scales: { x: { time: true }, y: kind === 'bar' || kind === 'area' ? { range: (_u: unknown, min: number, max: number) => yRange(min, max) } : {} },
   };
   if (b.timeZone && b.mod?.tzDate) { const tz = b.timeZone; const td = b.mod.tzDate; opts.tzDate = (ts: number) => td(new Date(ts * 1000), tz); }
   if (spark) {

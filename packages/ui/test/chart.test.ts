@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChartPalette } from '@dash/contract';
 import { Chart, downsample } from '../src/index.js';
 import { THEME_CONTEXT_KEY as THEME_KEY } from '@dash/contract';
-import { DEFAULT_PALETTE, mergeSeries, type Point, type PlotModule } from '../src/chart.js';
+import { DEFAULT_PALETTE, mergeSeries, yRange, type Point, type PlotModule } from '../src/chart.js';
 import { makeThemeSeam } from './chart-theme.svelte.js';
 
 class FakePlot {
   static instances: FakePlot[] = [];
   static paths = { bars: () => 'bars-path' };
   opts: any;
+  cursor: any;
   data: any;
   series: any[];
   axes: any[];
@@ -91,6 +92,26 @@ describe('downsample', () => {
   it('keeps the extremes of a spike', () => {
     const flat = Array.from({ length: 1000 }, (_, i): Point => [i, i === 503 ? 1000 : 1]);
     expect(downsample(flat, 50).some((p) => p[1] === 1000)).toBe(true);
+  });
+});
+
+describe('downsample bounds and yRange', () => {
+  it('treats maxPoints below 2 as 2 and may exceed maxPoints for many short runs (documented)', () => {
+    const big = Array.from({ length: 100 }, (_, i): Point => [i, i]);
+    expect(downsample(big, 1)).toHaveLength(2);
+    expect(downsample(big, 0)).toHaveLength(2);
+    const choppy: Point[] = [];
+    for (let r = 0; r < 20; r++) choppy.push([r * 10, 1], [r * 10 + 1, 2], [r * 10 + 2, 3], [r * 10 + 3, null]);
+    const out = downsample(choppy, 10);
+    expect(out.filter((p) => p[1] === null).length).toBeGreaterThanOrEqual(19);
+    expect(out[0]).toEqual(choppy[0]);
+  });
+
+  it('yRange includes zero and handles all-negative, all-zero and positive data', () => {
+    expect(yRange(-5, -1)).toEqual([-5, 0]);
+    expect(yRange(2, 8)).toEqual([0, 8]);
+    expect(yRange(-3, 4)).toEqual([-3, 4]);
+    expect(yRange(0, 0)).toEqual([0, 1]);
   });
 });
 
@@ -278,6 +299,9 @@ describe('Chart', () => {
     const r = await mount({ series: [{ label: 'CPU 10%', points: pts([1, 2, 3]) }], unit: '%' });
     const first = lastPlot();
     expect(r.container.querySelector('.placeholder')).toBeNull();
+    first.cursor = { idx: 1, left: 10, top: 5 };
+    first.opts.hooks.setCursor[0](first);
+    expect((r.container.querySelector('.tip') as HTMLElement).textContent).toContain('CPU 10%');
     await r.rerender({ series: [{ label: 'CPU 11%', points: pts([1, 2, 3]) }], unit: '%' });
     flushSync();
     expect(FakePlot.instances).toHaveLength(1);
@@ -285,7 +309,7 @@ describe('Chart', () => {
     expect(first.setData).not.toHaveBeenCalled();
     expect(r.container.querySelector('.placeholder')).toBeNull();
     expect(first.series[1].label).toBe('CPU 11%');
-    first.opts.hooks.setCursor[0]({ cursor: { idx: 1, left: 10, top: 5 }, data: first.data, over: undefined });
+    // refreshed without a new cursor event
     const tip = r.container.querySelector('.tip') as HTMLElement;
     expect(tip.textContent).toContain('CPU 11%: 2%');
     expect(tip.textContent).not.toContain('CPU 10%');

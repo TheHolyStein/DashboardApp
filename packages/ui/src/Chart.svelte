@@ -155,7 +155,10 @@
     const labels = series.map((s) => s.label);
     untrack(() => {
       if (!plot) return;
-      labels.forEach((l, i) => { const s = plot?.series[i + 1]; if (s && s.label !== l) s.label = l; });
+      let changed = false;
+      labels.forEach((l, i) => { const s = plot?.series[i + 1]; if (s && s.label !== l) { s.label = l; changed = true; } });
+      // A visible tooltip would keep the old label until the next cursor event.
+      if (changed && tipEl && !tipEl.hidden) onCursor(plot);
     });
   });
 
