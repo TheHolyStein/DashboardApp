@@ -9,6 +9,8 @@ const MODULES = [
   { id: 'clock', levels: ['view'] as const },
 ];
 
+const DEFAULTED = [{ id: 'kitchen', levels: ['view', 'edit'] as Array<'view' | 'edit'>, defaultLevel: 'edit' as const }];
+
 let env: AuthEnv;
 /** A fresh createAuth over the same database (cold caches, as after a restart). */
 const fresh = (): ReturnType<typeof createAuth> =>
@@ -260,5 +262,26 @@ describe('grants', () => {
     env.auth.removeUserGrants(member.id);
     expect(env.auth.levelFor(member.id, 'notes')).toBe('none');
     expect(env.db.prepare('SELECT COUNT(*) AS n FROM grants').get()).toEqual({ n: 0 });
+  });
+});
+
+describe('default level', () => {
+  it('member without row gets manifest defaultLevel; any stored row wins', async () => {
+    env = await makeAuthEnv({ modules: DEFAULTED, auth: { verifyPassword: () => Promise.resolve(true) } });
+    await env.addUser('Ada', 'admin');
+    const ben = await env.addUser('Ben', 'member');
+    const admin = await env.login('Ada');
+    expect(env.auth.levelFor(ben.id, 'kitchen')).toBe('edit');
+    const put = (level: string) =>
+      env.app.inject({
+        method: 'PUT',
+        url: '/api/admin/grants',
+        headers: { cookie: admin.cookie, 'x-csrf': admin.csrf },
+        payload: { userId: ben.id, moduleId: 'kitchen', level },
+      });
+    expect((await put('view')).statusCode).toBe(204);
+    expect(env.auth.levelFor(ben.id, 'kitchen')).toBe('view');
+    expect((await put('none')).statusCode).toBe(204);
+    expect(env.auth.levelFor(ben.id, 'kitchen')).toBe('none');
   });
 });

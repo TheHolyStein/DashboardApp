@@ -15,7 +15,7 @@ export interface GrantRow {
 export interface GrantsDeps {
   db: BetterSqlite3.Database;
   audit: CoreSeam['audit'];
-  modules: () => Array<{ id: ModuleId; levels: ReadonlyArray<'view' | 'edit'> }>;
+  modules: () => Array<{ id: ModuleId; levels: ReadonlyArray<'view' | 'edit'>; defaultLevel?: 'view' | 'edit' }>;
   /** Role of an enabled user; null when unknown or disabled. Must be cheap (cached by the caller). */
   userRole: (userId: UserId) => 'admin' | 'member' | null;
   /** Called when a listener throws. */
@@ -59,12 +59,13 @@ export function createGrants(deps: GrantsDeps): Grants {
   const resolve = (
     role: 'admin' | 'member' | null,
     userId: UserId,
-    mod: { levels: ReadonlyArray<'view' | 'edit'> } | undefined,
+    mod: { levels: ReadonlyArray<'view' | 'edit'>; defaultLevel?: 'view' | 'edit' } | undefined,
     moduleId: ModuleId,
   ): PermissionLevel => {
     if (role === null || !mod) return 'none';
     if (role === 'admin') return 'edit';
-    const row = stored.get(key(userId, moduleId)) ?? 'none';
+    // Any stored row (even 'none') wins; without one a member gets the module's defaultLevel.
+    const row = stored.get(key(userId, moduleId)) ?? mod.defaultLevel ?? 'none';
     if (row === 'edit') return mod.levels.includes('edit') ? 'edit' : mod.levels.includes('view') ? 'view' : 'none';
     if (row === 'view') return mod.levels.includes('view') ? 'view' : 'none';
     return 'none';
@@ -111,7 +112,8 @@ export function createGrants(deps: GrantsDeps): Grants {
       const k = key(input.userId, input.moduleId);
       const before = resolve(role, input.userId, mod, input.moduleId);
       const oldStored = stored.get(k) ?? 'none';
-      if (input.level === 'none') {
+      // With a defaultLevel, 'none' must be stored: deleting the row would hand the default back.
+      if (input.level === 'none' && mod.defaultLevel === undefined) {
         deps.db.prepare('DELETE FROM grants WHERE user_id = ? AND module_id = ?').run(input.userId, input.moduleId);
         stored.delete(k);
       } else {

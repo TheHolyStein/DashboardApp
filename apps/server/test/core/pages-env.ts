@@ -106,6 +106,7 @@ export async function makeEnv(opts: { failOnChange?: boolean } = {}): Promise<En
         state,
         secrets: () => ({}) as never,
         dataDir: '/tmp/dash-test-data',
+        broker: { ask: () => Promise.reject(new Error('no broker in this test')) },
         logger: silentLogger,
         now,
       }),

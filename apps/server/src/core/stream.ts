@@ -20,13 +20,15 @@ export interface StreamTimers {
 
 export interface StreamDeps {
   auth: AuthSeam;
-  snapshots: Pick<Snapshots, 'forInstance' | 'toDto'>;
+  snapshots: Pick<Snapshots, 'forInstance' | 'toDto' | 'moduleWide'>;
   visibility: VisibilityDep;
   now: () => Date;
   logger: LoggerLike;
   timers?: StreamTimers;
   /** Queued bytes per connection above which it is closed (default 1 MB). */
   maxQueuedBytes?: number;
+  /** Modules with a full page (`manifest.page`): only they get module-wide snapshots as `m:<id>`. */
+  hasPage?: (moduleId: ModuleId) => boolean;
 }
 
 export interface StreamService extends Stream {
@@ -110,6 +112,12 @@ export function createStream(deps: StreamDeps): StreamService {
 
   const granted = (userId: UserId, moduleId: ModuleId): boolean => auth.levelFor(userId, moduleId) !== 'none';
 
+  /** Module-wide snapshot as seen by full-page subscribers: instance id `m:<moduleId>`. */
+  const moduleEvent = (stored: StoredSnapshot): StreamEvent => ({
+    type: 'snapshot',
+    snapshot: snapshots.toDto(stored, `m:${stored.moduleId}`),
+  });
+
   /** Current snapshots of the user's visible, granted instances (optionally of one module). */
   function currentFor(userId: UserId, moduleId?: ModuleId): StreamEvent[] {
     const out: StreamEvent[] = [];
@@ -118,6 +126,9 @@ export function createStream(deps: StreamDeps): StreamService {
       if (!granted(userId, inst.moduleId)) continue;
       const stored = snapshots.forInstance(inst.moduleId, inst.instanceId);
       if (stored) out.push({ type: 'snapshot', snapshot: snapshots.toDto(stored, inst.instanceId) });
+    }
+    for (const wide of snapshots.moduleWide()) {
+      if ((moduleId === undefined || wide.moduleId === moduleId) && deps.hasPage?.(wide.moduleId) && granted(userId, wide.moduleId)) out.push(moduleEvent(wide));
     }
     return out;
   }
@@ -131,6 +142,14 @@ export function createStream(deps: StreamDeps): StreamService {
 
   function sendSnapshot(moduleId: ModuleId, instanceId: InstanceId | null, snap: unknown): void {
     const stored = snap as StoredSnapshot;
+    if (instanceId === null && deps.hasPage?.(moduleId)) {
+      // Full pages subscribe without an instance: every granted, connected user gets the module-wide snapshot.
+      const ev = moduleEvent(stored);
+      for (const [userId, list] of conns) {
+        if (!granted(userId, moduleId)) continue;
+        for (const c of [...list]) if (!c.muted.has(moduleId)) write(c, ev);
+      }
+    }
     for (const userId of visibility.viewersOf(moduleId, instanceId)) {
       const list = conns.get(userId);
       if (!list || !granted(userId, moduleId)) continue;

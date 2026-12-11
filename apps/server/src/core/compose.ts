@@ -12,6 +12,7 @@ import { createAudit } from './audit.js';
 import { createBus, wireModuleSubscriptions } from './bus.js';
 import { createHttp, purgeExpiredCache } from './http/client.js';
 import { createInstanceReader, createModuleState } from './instances.js';
+import { createQueryBroker } from './modules/query.js';
 import { createHost } from './modules/host.js';
 import { loadModules, teardownModules } from './modules/loader.js';
 import type { HttpFactory, LoadedModule, LoggerLike, Scheduler } from './modules/deps.js';
@@ -90,7 +91,11 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
       secretKey,
       hooks: { onUserCreated: (id) => void ensureStarterPage(db, id, now) },
       modules: () =>
-        modules.filter((m) => m.failed === undefined).map((m) => ({ id: m.id, levels: m.server.manifest.levels })),
+        modules.filter((m) => m.failed === undefined).map((m) => ({
+          id: m.id,
+          levels: m.server.manifest.levels,
+          ...(m.server.manifest.defaultLevel ? { defaultLevel: m.server.manifest.defaultLevel } : {}),
+        })),
     },
   );
 
@@ -120,6 +125,7 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
   const http: HttpFactory = (id, manifest) =>
     createHttp(id, manifest, { db, lookup: dns.lookup, lanDevices: (mid) => lanHostsOf(db, mid), now });
 
+  const broker = createQueryBroker({ grants: { levelFor: (u, m) => auth.levelFor(u, m) }, now, log: logger });
   const loaded = await loadModules(deps.registry ?? serverModules, db, {
     logger,
     makeHost: (server): HostServices =>
@@ -137,6 +143,7 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
         dataDir: config.dataDir,
         logger,
         now,
+        broker,
       }),
   });
   // Setup already ran inside loadModules: if anything below throws, tear those modules down before rethrowing.
@@ -144,9 +151,10 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
     modules.push(...loaded);
     await migrateConfigSecrets(db, modules, logger);
     for (const mod of modules) wireModuleSubscriptions(bus, mod);
+    for (const mod of modules) if (mod.failed === undefined) broker.register(mod.server, mod.host);
 
     const visibility = createVisibility(db, () => auth.listUsers().map((u) => u.id));
-    stream = createStream({ auth, snapshots, visibility, now, logger });
+    stream = createStream({ auth, snapshots, visibility, now, logger, hasPage: (id) => manifests(id)?.page !== undefined });
     // The stream adds the `core:` prefix: clients see this as `core:offline`.
     const publishOffline = (since: string | null): void => stream.sendCore('offline', { offline: since !== null, since });
     const offline = createOfflineState(publishOffline);

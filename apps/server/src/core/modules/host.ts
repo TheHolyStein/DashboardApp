@@ -8,6 +8,7 @@ import {
 } from '@dash/contract';
 import type { AuthSeam } from '../../seams.js';
 import { parsePrefs } from '../../auth/users.js';
+import type { QueryBroker } from './query.js';
 import { createModuleDb } from './module-db.js';
 import type {
   Bus,
@@ -66,6 +67,7 @@ export interface HostDeps {
   dataDir: string;
   logger: LoggerLike;
   now: () => Date;
+  broker: Pick<QueryBroker, 'ask'>;
 }
 
 /** Builds the only object a module sees of the core. Everything is bound to `moduleId`. */
@@ -75,7 +77,7 @@ export function createHost(moduleId: ModuleId, deps: HostDeps): HostServices {
   return {
     moduleId,
     paths: Object.freeze({ dataDir: deps.dataDir }),
-    query: () => Promise.reject(new Error('not implemented')),
+    query: (name, args, opts) => deps.broker.ask(moduleId, name, args, opts.as),
     http: deps.http(moduleId, deps.manifest),
     store: { ...deps.store(moduleId), db: createModuleDb(deps.db, moduleId) },
     ...(privileged === undefined ? {} : { notifications: privileged }),
