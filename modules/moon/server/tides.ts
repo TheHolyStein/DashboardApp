@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { DashError, type HostServices } from '@dash/contract';
 import { abortable } from '@dash/module-kit';
+import type { TideExtreme } from '../manifest.js';
 
 export const TIDE_TTL_SEC = 10_000;
 const TIMEOUT_MS = 15_000;
@@ -9,7 +10,6 @@ const MARINE_URL = 'https://marine-api.open-meteo.com/v1/marine';
 
 /** Hourly sea level, [UTC ISO-8601 time, metres above mean sea level]. */
 export type Series = Array<[t: string, heightM: number]>;
-export type Extreme = { at: string; kind: 'high' | 'low'; heightM: number };
 
 const marineSchema = z.object({
   hourly: z.object({
@@ -62,8 +62,8 @@ const round2 = (v: number): number => Math.round(v * 100) / 100;
  * Local maxima and minima of an hourly series. Each one is refined by a parabola through the extreme sample and its
  * two neighbours, so its time and height are not limited to the hourly grid.
  */
-export function extremes(series: Series): Extreme[] {
-  const out: Extreme[] = [];
+export function extremes(series: Series): TideExtreme[] {
+  const out: TideExtreme[] = [];
   const ms = series.map(([t]) => Date.parse(t));
   for (let i = 1; i + 1 < series.length; i++) {
     const y0 = series[i]?.[1] ?? NaN;
@@ -82,7 +82,7 @@ export function extremes(series: Series): Extreme[] {
 }
 
 /** The extremes that have not happened yet at `now`. */
-export function nextExtremes(series: Series, now: Date): Extreme[] {
+export function nextExtremes(series: Series, now: Date): TideExtreme[] {
   const from = now.getTime();
   return extremes(series).filter((e) => Date.parse(e.at) >= from);
 }
