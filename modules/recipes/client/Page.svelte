@@ -16,6 +16,9 @@
   const canEdit = $derived(level === 'edit');
   const view = $derived(['recipe', 'edit', 'plan'].includes(params['view'] ?? '') ? (params['view'] as 'recipe' | 'edit' | 'plan') : 'list');
   const id = $derived(params['id'] ?? '');
+  // The one clock of the page (plan dates are local days); the planner takes it as a prop.
+  const now = (): number => Date.now();
+  let removeError = $state(false);
   let importing = $state(false);
   let imported = $state<ImportResult | null>(null);
 
@@ -31,7 +34,7 @@
       await api.delete(`/recipes/${encodeURIComponent(id)}`);
       navigate({ view: 'list' });
     } catch {
-      /* the recipe stays; the view still shows it */
+      removeError = true;
     }
   }
 </script>
@@ -47,6 +50,7 @@
     <List {api} {t} tags={store.tags} {canEdit} onopen={(rid) => navigate({ view: 'recipe', id: rid })} onnew={() => { imported = null; navigate({ view: 'edit', id: 'new' }); }} onimport={() => (importing = true)} />
   {:else if view === 'recipe'}
     <div><Button onclick={() => navigate({ view: 'list' })}>{t('module.recipes.back', 'Back')}</Button></div>
+    {#if removeError}<p role="alert">{t('module.recipes.deleteFailed', 'Could not delete the recipe.')}</p>{/if}
     <RecipeView
       {api} {id} {t} {locale} tags={store.tags} {canEdit}
       onedit={() => navigate({ view: 'edit', id })}
@@ -60,7 +64,7 @@
   {:else if view === 'edit'}
     <p role="alert">{t('module.recipes.noEdit', 'You can only view recipes.')}</p>
   {:else}
-    <Planner {api} {t} {locale} {timeZone} {users} {canEdit} {params} {navigate} />
+    <Planner {api} {t} {locale} {timeZone} {now} {users} {canEdit} {params} {navigate} />
   {/if}
 </div>
 

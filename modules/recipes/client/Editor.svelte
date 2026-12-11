@@ -2,9 +2,10 @@
   // Create or edit a recipe, or confirm an import draft. Ingredients are typed one per line and read back live.
   import { untrack } from 'svelte';
   import { DashError, type ModuleApi, type Translate } from '@dash/contract';
+  import { guessCategory, parseIngredient } from '@dash/module-kit/food';
   import { Button, Field, TagChip, TagPicker } from '@dash/ui';
   import IngredientLines from './IngredientLines.svelte';
-  import { uiTags, type Draft, type Nutrition, type Recipe, type RecipesStore } from './store.svelte.js';
+  import { blobOf, uiTags, type Draft, type LineFields, type Nutrition, type Recipe, type RecipesStore } from './store.svelte.js';
 
   type Props = {
     api: ModuleApi;
@@ -39,7 +40,9 @@
   let carbs = $state('');
   let fat = $state('');
   let ingredientsText = $state('');
-  let sections = new Map<string, string | null>();
+  // What an imported or saved line already carries (parsed fields, category, section), by its text; typed-over lines fall back to the parser.
+  let known = new Map<string, Draft['ingredients'][number]>();
+  let corrections = $state<Record<string, Partial<LineFields>>>({});
   let steps = $state<Step[]>([{ text: '', section: null }]);
   let tagIds = $state<string[]>([]);
   let suggested = $state<string[]>(start.draft?.suggestedTags ?? []);
@@ -48,6 +51,13 @@
   let conflict = $state(false);
   const warnings = $derived(start.draft?.warnings ?? []);
 
+  function warning(w: string): string {
+    if (w === 'no-structured-data') return t('module.recipes.warn.none', 'Only the title could be read from that page. Fill in the rest below.');
+    if (w === 'image-blocked') return t('module.recipes.warn.imageBlocked', 'The picture was not loaded because its address is not allowed.');
+    if (w === 'image-failed') return t('module.recipes.warn.imageFailed', 'The picture could not be loaded.');
+    if (w === 'servings-defaulted') return t('module.recipes.warn.servings', 'The page gave no number of servings. Please check it.');
+    return t('module.recipes.warn.other', 'Some parts of that page could not be read. Please check the details.');
+  }
   const numText = (n: number | null | undefined): string => (typeof n === 'number' ? String(n) : '');
   function fill(d: Draft, v: number | null): void {
     version = v;
@@ -57,14 +67,15 @@
     prepMin = numText(d.prepMin);
     cookMin = numText(d.cookMin);
     sourceUrl = d.sourceUrl ?? null;
-    imageBlob = d.imageBlob ?? null;
+    imageBlob = d.imageBlob ?? blobOf(d.imageUrl);
     imageUrl = d.imageUrl ?? null;
     baseNutrition = d.nutrition ?? {};
     kcal = numText(d.nutrition?.kcal);
     protein = numText(d.nutrition?.proteinG);
     carbs = numText(d.nutrition?.carbsG);
     fat = numText(d.nutrition?.fatG);
-    sections = new Map(d.ingredients.map((i) => [i.raw, i.section ?? null]));
+    known = new Map(d.ingredients.map((i) => [i.raw, i]));
+    corrections = {};
     ingredientsText = d.ingredients.map((i) => i.raw).join('\n');
     steps = d.steps.length > 0 ? d.steps.map((s) => ({ text: s.text, section: s.section ?? null })) : [{ text: '', section: null }];
     tagIds = [...d.tagIds];
@@ -79,11 +90,34 @@
     }
     api
       .get<Recipe>(`/recipes/${encodeURIComponent(rid)}`)
-      .then((r) => fill({ ...r, ingredients: r.ingredients.map((i) => ({ raw: i.raw, section: i.section })) }, r.version))
+      .then((r) => fill(r, r.version))
       .catch(() => (missing = true));
   });
 
   const lines = $derived(ingredientsText.split('\n').map((l) => l.trim()).filter((l) => l !== ''));
+  function fieldsOf(raw: string): LineFields {
+    const k = known.get(raw);
+    const p = parseIngredient(raw);
+    const base: LineFields = k && 'qty' in k && k.qty !== undefined
+      ? { raw, qty: k.qty ?? null, qtyMax: k.qtyMax ?? null, unit: k.unit ?? null, name: k.name ?? p.name }
+      : { raw, qty: p.qty, qtyMax: p.qtyMax, unit: p.unit, name: p.name };
+    return { ...base, ...corrections[raw] };
+  }
+  const lineViews = $derived(lines.map(fieldsOf));
+  const correct = (raw: string, patch: Partial<LineFields>): void => void (corrections[raw] = { ...corrections[raw], ...patch });
+
+  /** Lines that came with parsed fields, or were corrected, go as structured; typed lines go as text for the server to parse. */
+  function ingredientBody(raw: string): Record<string, unknown> {
+    const k = known.get(raw);
+    const section = k?.section ?? null;
+    const structured = corrections[raw] !== undefined || (k !== undefined && k.qty !== undefined);
+    if (!structured) return { raw, section };
+    const f = fieldsOf(raw);
+    const p = parseIngredient(raw);
+    const note = k?.note !== undefined ? k.note : p.note;
+    const category = typeof k?.category === 'string' ? k.category : guessCategory(f.name);
+    return { raw, section, qty: f.qty, qtyMax: f.qtyMax, unit: f.unit, name: f.name, note, category };
+  }
 
   function move(i: number, by: number): void {
     const j = i + by;
@@ -124,7 +158,7 @@
       sourceUrl,
       imageBlob,
       nutrition: Object.keys(nut).length > 0 ? nut : null,
-      ingredients: lines.map((raw) => ({ raw, section: sections.get(raw) ?? null })),
+      ingredients: lines.map(ingredientBody),
       steps: steps.filter((s) => s.text.trim() !== '').map((s) => ({ text: s.text.trim(), section: s.section })),
       tagIds,
     };
@@ -160,9 +194,7 @@
     <h2>{version === null ? t('module.recipes.newRecipe', 'New recipe') : t('module.recipes.editRecipe', 'Edit recipe')}</h2>
     {#each warnings as w (w)}
       <p class="note" role="status">
-        {w === 'no-structured-data'
-          ? t('module.recipes.warn.none', 'Only the title could be read from that page. Fill in the rest below.')
-          : t('module.recipes.warn.other', 'Some parts of that page could not be read. Please check the details.')}
+        {warning(w)}
       </p>
     {/each}
     {#if conflict}
@@ -193,7 +225,7 @@
     <Field label={t('module.recipes.ingredientLines', 'Ingredients, one per line')} help={t('module.recipes.ingredientHelp', 'For example: 2 EL Olivenöl, 200 g Mehl, Salz nach Geschmack')}>
       {#snippet children({ describedBy })}<textarea bind:value={ingredientsText} rows="6" aria-describedby={describedBy}></textarea>{/snippet}
     </Field>
-    <IngredientLines {lines} {t} {locale} />
+    <IngredientLines lines={lineViews} {t} {locale} onedit={correct} />
 
     <fieldset>
       <legend>{t('module.recipes.steps', 'Steps')}</legend>

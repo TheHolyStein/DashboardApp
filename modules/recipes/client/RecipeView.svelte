@@ -51,14 +51,14 @@
   const recipeTags = $derived(uiTags(tags.filter((tag) => recipe?.tagIds.includes(tag.id))));
   const safeSource = $derived(recipe?.sourceUrl && /^https?:\/\//i.test(recipe.sourceUrl) ? recipe.sourceUrl : null);
 
-  const FIELDS: Array<[keyof Nutrition, string, string, string]> = [
-    ['kcal', 'module.recipes.nut.kcal', 'kcal', ''],
-    ['proteinG', 'module.recipes.nut.protein', 'Protein', ' g'],
-    ['carbsG', 'module.recipes.nut.carbs', 'Carbs', ' g'],
-    ['fatG', 'module.recipes.nut.fat', 'Fat', ' g'],
-    ['fiberG', 'module.recipes.nut.fiber', 'Fiber', ' g'],
-    ['sugarG', 'module.recipes.nut.sugar', 'Sugar', ' g'],
-    ['saltG', 'module.recipes.nut.salt', 'Salt', ' g'],
+  const FIELDS: Array<[keyof Nutrition, string, string, boolean]> = [
+    ['kcal', 'module.recipes.nut.kcal', 'kcal', false],
+    ['proteinG', 'module.recipes.nut.protein', 'Protein', true],
+    ['carbsG', 'module.recipes.nut.carbs', 'Carbs', true],
+    ['fatG', 'module.recipes.nut.fat', 'Fat', true],
+    ['fiberG', 'module.recipes.nut.fiber', 'Fiber', true],
+    ['sugarG', 'module.recipes.nut.sugar', 'Sugar', true],
+    ['saltG', 'module.recipes.nut.salt', 'Salt', true],
   ];
   const nutrition = $derived(recipe?.nutrition ? FIELDS.filter(([k]) => typeof recipe?.nutrition?.[k] === 'number') : []);
 
@@ -80,9 +80,9 @@
     <h2 data-user>{recipe.title}</h2>
     {#if recipe.description}<p class="desc" data-user>{recipe.description}</p>{/if}
     <p class="facts">
-      {#if recipe.prepMin !== null}<span>{t('module.recipes.prep', 'Prep')} <span data-value>{recipe.prepMin} min</span></span>{/if}
-      {#if recipe.cookMin !== null}<span>{t('module.recipes.cook', 'Cook')} <span data-value>{recipe.cookMin} min</span></span>{/if}
-      {#if time !== null && recipe.prepMin !== null && recipe.cookMin !== null}<span>{t('module.recipes.total', 'Total')} <span data-value>{time} min</span></span>{/if}
+      {#if recipe.prepMin !== null}<span>{t('module.recipes.prep', 'Prep')} <span data-value>{t('module.recipes.minutes', '{n} min', { n: recipe.prepMin })}</span></span>{/if}
+      {#if recipe.cookMin !== null}<span>{t('module.recipes.cook', 'Cook')} <span data-value>{t('module.recipes.minutes', '{n} min', { n: recipe.cookMin })}</span></span>{/if}
+      {#if time !== null && recipe.prepMin !== null && recipe.cookMin !== null}<span>{t('module.recipes.total', 'Total')} <span data-value>{t('module.recipes.minutes', '{n} min', { n: time })}</span></span>{/if}
     </p>
     {#if recipeTags.length > 0}<div class="tags">{#each recipeTags as tag (tag.id)}<TagChip name={tag.name} color={tag.color} />{/each}</div>{/if}
 
@@ -91,7 +91,7 @@
         <h3>{t('module.recipes.nutrition', 'Nutrition per serving')}</h3>
         <ul class="nut">
           {#each nutrition as [key, tk, fb, unit] (key)}
-            <li>{t(tk, fb)} <span data-value>{recipe.nutrition?.[key]}{unit}</span></li>
+            <li>{t(tk, fb)} <span data-value>{unit ? t('module.recipes.grams', '{n} g', { n: recipe.nutrition?.[key] ?? 0 }) : recipe.nutrition?.[key]}</span></li>
           {/each}
         </ul>
       </section>

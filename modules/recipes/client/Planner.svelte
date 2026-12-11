@@ -10,16 +10,18 @@
     t: Translate;
     locale: string;
     timeZone: string;
+    /** The current time in epoch ms, from the page's single clock. */
+    now: () => number;
     users: ReadonlyArray<{ id: string; name: string }>;
     canEdit: boolean;
     params: Record<string, string>;
     navigate: (params: Record<string, string>) => void;
   };
-  let { api, t, locale, timeZone, users, canEdit, params, navigate }: Props = $props();
+  let { api, t, locale, timeZone, now, users, canEdit, params, navigate }: Props = $props();
 
   type Form = { id: string | null; recipeId: string; date: string; slot: Slot; servings: number; note: string };
 
-  const today = untrack(() => localToday(timeZone, Date.now()));
+  const today = untrack(() => localToday(timeZone, now()));
   let monday = $state(mondayOf(untrack(() => (isDate(params['date']) ? (params['date'] as string) : today))));
   let entries = $state<PlanEntry[]>([]);
   let recipes = $state<RecipeCard[]>([]);
@@ -85,6 +87,19 @@
       if (wanted) untrack(() => form && ((form.recipeId = wanted.id), (form.servings = wanted.servings)));
     }
   });
+
+  // Wide screens: recipe cards from the tray can be dropped on a day, which opens the plan form for it.
+  let dragging: string | null = null;
+  const dragStart = (e: DragEvent, id: string): void => {
+    dragging = id;
+    e.dataTransfer?.setData('text/plain', id);
+  };
+  function dropOn(e: DragEvent, day: string): void {
+    e.preventDefault();
+    const id = e.dataTransfer?.getData('text/plain') || dragging;
+    dragging = null;
+    if (id && recipes.some((r) => r.id === id)) openNew(day, id);
+  }
 
   function closeForm(): void {
     form = null;
@@ -171,9 +186,17 @@
     </form>
   {/if}
 
+  {#if canEdit && !narrow && recipes.length > 0}
+    <ul class="tray" aria-label={t('module.recipes.tray', 'Drag a recipe onto a day')}>
+      {#each recipes as r (r.id)}
+        <li class="rcard" draggable="true" data-recipe-card={r.id} ondragstart={(e) => dragStart(e, r.id)} data-user>{r.title}</li>
+      {/each}
+    </ul>
+  {/if}
+
   <div class="week" data-layout={narrow ? 'list' : 'grid'}>
     {#each days as day (day)}
-      <section class="day" data-day={day} class:today={day === today} aria-label={dayLabel(day, locale)}>
+      <section class="day" data-day={day} class:today={day === today} aria-label={dayLabel(day, locale)} ondragover={(e) => canEdit && e.preventDefault()} ondrop={(e) => canEdit && dropOn(e, day)}>
         <h3 data-value>{dayLabel(day, locale, narrow ? 'long' : 'short')}</h3>
         <ul>
           {#each entries.filter((e) => e.date === day) as e (e.id)}
@@ -198,6 +221,8 @@
 
 <style>
   .planner { display: grid; gap: 0.6rem; }
+  .tray { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+  .rcard { padding: 0.3rem 0.7rem; border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); cursor: grab; background: var(--db-surface, #fff); }
   .nav { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
   .week[data-layout='grid'] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; }
   .week[data-layout='list'] { display: grid; gap: 0.5rem; }

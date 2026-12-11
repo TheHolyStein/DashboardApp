@@ -23,6 +23,12 @@
   let seq = 0;
   const all = $derived(uiTags(tags));
 
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Typing waits for a pause; a tag change loads at once. */
+  function later(): void {
+    clearTimeout(timer);
+    timer = setTimeout(() => void load(), 250);
+  }
   async function load(): Promise<void> {
     const mine = ++seq;
     const query: Record<string, string> = {};
@@ -37,18 +43,21 @@
       if (mine === seq) failed = true;
     }
   }
-  onMount(() => void load());
+  onMount(() => {
+    void load();
+    return () => clearTimeout(timer);
+  });
 </script>
 
 <div class="bar">
-  <input type="search" bind:value={q} oninput={() => void load()} placeholder={t('module.recipes.search', 'Search recipes')} aria-label={t('module.recipes.search', 'Search recipes')} />
+  <input type="search" bind:value={q} oninput={later} placeholder={t('module.recipes.search', 'Search recipes')} aria-label={t('module.recipes.search', 'Search recipes')} />
   {#if canEdit}
     <Button variant="primary" data-edit onclick={onnew}>{t('module.recipes.new', '+ New')}</Button>
     <Button data-edit onclick={onimport}>{t('module.recipes.import', 'Import from URL')}</Button>
   {/if}
 </div>
 {#if all.length > 0}
-  <TagPicker tags={all} {selected} mode="filter" onchange={(ids) => { selected = ids; void load(); }} />
+  <TagPicker tags={all} {selected} mode="filter" onchange={(ids) => { selected = ids; clearTimeout(timer); void load(); }} />
 {/if}
 
 {#if failed}
@@ -66,7 +75,7 @@
         <button type="button" class="open" onclick={() => onopen(c.id)}>
           {#if c.imageUrl}<img src={c.imageUrl} alt="" loading="lazy" />{:else}<span class="ph" aria-hidden="true"></span>{/if}
           <span class="title" data-user>{c.title}</span>
-          {#if time !== null}<span class="time" data-value>{time} min</span>{/if}
+          {#if time !== null}<span class="time" data-value>{t('module.recipes.minutes', '{n} min', { n: time })}</span>{/if}
         </button>
         <span class="chips">
           {#each all.filter((x) => c.tagIds.includes(x.id)) as tag (tag.id)}<TagChip name={tag.name} color={tag.color} />{/each}

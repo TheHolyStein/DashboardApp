@@ -1,7 +1,7 @@
 /* eslint-disable svelte/prefer-svelte-reactivity -- pure date arithmetic, no reactive state */
 import type { ModuleApi } from '@dash/contract';
 import type { Tag as UiTag } from '@dash/ui';
-import { parseIngredient, scale, type Unit } from '@dash/module-kit/food';
+import { scale, type Unit } from '@dash/module-kit/food';
 
 export type Slot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
 export const SLOTS: readonly Slot[] = ['breakfast', 'lunch', 'dinner', 'snack'];
@@ -23,7 +23,7 @@ export interface PlanEntry { id: string; recipeId: string; recipeTitle: string; 
 export interface Draft {
   title: string; description?: string | null; servings: number; prepMin?: number | null; cookMin?: number | null; sourceUrl?: string | null;
   imageBlob?: string | null; imageUrl?: string | null; nutrition?: Nutrition | null;
-  ingredients: Array<{ raw: string; section?: string | null }>; steps: Array<{ text: string; section?: string | null }>; tagIds: string[];
+  ingredients: Array<{ raw: string; section?: string | null; qty?: number | null; qtyMax?: number | null; unit?: Unit | null; name?: string; note?: string | null; category?: string }>; steps: Array<{ text: string; section?: string | null }>; tagIds: string[];
 }
 export interface ImportResult { draft: Draft; suggestedTags: string[]; warnings: string[] }
 
@@ -92,11 +92,16 @@ export function scaledLine(i: Ingredient, factor: number, locale: string): strin
   return i.note ? `${main}, ${i.note}` : main;
 }
 
-/** The qty · unit · name split of a typed line, as shown live in the editor. */
-export function splitText(line: string, locale: string): string {
-  const p = parseIngredient(line);
-  return [qtyText(p.qty, p.qtyMax, locale), p.unit ?? '', p.name].filter((s) => s !== '').join(' · ');
+export interface LineFields { raw: string; qty: number | null; qtyMax: number | null; unit: Unit | null; name: string }
+
+/** The qty · unit · name split of a line, as shown live in the editor. */
+export function splitText(l: LineFields, locale: string): string {
+  return [qtyText(l.qty, l.qtyMax, locale), l.unit ?? '', l.name].filter((s) => s !== '').join(' · ');
 }
 
 export const totalMin = (c: { prepMin: number | null; cookMin: number | null }): number | null =>
   c.prepMin === null && c.cookMin === null ? null : (c.prepMin ?? 0) + (c.cookMin ?? 0);
+
+export const IMAGE_ROUTE = '/api/m/recipes/image/';
+/** The stored blob name behind an image URL of this module; null for anything else. */
+export const blobOf = (url: string | null | undefined): string | null => (url?.startsWith(IMAGE_ROUTE) ? url.slice(IMAGE_ROUTE.length) : null);

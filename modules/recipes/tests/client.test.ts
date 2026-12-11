@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { flushSync, mount, tick, unmount, type Component } from 'svelte';
 import { runClientContractSuite } from '@dash/module-kit/client';
 import { loadFixture } from '@dash/module-kit/testing';
-import type { ModuleApi } from '@dash/contract';
+import { DashError, type ModuleApi } from '@dash/contract';
 import { identityT } from '@dash/ui';
 import { reactiveProps } from './client-props.svelte.js';
 import client from '../client/index.js';
@@ -148,7 +148,7 @@ describe('editor and import', () => {
     area.value = '2 EL Olivenöl';
     area.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
-    expect(text(root.querySelector('.parsed')!)).toBe('2 · tbsp · Olivenöl');
+    expect(text(root.querySelector('[data-split]')!)).toBe('2 · tbsp · Olivenöl');
   });
 
   test('import posts the URL, opens the editor prefilled, and saving calls POST /recipes', async () => {
@@ -167,12 +167,121 @@ describe('editor and import', () => {
     await settle();
     expect(api.post).toHaveBeenCalledWith('/import', { url: 'https://example.org/soup' });
     expect((root.querySelector('input[required]') as HTMLInputElement).value).toBe('Imported soup');
-    expect(text(root.querySelector('.parsed')!)).toBe('1 · l · Water');
+    expect(text(root.querySelector('[data-split]')!)).toBe('1 · l · Water');
     expect(text(root)).toContain('Soup');
     root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await settle();
     expect(api.post).toHaveBeenLastCalledWith('/recipes', expect.objectContaining({ title: 'Imported soup', servings: 3, ingredients: [{ raw: '1 l Water', section: null }], steps: [{ text: 'Heat.', section: null }] }));
     expect(props.navigate).toHaveBeenLastCalledWith({ view: 'recipe', id: 'new1' });
+  });
+});
+
+describe('fixes', () => {
+  const getWith = (r: object) => (p: string) => (p === '/tags' ? tags : p === '/recipes' ? [card] : p === '/plan' ? [] : r);
+  const submit = (root: HTMLElement): void => void root.querySelector('form.editor')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+  test('editing a recipe with an image keeps its imageBlob', async () => {
+    const api = fakeApi({ get: getWith({ ...recipe, imageUrl: '/api/m/recipes/image/abc123' }), put: () => recipe });
+    const root = show(client.page, pageProps(api, { params: { view: 'edit', id: 'r1' } }));
+    await settle();
+    submit(root);
+    await settle();
+    expect(api.put).toHaveBeenCalledWith('/recipes/r1', expect.objectContaining({ imageBlob: 'abc123', version: 3 }));
+  });
+
+  test('saving a saved recipe keeps its parsed fields and category', async () => {
+    const api = fakeApi({ put: () => recipe });
+    const root = show(client.page, pageProps(api, { params: { view: 'edit', id: 'r1' } }));
+    await settle();
+    submit(root);
+    await settle();
+    const sent = api.put.mock.calls[0]?.[1] as { ingredients: Array<Record<string, unknown>> };
+    expect(sent.ingredients[0]).toMatchObject({ raw: '200 g Flour', qty: 200, unit: 'g', name: 'Flour', category: 'pantry' });
+  });
+
+  test('correcting the unit tbsp to tsp is sent as structured fields', async () => {
+    const api = fakeApi({ post: () => ({ ...recipe, id: 'n1' }) });
+    const root = show(client.page, pageProps(api, { params: { view: 'edit', id: 'new' } }));
+    await settle();
+    const area = root.querySelector('textarea[aria-describedby]') as HTMLTextAreaElement;
+    area.value = '2 EL Olivenöl';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    const unit = root.querySelector('.parsed select') as HTMLSelectElement;
+    unit.value = 'tsp';
+    unit.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(text(root.querySelector('[data-split]')!)).toBe('2 · tsp · Olivenöl');
+    (root.querySelector('input[required]') as HTMLInputElement).value = 'Dressing';
+    (root.querySelector('input[required]') as HTMLInputElement).dispatchEvent(new Event('input', { bubbles: true }));
+    submit(root);
+    await settle();
+    expect(api.post).toHaveBeenCalledWith('/recipes', expect.objectContaining({ ingredients: [expect.objectContaining({ raw: '2 EL Olivenöl', qty: 2, unit: 'tsp', name: 'Olivenöl' })] }));
+  });
+
+  test('a 409 on save shows the conflict message', async () => {
+    const api = fakeApi({ put: () => Promise.reject(new DashError('conflict', 'changed')) });
+    const root = show(client.page, pageProps(api, { params: { view: 'edit', id: 'r1' } }));
+    await settle();
+    submit(root);
+    await settle();
+    expect(text(root.querySelector('[role=alert]')!)).toContain('Someone else changed');
+  });
+
+  test('a range scales both ends', async () => {
+    const r = { ...recipe, ingredients: [{ id: 'i', section: null, raw: '2-3 cloves Garlic', qty: 2, qtyMax: 3, unit: 'clove', name: 'Garlic', note: null, category: 'produce' }] };
+    const root = show(client.page, pageProps(fakeApi({ get: getWith(r) }), { params: { view: 'recipe', id: 'r1' } }));
+    await settle();
+    (root.querySelector('button[aria-label="More servings"]') as HTMLElement).click();
+    (root.querySelector('button[aria-label="More servings"]') as HTMLElement).click();
+    flushSync();
+    expect(text(root)).toContain('4–6 clove Garlic');
+  });
+
+  test('search waits for a pause before asking the server', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const api = fakeApi();
+      const root = show(client.page, pageProps(api));
+      await vi.advanceTimersByTimeAsync(0);
+      const input = root.querySelector('input[type=search]') as HTMLInputElement;
+      for (const v of ['p', 'pa', 'pas']) {
+        input.value = v;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await vi.advanceTimersByTimeAsync(100);
+      expect(api.get.mock.calls.filter((c) => c[0] === '/recipes').length).toBe(1);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(api.get).toHaveBeenLastCalledWith('/recipes', { q: 'pas' });
+      expect(api.get.mock.calls.filter((c) => c[0] === '/recipes').length).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a failed delete says so', async () => {
+    const api = fakeApi({ delete: () => Promise.reject(new Error('x')) });
+    const root = show(client.page, pageProps(api, { params: { view: 'recipe', id: 'r1' } }));
+    await settle();
+    for (const label of ['Delete', 'Yes, delete']) {
+      [...root.querySelectorAll('button')].find((b) => text(b) === label)!.click();
+      flushSync();
+    }
+    await settle();
+    expect(text(root)).toContain('Could not delete');
+  });
+
+  test('dropping a recipe card on a day opens the plan form with recipe and date', async () => {
+    viewport(1200);
+    const root = show(client.page, pageProps(fakeApi(), { params: { view: 'plan', date: '2026-12-14' } }));
+    await settle();
+    const tray = root.querySelector('[data-recipe-card="r1"]') as HTMLElement;
+    tray.dispatchEvent(new Event('dragstart', { bubbles: true }));
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    root.querySelector('[data-day="2026-12-16"]')!.dispatchEvent(drop);
+    flushSync();
+    expect((root.querySelector('input[type=date]') as HTMLInputElement).value).toBe('2026-12-16');
+    expect((root.querySelector('.plan-form select') as HTMLSelectElement).value).toBe('r1');
   });
 });
 
