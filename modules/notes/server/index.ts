@@ -186,10 +186,14 @@ function createServer() {
         return new DashError('conflict', 'the note was changed by someone else', { note: wireOf(current, namesOf(users)) });
       };
 
-      /** Call right after a successful write: raises the revision, answers with the board, then persists and pushes. */
-      const commit = async (board: Board, users: User[]): Promise<NoteList> => {
+      /**
+       * Call right after a successful write: raises the revision, answers with the board, then persists and pushes.
+       * `beforeFinish` runs synchronously after the bump and list, before anything is awaited.
+       */
+      const commit = async (board: Board, users: User[], beforeFinish?: () => void): Promise<NoteList> => {
         const rev = bump();
         const out = listOf(db, board, stamp(), users);
+        beforeFinish?.();
         await finish(host, rev);
         return out;
       };
@@ -214,8 +218,9 @@ function createServer() {
           color: body.color ?? 'default',
           at: now.toISOString(),
         });
-        if (board.kind === 'shared') notifyMentions(host, body.text, req.user.id, users);
-        return commit(board, users);
+        return commit(board, users, () => {
+          if (board.kind === 'shared') notifyMentions(host, body.text, req.user.id, users);
+        });
       });
 
       r.patch('/notes/:id', { level: 'edit', instance: 'required' }, async (req) => {

@@ -128,9 +128,11 @@ function createFocusServer() {
     const s = settingsOf(ctx, owner);
     const raw = await host.store.get<Stored>(STATE_PREFIX + owner);
     const before = normalise(raw, now, zoneOf(ctx, owner));
-    const { day, ...core } = before;
+    const { day } = before;
+    // An explicit pick: only the State fields go into the next record, never stray keys of a stored row.
+    const core: State = { phase: before.phase, endsAt: before.endsAt, pausedRemainingSec: before.pausedRemainingSec, completedToday: before.completedToday, round: before.round };
     // Actions apply in order (a route passes a catch-up tick first), all at `now`; their events are collected in order.
-    let cur: State = core;
+    let cur = core;
     const events: PhaseEvent[] = [];
     for (const action of actions) {
       const result = step(cur, action, now, s);
