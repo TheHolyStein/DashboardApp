@@ -4,7 +4,7 @@ import { defineManifest } from '@dash/module-kit';
 export default defineManifest({
   id: 'recipes',
   name: 'Recipes',
-  description: 'TODO: one sentence about what Recipes shows.',
+  description: 'Household recipes with a weekly meal plan; feeds the calendar and the shopping basket.',
   version: '0.1.0',
   icon: 'recipe',
   defaultLevel: 'edit',
@@ -16,7 +16,7 @@ export default defineManifest({
   settings: z.object({}),
   config: z.object({}),
   levels: ['view', 'edit'],
-  jobs: [],
+  jobs: [{ name: 'today', intervalSec: 900, mode: 'always', per: 'module' }],
   publishes: ['query.changed'],
   subscribes: [],
   outbound: [{ kind: 'publicUrl' }],

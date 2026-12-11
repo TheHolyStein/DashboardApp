@@ -1,17 +1,17 @@
-import { z } from 'zod';
-import { DashError } from '@dash/contract';
-import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
+import { BinaryResponse, DashError, type HostServices } from '@dash/contract';
+import { createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
 import manifest from '../manifest.js';
+import { datedItems, shoppingNeeds } from './answers.js';
+import { migrations } from './migrations.js';
+import { addEntry, getEntry, patchEntry, PlanInput, PlanPatch, PlanQuery, planBetween, removeEntry } from './plan.js';
+import { BLOB_RE, createRecipe, deleteRecipe, getRecipe, ListQuery, listRecipes, RecipeInput, RecipeUpdate, updateRecipe } from './recipes.js';
+import { buildSnapshot, householdToday } from './snapshot.js';
+import { createTag, deleteTag, listTags, TagInput, TagPatch, updateTag } from './tags.js';
 
-// Typed route body: with `body: NewItem`, `req.body` is z.infer<typeof NewItem> (the server answers 422 first).
-const NewItem = z.object({ label: z.string().trim().min(1).max(80) });
+const IMAGE_TYPE = 'image/webp';
+const CACHE = 'private, max-age=604800';
+const notFound = (what: string): DashError => new DashError('not_found', `${what} not found`);
 
-interface Row {
-  id: string;
-  label: string;
-}
-
-// Per-host state (the snapshot pusher, caches) lives in this closure and is created in `setup`, never at module scope.
 function createServer() {
   let pusher: SnapshotPusher | undefined;
   const pusherOf = (): SnapshotPusher => {
@@ -19,64 +19,89 @@ function createServer() {
     return pusher;
   };
 
+  /** After a write: tell the query consumers and refresh the tile. Failures are logged, never thrown into the request. */
+  const changed = async (host: HostServices): Promise<void> => {
+    try {
+      host.bus.publish('query.changed', { name: 'dated.items', source: 'recipes' });
+      host.bus.publish('query.changed', { name: 'shopping.needs', source: 'recipes' });
+      pusherOf().push(null, await buildSnapshot(host));
+    } catch (err) {
+      host.log.error('recipes: refreshing after a change failed', { err: String(err) });
+    }
+  };
+
   return defineServer({
     manifest,
-    // One migration may hold several statements (the table and its index). Ids ascend from 1; never edit a shipped one.
-    migrations: [
-      {
-        id: 1,
-        up: `CREATE TABLE m_recipes_items (
-        id TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX m_recipes_items_created ON m_recipes_items (created_at);`,
-      },
-    ],
-    // jobs: { refresh: async ({ host, signal }) => { await abortable(signal, host.http.fetch(...)); } },   // keys must match manifest.jobs
-    // Runs once after migrations, before the first job, route or event handler. A throw marks the module failed.
+    migrations,
     setup(host) {
       pusher = createSnapshotPusher(host);
     },
-    // Stub answers; the recipes task fills them. Required because the manifest provides both queries.
-    answer: {
-      'dated.items': () => Promise.resolve([]),
-      'shopping.needs': () => Promise.resolve([]),
+    jobs: {
+      // "Today" moves with the clock, not only with writes.
+      today: async ({ host }) => {
+        pusherOf().push(null, await buildSnapshot(host));
+      },
     },
-    // teardown(host) { ... },   // optional: runs on shutdown before the database closes
+    answer: {
+      'dated.items': (ctx, args, host) => datedItems(host, ctx, args),
+      'shopping.needs': (ctx, args, host) => shoppingNeeds(host, ctx, args),
+    },
     routes(r, host) {
-      const snapshot = (): { value: number; label: string } => {
-        const rows = host.store.db.all<Row>(
-          'SELECT id, label FROM m_recipes_items ORDER BY created_at DESC, id DESC',
-        );
-        return { value: rows.length, label: rows[0]?.label ?? 'Example' };
-      };
+      const db = host.store.db;
 
-      r.get('/items', { level: 'view' }, () =>
-        host.store.db.all<Row>(
-          'SELECT id, label FROM m_recipes_items ORDER BY created_at DESC, id DESC LIMIT 100',
-        ),
-      );
-      // Instance-scoped: the shell sends the tile's instance id as `x-dash-instance`; the server checks the caller may see that
-      // instance's page and answers 404 otherwise. Never take an instance id from the query or body. `req.instance` is typed
-      // nullable (null only without the option), so guard it; its `settings` are the stored value: parse them with the manifest schema.
-      r.get('/instance', { level: 'view', instance: 'required' }, (req) => {
-        if (!req.instance) throw new DashError('not_found', 'Not found');
-        return { instanceId: req.instance.id, settings: manifest.settings.parse(req.instance.settings) };
+      r.get('/recipes', { level: 'view', query: ListQuery }, (req) => listRecipes(db, req.query.q, req.query.tags));
+      r.get('/recipes/:id', { level: 'view' }, (req) => getRecipe(db, req.params['id'] ?? '') ?? Promise.reject(notFound('recipe')));
+      r.post('/recipes', { level: 'edit', body: RecipeInput }, async (req) => {
+        const recipe = createRecipe(db, req.body, req.user.id, host.now());
+        await changed(host);
+        return recipe;
       });
-      r.post('/items', { level: 'edit', body: NewItem }, (req) => {
-        const id = newId(host.now()); // uuid v7, time-ordered; time comes from host.now()
-        host.store.db.run(
-          'INSERT INTO m_recipes_items (id, label, created_at) VALUES (?, ?, ?)',
-          [id, req.body.label, host.now().toISOString()],
-        );
-        pusherOf().push(null, snapshot()); // false (nothing sent) when the snapshot did not change
-        return { id };
+      r.put('/recipes/:id', { level: 'edit', body: RecipeUpdate }, async (req) => {
+        const { version, ...input } = req.body;
+        const recipe = updateRecipe(db, req.params['id'] ?? '', version, input, host.now());
+        await changed(host);
+        return recipe;
       });
-      r.delete('/items/:id', { level: 'edit' }, (req) => {
-        host.store.db.run('DELETE FROM m_recipes_items WHERE id = ?', [req.params['id']]);
-        pusherOf().push(null, snapshot());
-        return undefined; // 204, no body
+      r.delete('/recipes/:id', { level: 'edit' }, async (req) => {
+        deleteRecipe(db, req.params['id'] ?? '', await householdToday(host), host.now());
+        await changed(host);
+        return undefined;
+      });
+
+      r.get('/tags', { level: 'view' }, () => listTags(db));
+      r.post('/tags', { level: 'edit', body: TagInput }, (req) => createTag(db, req.body, host.now()));
+      r.patch('/tags/:id', { level: 'edit', body: TagPatch }, (req) => updateTag(db, req.params['id'] ?? '', req.body));
+      r.delete('/tags/:id', { level: 'edit' }, (req) => {
+        deleteTag(db, req.params['id'] ?? '');
+        return undefined;
+      });
+
+      r.get('/plan', { level: 'view', query: PlanQuery }, (req) => planBetween(db, req.query.from, req.query.to));
+      r.post('/plan', { level: 'edit', body: PlanInput }, async (req) => {
+        const entry = addEntry(db, req.body, req.user.id, host.now());
+        await changed(host);
+        return entry;
+      });
+      r.patch('/plan/:id', { level: 'edit', body: PlanPatch }, async (req) => {
+        const entry = patchEntry(db, req.params['id'] ?? '', req.body);
+        await changed(host);
+        return entry;
+      });
+      r.delete('/plan/:id', { level: 'edit' }, async (req) => {
+        const id = req.params['id'] ?? '';
+        if (getEntry(db, id)) {
+          removeEntry(db, id);
+          await changed(host);
+        }
+        return undefined;
+      });
+
+      r.get('/image/:blob', { level: 'view' }, async (req) => {
+        const name = req.params['blob'] ?? '';
+        if (!BLOB_RE.test(name)) throw notFound('image');
+        const blob = await host.store.blob.get(name);
+        if (!blob) throw notFound('image');
+        return new BinaryResponse(blob.data, IMAGE_TYPE, CACHE);
       });
     },
   });
