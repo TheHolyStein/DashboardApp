@@ -8,7 +8,7 @@
   import type { Settings, Snapshot } from '../manifest.js';
   import Ring from './Ring.svelte';
   import { useClock } from './clock.svelte.js';
-  import { IDLE_SNAPSHOT, accept, displaySec, fractionOf, mmss } from './timer.js';
+  import { IDLE_SNAPSHOT, accept, displaySec, fractionOf, mmss, phaseLabel } from './timer.js';
 
   let { data, settings, level, isOwner, api, t }: TileProps<Snapshot, Settings> = $props();
 
@@ -26,20 +26,13 @@
   const readout = $derived(mmss(displaySec(held, settings, nowMs)));
   const fraction = $derived(fractionOf(held, settings, nowMs));
 
-  const phaseText = $derived(
-    held.phase === 'work'
-      ? t('m.focus.work', 'Focus')
-      : held.phase === 'break'
-        ? t('m.focus.break', 'Break')
-        : t('m.focus.ready', 'Ready'),
-  );
+  const phaseText = $derived(phaseLabel(held.phase, t));
   const paused = $derived(held.phase !== 'idle' && held.endsAt === null);
-  const primary = $derived(
-    held.phase === 'idle' ? 'start' : paused ? 'resume' : 'pause',
-  );
-  const primaryLabel = $derived(
-    primary === 'start' ? t('m.focus.start', 'Start') : primary === 'resume' ? t('m.focus.resume', 'Resume') : t('m.focus.pause', 'Pause'),
-  );
+  const primary = $derived.by((): { type: string; label: string } => {
+    if (held.phase === 'idle') return { type: 'start', label: t('m.focus.start', 'Start') };
+    if (paused) return { type: 'resume', label: t('m.focus.resume', 'Resume') };
+    return { type: 'pause', label: t('m.focus.pause', 'Pause') };
+  });
 
   let busy = $state(false);
   let failed = $state(false);
@@ -64,7 +57,7 @@
       <p><span>{phaseText}</span>{#if paused} <span class="muted">{t('m.focus.paused', 'Paused')}</span>{/if}</p>
       <p class="rounds"><span>{t('m.focus.roundsToday', 'Rounds today')}</span> <span data-value>{held.completedToday}</span></p>
       {#if level === 'edit' && isOwner}
-        <Button data-edit busy={busy} variant="primary" onclick={() => void send(primary)}>{primaryLabel}</Button>
+        <Button data-edit busy={busy} variant="primary" onclick={() => void send(primary.type)}>{primary.label}</Button>
       {/if}
       {#if failed}<p role="alert">{t('m.focus.failed', 'Could not save.')}</p>{/if}
     </div>

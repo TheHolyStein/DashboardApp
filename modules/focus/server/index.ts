@@ -77,8 +77,9 @@ function createFocusServer() {
 
   /** Synchronous: called right after the write it stands for resolved (the revision rule). */
   const bump = (owner: UserId): number => {
-    const rev = (need().revs.get(owner) ?? 0) + 1;
-    need().revs.set(owner, rev);
+    const { revs } = need();
+    const rev = (revs.get(owner) ?? 0) + 1;
+    revs.set(owner, rev);
     return rev;
   };
   /** Best effort: the in-memory value is already right; a failed write is logged and the next bump rewrites it. */
@@ -127,16 +128,16 @@ function createFocusServer() {
     const s = settingsOf(ctx, owner);
     const raw = await host.store.get<Stored>(STATE_PREFIX + owner);
     const before = normalise(raw, now, zoneOf(ctx, owner));
-    const core: State = { phase: before.phase, endsAt: before.endsAt, pausedRemainingSec: before.pausedRemainingSec, completedToday: before.completedToday, round: before.round };
+    const { day, ...core } = before;
     // Actions apply in order (a route passes a catch-up tick first), all at `now`; their events are collected in order.
-    let cur = core;
+    let cur: State = core;
     const events: PhaseEvent[] = [];
     for (const action of actions) {
       const result = step(cur, action, now, s);
       cur = result.state;
       events.push(...result.events);
     }
-    const next: Stored = { ...cur, day: before.day };
+    const next: Stored = { ...cur, day };
     if (raw !== undefined && sameStored(raw, next)) return snapshotOf(owner, next);
 
     await host.store.set(STATE_PREFIX + owner, next);
@@ -206,7 +207,7 @@ function createFocusServer() {
           const ctx = await context(host, signal);
           if (!s.started) {
             for (const instance of ctx.instances) {
-              need().pusher.push(instance.id, await currentSnapshot(host, instance.ownerId, ctx));
+              s.pusher.push(instance.id, await currentSnapshot(host, instance.ownerId, ctx));
             }
             s.started = true;
           }
