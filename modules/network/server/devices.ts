@@ -3,6 +3,7 @@ import type { Config, DeviceView } from '../manifest.js';
 import type { ArpDevice } from './netscan-client.js';
 import { isRandomMac, normalizeMac, vendorOf } from './oui.js';
 
+/** `m_network_known`: the module cannot write its admin config, so names given in the detail pane live here and win over `config.knownDevices`. */
 export const MIGRATION_DEVICES = `CREATE TABLE m_network_devices (
   mac TEXT PRIMARY KEY,
   ip TEXT NOT NULL,
@@ -17,7 +18,6 @@ CREATE TABLE m_network_known (
   icon TEXT NOT NULL
 );`;
 
-/** The module cannot write its admin config, so names given in the detail pane live here and win over `config.knownDevices`. */
 const BASELINE_KEY = 'devices.baselined';
 const RANDOM_ALERT_KEY = 'devices.randomAlertAt';
 const DAY_MS = 86_400_000;
@@ -32,14 +32,16 @@ interface DeviceRow {
   last_seen: string;
   vendor: string | null;
 }
-interface KnownRow {
-  mac: string;
+interface KnownName {
   name: string;
   icon: string;
 }
+interface KnownRow extends KnownName {
+  mac: string;
+}
 
-export function knownMap(db: ModuleDb, config: Config): Map<string, { name: string; icon: string }> {
-  const map = new Map<string, { name: string; icon: string }>();
+export function knownMap(db: ModuleDb, config: Config): Map<string, KnownName> {
+  const map = new Map<string, KnownName>();
   for (const k of config.knownDevices) {
     const mac = normalizeMac(k.mac);
     if (mac) map.set(mac, { name: k.name, icon: k.icon });
@@ -105,8 +107,8 @@ export async function applyScan(host: HostServices, config: Config, scan: ArpDev
     if (scan.length > 0) await host.store.set(BASELINE_KEY, true);
     return [];
   }
+  if (!config.alertUnknown) return [];
   const alerted: string[] = [];
-  if (!config.alertUnknown) return alerted;
   let lastRandom = (await host.store.get<number>(RANDOM_ALERT_KEY)) ?? 0;
   for (const d of fresh) {
     if (known.has(d.mac)) continue;

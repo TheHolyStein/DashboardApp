@@ -23,6 +23,7 @@ export interface Sources {
 }
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
+const clampPct = (n: number): number => round1(Math.min(100, Math.max(0, n)));
 
 /** statfs of the path, or of its nearest existing ancestor (the data dir may not exist yet on a fresh install). */
 async function statfsNearest(path: string): Promise<StatFs> {
@@ -65,7 +66,7 @@ export function cpuPct(prev: string, curr: string): number {
   const [cb, ct] = jiffies(curr);
   const dt = ct - pt;
   if (dt <= 0) return 0;
-  return round1(Math.min(100, Math.max(0, ((cb - pb) / dt) * 100)));
+  return clampPct(((cb - pb) / dt) * 100);
 }
 
 const kb = (meminfo: string, key: string): number => {
@@ -77,7 +78,7 @@ const kb = (meminfo: string, key: string): number => {
 export function memPct(meminfo: string): number {
   const total = kb(meminfo, 'MemTotal');
   if (total <= 0) return 0;
-  return round1(Math.min(100, Math.max(0, (1 - kb(meminfo, 'MemAvailable') / total) * 100)));
+  return clampPct((1 - kb(meminfo, 'MemAvailable') / total) * 100);
 }
 
 /** Used share of the filesystem the way `df` counts it: used / (used + available to unprivileged users). */

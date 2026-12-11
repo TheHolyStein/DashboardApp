@@ -28,6 +28,8 @@ export interface Snapshot {
 
 type User = Awaited<ReturnType<HostServices['users']>>[number];
 
+const liteUsers = (users: User[]): UserLite[] => users.map((u) => ({ id: u.id, handle: u.handle }));
+
 const zoneOf = (u: { timeZone: string } | undefined): string => (u && isIanaZone(u.timeZone) ? u.timeZone : 'UTC');
 
 /** `YYYY-MM-DD` of an instant in a zone. */
@@ -35,12 +37,15 @@ export function localDate(ms: number, tz: string): string {
   return new Date(ms + ianaOffset(tz, ms) * 1000).toISOString().slice(0, 10);
 }
 
+/** The UTC instant of a wall clock (given as its UTC reading) in a zone; the offset is looked up twice to settle near a transition. */
+function zonedInstant(wallMs: number, tz: string): number {
+  const first = wallMs - ianaOffset(tz, wallMs) * 1000;
+  return wallMs - ianaOffset(tz, first) * 1000;
+}
+
 /** The UTC instant at which a local date begins in a zone. */
 export function localMidnight(date: string, tz: string): number {
-  const wall = Date.parse(`${date}T00:00:00Z`);
-  let utc = wall - ianaOffset(tz, wall) * 1000;
-  utc = wall - ianaOffset(tz, utc) * 1000;
-  return utc;
+  return zonedInstant(Date.parse(`${date}T00:00:00Z`), tz);
 }
 
 const addDays = (date: string, n: number): string => new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
@@ -48,9 +53,7 @@ const addDays = (date: string, n: number): string => new Date(Date.parse(`${date
 /** The instant a timed occurrence starts for a viewer: a floating one (no zone) starts at its wall clock in the viewer's zone; `startUtc` of it is only the wall clock read as UTC. */
 function instantOf(o: Pick<OccurrenceDto, 'timeZone' | 'start' | 'startUtc'>, tz: string): number {
   if (o.timeZone !== 'floating') return Date.parse(o.startUtc);
-  const wall = Date.parse(`${o.start}Z`);
-  const first = wall - ianaOffset(tz, wall) * 1000;
-  return wall - ianaOffset(tz, first) * 1000;
+  return zonedInstant(Date.parse(`${o.start}Z`), tz);
 }
 
 /** Whether an occurrence touches a local date (all-day events by their dates, timed ones by their instants). */
@@ -109,7 +112,7 @@ export function buildSnapshot(host: HostServices, inst: ModuleInstance<unknown>,
     from: new Date(localMidnight(today, tz)),
     to: new Date(localMidnight(addDays(today, s.daysAhead + 1), tz)),
     calendarIds: s.calendarIds,
-    users: users.map((u): UserLite => ({ id: u.id, handle: u.handle })),
+    users: liteUsers(users),
     timeZone: tz,
     log: host.log,
   }).filter((x) => !isPrivateFor(x));
@@ -190,7 +193,7 @@ export function createViews(host: Pick<HostServices, 'push'>): Views {
 /** Day summaries (when changed: at startup, at local midnight, on any change) and tile snapshots. */
 export async function publishViews(host: HostServices, views: Views, now: Date): Promise<void> {
   const users = await host.users();
-  const lites = users.map((u): UserLite => ({ id: u.id, handle: u.handle }));
+  const lites = liteUsers(users);
   for (const u of users) {
     const tz = zoneOf(u);
     const date = localDate(now.getTime(), tz);
@@ -213,11 +216,8 @@ export async function publishViews(host: HostServices, views: Views, now: Date):
     const prev = views.summaries.get(u.id);
     if (prev === json) continue;
     // An empty summary only clears a non-empty one (nothing to say otherwise, e.g. at startup).
-    if (events.length === 0 && (prev === undefined || (JSON.parse(prev) as { events: unknown[] }).events.length === 0)) {
-      views.summaries.set(u.id, json);
-      continue;
-    }
-    host.bus.publish('calendar.day.summary', payload);
+    const saysNothing = events.length === 0 && (prev === undefined || (JSON.parse(prev) as { events: unknown[] }).events.length === 0);
+    if (!saysNothing) host.bus.publish('calendar.day.summary', payload);
     views.summaries.set(u.id, json);
   }
   const instances = await host.instances();
@@ -227,7 +227,7 @@ export async function publishViews(host: HostServices, views: Views, now: Date):
 /** `calendar.event.upcoming` at each threshold and on change of the next event; `calendar.event.started` once. */
 export async function announce(host: HostServices, views: Views, now: Date): Promise<void> {
   const users = await host.users();
-  const lites = users.map((u): UserLite => ({ id: u.id, handle: u.handle }));
+  const lites = liteUsers(users);
   const nowMs = now.getTime();
   const started = new Map<string, { uid: string; title: string; start: string; tags: string[]; userIds: UserId[] }>();
 

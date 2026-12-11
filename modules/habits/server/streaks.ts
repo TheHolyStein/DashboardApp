@@ -1,16 +1,16 @@
+import { DAY_MS, utcMidnight } from './dates.js';
+
 /** Every weekday scheduled. Bit i is the weekday with Monday-based index i (bit 0 = Monday, bit 6 = Sunday). */
 export const ALL_DAYS = 0b1111111;
 
-const DAY_MS = 86_400_000;
-
 /** Calendar arithmetic on `YYYY-MM-DD` text, in UTC, so no zone or DST rule can shift a day. */
 export function addDays(date: string, n: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+  return new Date(utcMidnight(date) + n * DAY_MS).toISOString().slice(0, 10);
 }
 
 /** Monday-based weekday index of a `YYYY-MM-DD` date: 0 = Monday .. 6 = Sunday. */
 export function weekdayIndex(date: string): number {
-  return (new Date(Date.parse(`${date}T00:00:00Z`)).getUTCDay() + 6) % 7;
+  return (new Date(utcMidnight(date)).getUTCDay() + 6) % 7;
 }
 
 export function isScheduled(daysMask: number, date: string): boolean {

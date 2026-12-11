@@ -61,18 +61,14 @@ export const EventsQuery = z.object({
 });
 
 export const CreateBody = EventInputSchema.extend({ calendarId: z.string().min(1) });
-export const UpdateBody = EventInputSchema.extend({
-  calendarId: z.string().min(1),
-  etag: z.string().min(1),
-  scope: Scope.default('all'),
-  occurrenceStart: z.string().optional(),
-});
+/** Which event (at which etag) and which part of its series a write or delete applies to. */
 export const DeleteFields = z.object({
   calendarId: z.string().min(1),
   etag: z.string().min(1),
   scope: Scope.default('all'),
   occurrenceStart: z.string().optional(),
 });
+export const UpdateBody = EventInputSchema.extend(DeleteFields.shape);
 
 export interface UserLite {
   id: UserId;
@@ -130,7 +126,9 @@ export function rowsInRange(db: ModuleDb, calendarIds: string[], from: Date, to:
   );
 }
 
-function expandInfo(opts: { timeZone?: string; log?: { warn(msg: string, fields?: Record<string, unknown>): void } }): ExpandInfo {
+type WarnLog = { warn(msg: string, fields?: Record<string, unknown>): void };
+
+function expandInfo(opts: { timeZone?: string; log?: WarnLog }): ExpandInfo {
   const info: ExpandInfo = { truncated: false };
   if (opts.timeZone !== undefined) info.timeZone = opts.timeZone;
   const log = opts.log;
@@ -152,7 +150,7 @@ export interface Seen {
  * Occurrences in `[from, to)` that `userId` may see, from the calendars visible to them (optionally narrowed to
  * `calendarIds`). `level` is the caller's module level; it caps `editable`.
  */
-type OccurrenceOpts = { userId: UserId; level: 'view' | 'edit'; from: Date; to: Date; calendarIds?: string[]; users: UserLite[]; timeZone?: string; log?: { warn(msg: string, fields?: Record<string, unknown>): void } };
+type OccurrenceOpts = { userId: UserId; level: 'view' | 'edit'; from: Date; to: Date; calendarIds?: string[]; users: UserLite[]; timeZone?: string; log?: WarnLog };
 
 function prepare(db: ModuleDb, opts: OccurrenceOpts) {
   let calendars: CalendarRow[] = visibleCalendars(db, opts.userId);

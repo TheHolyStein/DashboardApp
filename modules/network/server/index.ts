@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DashError, type HostServices } from '@dash/contract';
+import { DashError, type HostServices, type ModuleDb } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
 import manifest, { isPrivateIPv4, SERIES, type Config, type DevicesResponse, type HistoryResponse, type Outage, type Snapshot } from '../manifest.js';
 import { readConfig } from './config.js';
@@ -43,6 +43,15 @@ interface State {
   lastManualSpeedtest: number;
 }
 
+/** Opens an outage when the connection went offline, closes the open one when it came back. */
+function recordFlip(db: ModuleDb, conn: ConnState): void {
+  if (conn.online) {
+    db.run('UPDATE m_network_outages SET "end" = ? WHERE "end" IS NULL', [conn.since]);
+  } else {
+    db.run('INSERT INTO m_network_outages (start, "end") VALUES (?, NULL)', [conn.since]);
+  }
+}
+
 export function createServer(sys: Sys = realSys) {
   let state: State | undefined;
   const need = (): State => {
@@ -60,10 +69,17 @@ export function createServer(sys: Sys = realSys) {
       lossPct: s.last.lossPct,
       down: s.last.down,
       up: s.last.up,
-      spark: history(host.store.db, 'latency', nowMs - SPARK_MS, nowMs, SPARK_POINTS).map(([t, v]): [number, number] => [t, v]),
+      spark: history(host.store.db, 'latency', nowMs - SPARK_MS, nowMs, SPARK_POINTS),
       devices: countPresent(host.store.db, config, nowMs),
     };
   };
+
+  const pushSnapshot = (host: HostServices, config: Config): void => {
+    need().pusher.push(null, buildSnapshot(host, config));
+  };
+
+  /** Routes have no job signal; their config read is never aborted. */
+  const routeConfig = (host: HostServices): Promise<Config> => readConfig(host, new AbortController().signal);
 
   const startSpeedtest = async (host: HostServices, signal: AbortSignal, config: Config): Promise<number> => {
     const s = need();
@@ -145,13 +161,7 @@ export function createServer(sys: Sys = realSys) {
         s.tracker = result.tracker;
         host.store.db.transaction(() => {
           insertSamples(host.store.db, samples);
-          if (result.flipped) {
-            if (!result.state.online) {
-              host.store.db.run('INSERT INTO m_network_outages (start, "end") VALUES (?, NULL)', [result.state.since]);
-            } else {
-              host.store.db.run('UPDATE m_network_outages SET "end" = ? WHERE "end" IS NULL', [result.state.since]);
-            }
-          }
+          if (result.flipped) recordFlip(host.store.db, result.state);
         });
         s.conn = result.state;
         s.last = { latencyMs: cycle.latencyMs, lossPct: cycle.lossPct, down, up };
@@ -159,7 +169,7 @@ export function createServer(sys: Sys = realSys) {
           await abortable(signal, host.store.set(CONN_KEY, s.conn));
           host.bus.publish('net.connectivity.changed', { online: s.conn.online, since: s.conn.since });
         }
-        s.pusher.push(null, buildSnapshot(host, config));
+        pushSnapshot(host, config);
       },
 
       devices: async ({ host, signal }) => {
@@ -168,7 +178,7 @@ export function createServer(sys: Sys = realSys) {
         const scan = await abortable(signal, sys.netscan.arp());
         s.helperAvailable = scan !== null;
         if (scan) await abortable(signal, applyScan(host, config, scan));
-        s.pusher.push(null, buildSnapshot(host, config));
+        pushSnapshot(host, config);
       },
 
       speedtest: async ({ host, signal }) => {
@@ -197,15 +207,14 @@ export function createServer(sys: Sys = realSys) {
       );
 
       r.get('/devices', { level: 'view' }, async (): Promise<DevicesResponse> => {
-        const config = await readConfig(host, new AbortController().signal);
+        const config = await routeConfig(host);
         return { available: need().helperAvailable !== false, devices: listDevices(host.store.db, config) };
       });
 
       r.put('/devices/:mac', { level: 'edit', body: NameBody }, async (req) => {
         const mac = normalizeMac(req.params['mac'] ?? '');
         if (!mac || !nameDevice(host.store.db, mac, req.body.name, req.body.icon)) throw new DashError('not_found', 'Unknown device');
-        const config = await readConfig(host, new AbortController().signal);
-        need().pusher.push(null, buildSnapshot(host, config));
+        pushSnapshot(host, await routeConfig(host));
         return { mac, name: req.body.name, icon: req.body.icon };
       });
 
@@ -213,15 +222,14 @@ export function createServer(sys: Sys = realSys) {
         const mac = normalizeMac(req.params['mac'] ?? '');
         if (!mac) throw new DashError('not_found', 'Unknown device');
         unnameDevice(host.store.db, mac);
-        const config = await readConfig(host, new AbortController().signal);
-        need().pusher.push(null, buildSnapshot(host, config));
+        pushSnapshot(host, await routeConfig(host));
         return undefined;
       });
 
       r.post('/speedtest', { level: 'edit' }, async () => {
         const s = need();
         const nowMs = host.now().getTime();
-        const config = await readConfig(host, new AbortController().signal);
+        const config = await routeConfig(host);
         if (!config.speedtest.enabled) throw new DashError('conflict', 'Speed tests are disabled');
         if (s.speedtestRunning) throw new DashError('conflict', 'A speed test is already running');
         if (nowMs - s.lastManualSpeedtest < SPEEDTEST_COOLDOWN_MS) throw new DashError('rate_limited', 'Wait a moment before running it again');

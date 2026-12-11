@@ -1,5 +1,5 @@
 import type { ModuleDb } from '@dash/contract';
-import type { NoteColor, Snapshot, SnapshotNote, WireNote } from '../manifest.js';
+import { NOTE_COLORS, type NoteColor, type Snapshot, type SnapshotNote, type WireNote } from '../manifest.js';
 import { excerpt } from './text.js';
 
 export interface NoteRow {
@@ -23,7 +23,8 @@ export const canUseBoard = (boardId: string, userId: string): boolean => boardId
 const COLUMNS = 'id, board_id, author_id, text, color, pinned, version, created_at, updated_at';
 const ORDER = 'ORDER BY pinned DESC, created_at DESC, id DESC';
 
-const asColor = (c: string): NoteColor => (c === 'accent' || c === 'ok' || c === 'warn' ? c : 'default');
+const isColor = (c: string): c is NoteColor => NOTE_COLORS.some((known) => known === c);
+const asColor = (c: string): NoteColor => (isColor(c) ? c : 'default');
 
 export function wireOf(row: NoteRow, names: ReadonlyMap<string, string>): WireNote {
   return {

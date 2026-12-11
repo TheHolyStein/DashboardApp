@@ -24,11 +24,22 @@ function calendarBack(today: string, months: number): string {
 
 const qualifier = (name: string, value: string): string => `${name}:${/^[A-Za-z0-9._-]+$/.test(value) ? value : `"${value.replaceAll('"', '')}"`}`;
 
+/** The first date of the `window` ending on `today`. */
+function windowStart(window: Settings['window'], today: string): string {
+  switch (window) {
+    case 'week':
+      return shiftDate(today, 7);
+    case 'month':
+      return calendarBack(today, 1);
+    case 'year':
+      return calendarBack(today, 12);
+  }
+}
+
 /** The search query, e.g. `created:>2026-10-12 stars:>=50 language:rust topic:cli`. `today` is the instance's local date. */
 export function buildQuery(s: Settings, today: string): string {
-  const since = s.window === 'week' ? shiftDate(today, 7) : s.window === 'month' ? calendarBack(today, 1) : calendarBack(today, 12);
   return [
-    `created:>${since}`,
+    `created:>${windowStart(s.window, today)}`,
     `stars:>=${s.minStars}`,
     ...s.languages.map((l) => qualifier('language', l)),
     ...s.topics.map((t) => qualifier('topic', t)),

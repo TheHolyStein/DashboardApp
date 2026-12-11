@@ -3,7 +3,7 @@
   import { Button } from '@dash/ui';
   import type { Config, Patch, Settings, Snapshot } from '../manifest.js';
   import BoardCard from './BoardCard.svelte';
-  import { createOptimistic } from './optimistic.svelte.js';
+  import { createOptimistic, sendPatch } from './optimistic.svelte.js';
   import { targetsOf, type Target } from './model.js';
 
   let { data, level, isOwner, api, t, close }: DetailProps<Snapshot, Settings> = $props();
@@ -32,18 +32,7 @@
 
   async function send(target: Target, patch: Patch): Promise<void> {
     error = false;
-    const token = opt.apply(target.boardIds, patch);
-    try {
-      const res = await api.post<{ ok: string[]; failed: string[] }>('/apply', { target: target.id, patch });
-      opt.settle(res.ok, token);
-      if (res.failed.length > 0) {
-        opt.revert(res.failed, token);
-        error = true;
-      }
-    } catch {
-      opt.revert(target.boardIds, token);
-      error = true;
-    }
+    if (!(await sendPatch(opt, api, target, patch))) error = true;
   }
 
   async function applyScene(scene: Scene): Promise<void> {

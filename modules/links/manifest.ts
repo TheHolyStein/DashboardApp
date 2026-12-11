@@ -9,13 +9,13 @@ const MAX_URL_LENGTH = 2048;
 const EMOJI_RE =
   /^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}\p{Emoji_Modifier}?\ufe0f?(?:\u200d\p{Extended_Pictographic}\p{Emoji_Modifier}?\ufe0f?)*)$/u;
 
-/** Theme icon key, the empty string (default icon) or a single emoji. */
-export function isIconValue(icon: string): boolean {
-  return icon === '' || (ICON_KEYS as readonly string[]).includes(icon) || EMOJI_RE.test(icon);
-}
-
 export function isIconKey(icon: string): icon is IconKey {
   return (ICON_KEYS as readonly string[]).includes(icon);
+}
+
+/** Theme icon key, the empty string (default icon) or a single emoji. */
+export function isIconValue(icon: string): boolean {
+  return icon === '' || isIconKey(icon) || EMOJI_RE.test(icon);
 }
 
 /**

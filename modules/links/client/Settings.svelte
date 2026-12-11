@@ -9,8 +9,9 @@
   const links = $derived<Link[]>(value?.links ?? []);
   const layout = $derived<Settings['layout']>(value?.layout ?? 'grid');
 
-  const emit = (next: Link[], nextLayout: Settings['layout'] = layout): void =>
+  function emit(next: Link[], nextLayout: Settings['layout'] = layout): void {
     onChange({ links: next, layout: nextLayout });
+  }
 
   function update(i: number, patch: Partial<Link>): void {
     emit(links.map((l, j) => (j === i ? { ...l, ...patch } : l)));

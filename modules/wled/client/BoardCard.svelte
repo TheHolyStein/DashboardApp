@@ -2,7 +2,7 @@
   import type { ModuleApi, Translate } from '@dash/contract';
   import { Button, Icon } from '@dash/ui';
   import type { Patch } from '../manifest.js';
-  import type { Target } from './model.js';
+  import { pressedOf, statusOf, type Target } from './model.js';
   import BrightnessSlider from './BrightnessSlider.svelte';
   import ColorWheel from './ColorWheel.svelte';
   import EffectPicker from './EffectPicker.svelte';
@@ -22,9 +22,7 @@
   let presetsFailed = $state(false);
 
   const controls = $derived(canEdit && target.reachable);
-  const status = $derived(
-    !target.reachable ? t('m.wled.offline', 'Offline') : target.on === 'all' ? t('m.wled.on', 'On') : target.on === 'some' ? t('m.wled.some', 'Some on') : t('m.wled.off', 'Off'),
-  );
+  const status = $derived(statusOf(target, t));
 
   function toggleMore(): void {
     more = !more;
@@ -51,7 +49,7 @@
       <Button
         variant={target.on === 'all' ? 'primary' : 'ghost'}
         disabled={!target.reachable}
-        aria-pressed={target.on === 'all' ? 'true' : target.on === 'some' ? 'mixed' : 'false'}
+        aria-pressed={pressedOf(target)}
         data-edit
         onclick={() => onapply(target, { on: target.on === 'none' })}
       >{target.on === 'none' ? t('m.wled.turnOn', 'Turn on') : t('m.wled.turnOff', 'Turn off')}</Button>

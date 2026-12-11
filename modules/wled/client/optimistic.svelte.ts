@@ -1,6 +1,7 @@
 import { untrack } from 'svelte';
+import type { ModuleApi } from '@dash/contract';
 import type { BoardState, Patch, Snapshot } from '../manifest.js';
-import { patchBoard } from './model.js';
+import { patchBoard, type Target } from './model.js';
 
 interface Entry {
   patch: Patch;
@@ -63,4 +64,24 @@ export function createOptimistic(getData: () => Snapshot | undefined) {
       entries = next;
     },
   };
+}
+
+export type Optimistic = ReturnType<typeof createOptimistic>;
+
+/**
+ * Shows `patch` on the target's boards at once and sends it. Returns false when a board did not take it
+ * (its guess is reverted then). Never throws: a svelte:boundary does not catch async errors.
+ */
+export async function sendPatch(opt: Optimistic, api: ModuleApi, target: Target, patch: Patch): Promise<boolean> {
+  const token = opt.apply(target.boardIds, patch);
+  try {
+    const res = await api.post<{ ok: string[]; failed: string[] }>('/apply', { target: target.id, patch });
+    opt.settle(res.ok, token);
+    if (res.failed.length === 0) return true;
+    opt.revert(res.failed, token);
+    return false;
+  } catch {
+    opt.revert(target.boardIds, token);
+    return false;
+  }
 }

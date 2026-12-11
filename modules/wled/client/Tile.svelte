@@ -3,8 +3,8 @@
   import { Icon } from '@dash/ui';
   import type { Patch, Settings, Snapshot } from '../manifest.js';
   import BrightnessSlider from './BrightnessSlider.svelte';
-  import { createOptimistic } from './optimistic.svelte.js';
-  import { tileTargets, type Target } from './model.js';
+  import { createOptimistic, sendPatch } from './optimistic.svelte.js';
+  import { pressedOf, statusOf, tileTargets, type Target } from './model.js';
 
   let { data, level, isOwner, settings, api, t }: TileProps<Snapshot, Settings> = $props();
 
@@ -15,22 +15,8 @@
 
   async function send(target: Target, patch: Patch): Promise<void> {
     error = false;
-    const token = opt.apply(target.boardIds, patch);
-    try {
-      const res = await api.post<{ ok: string[]; failed: string[] }>('/apply', { target: target.id, patch });
-      opt.settle(res.ok, token);
-      if (res.failed.length > 0) {
-        opt.revert(res.failed, token);
-        error = true;
-      }
-    } catch {
-      opt.revert(target.boardIds, token); // a svelte:boundary does not catch async errors
-      error = true;
-    }
+    if (!(await sendPatch(opt, api, target, patch))) error = true;
   }
-
-  const statusOf = (target: Target): string =>
-    !target.reachable ? t('m.wled.offline', 'Offline') : target.on === 'all' ? t('m.wled.on', 'On') : target.on === 'some' ? t('m.wled.some', 'Some on') : t('m.wled.off', 'Off');
 </script>
 
 <section class="wl">
@@ -50,20 +36,20 @@
               class:some={target.on === 'some'}
               class:offline={!target.reachable}
               disabled={!target.reachable}
-              aria-pressed={target.on === 'all' ? 'true' : target.on === 'some' ? 'mixed' : 'false'}
+              aria-pressed={pressedOf(target)}
               data-edit
               onclick={() => void send(target, { on: target.on === 'none' })}
             >
               <Icon name={target.icon} size={24} />
               <span class="name" data-user>{target.name}</span>
-              <span class="state">{statusOf(target)}</span>
+              <span class="state">{statusOf(target, t)}</span>
               {#if !target.reachable}<span class="badge">{t('m.wled.offlineBadge', 'No connection')}</span>{/if}
             </button>
           {:else}
             <div class="tgt" class:lit={target.on === 'all'} class:some={target.on === 'some'} class:offline={!target.reachable}>
               <Icon name={target.icon} size={24} />
               <span class="name" data-user>{target.name}</span>
-              <span class="state">{statusOf(target)}</span>
+              <span class="state">{statusOf(target, t)}</span>
               {#if !target.reachable}<span class="badge">{t('m.wled.offlineBadge', 'No connection')}</span>{/if}
             </div>
           {/if}

@@ -1,7 +1,7 @@
 import { DashError, type HostServices, type UserId } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
 import manifest, { type TimerList } from '../manifest.js';
-import { nextKey, pushSnapshots, type NextEvent, type Stamp } from './snapshot.js';
+import { NEXT_PREFIX, nextKey, pushSnapshots, type NextEvent, type Stamp } from './snapshot.js';
 import { normaliseZones, zonesInput, zonesKey } from './zones.js';
 import { createTimer, deleteTimer, dueTimers, listTimers, markFired, purgeFired, timerInput, toWire } from './timers.js';
 
@@ -113,7 +113,7 @@ function createClockServer() {
           }
         }
         if (s.hasNext === null) {
-          const found = (await abortable(signal, host.store.keys('next:'))).length > 0;
+          const found = (await abortable(signal, host.store.keys(NEXT_PREFIX))).length > 0;
           // A handler that wrote meanwhile already set it to true: only fill in an unknown value.
           if (s.hasNext === null) s.hasNext = found;
         }
@@ -149,13 +149,13 @@ function createClockServer() {
 
         if (s.hasNext) {
           const seq = s.nextSeq;
-          const keys = await abortable(signal, host.store.keys('next:'));
+          const keys = await abortable(signal, host.store.keys(NEXT_PREFIX));
           let remaining = keys.length;
           for (const key of keys) {
             const event = await abortable(signal, host.store.get<NextEvent>(key));
             if (event && Date.parse(event.start) <= now.getTime()) {
               await abortable(signal, host.store.delete(key));
-              const owner = key.slice('next:'.length);
+              const owner = key.slice(NEXT_PREFIX.length);
               // Straight after the awaited delete resolved (THE RULE): bump, then persist.
               await abortable(signal, persistRev(host, owner, bump(owner)));
               remaining--;
@@ -206,20 +206,24 @@ function createClockServer() {
     },
 
     routes(r, host) {
-      const pushFor = async (userId: string): Promise<void> => {
-        await pushSnapshots(host, need().pusher, (await host.instances()).filter((i) => i.ownerId === userId), stamp);
+      /**
+       * Call synchronously right after a timer write. Change, revision and the list to answer with happen in one
+       * synchronous step, so nothing can slip in between; the rev write starts before any await, so writes stay
+       * in bump order. Then the owner's instances get fresh snapshots.
+       */
+      const afterTimerChange = async (owner: UserId): Promise<TimerList> => {
+        const rev = bump(owner);
+        const list = listOf(host, owner);
+        await persistRev(host, owner, rev);
+        await pushSnapshots(host, need().pusher, (await host.instances()).filter((i) => i.ownerId === owner), stamp);
+        return list;
       };
 
       r.get('/timers', { level: 'view' }, (req) => listOf(host, req.user.id));
 
       r.post('/timers', { level: 'edit', body: timerInput }, async (req) => {
         createTimer(host.store.db, req.user.id, req.body, host.now());
-        // Change, revision and the list to answer with happen in one synchronous step: nothing can slip in between.
-        const rev = bump(req.user.id);
-        const list = listOf(host, req.user.id);
-        await persistRev(host, req.user.id, rev); // started before any await, so writes stay in bump order
-        await pushFor(req.user.id);
-        return list;
+        return afterTimerChange(req.user.id);
       });
 
       // The caller's own world-clock list; empty until they save one.
@@ -236,11 +240,7 @@ function createClockServer() {
         if (!deleteTimer(host.store.db, req.user.id, req.params['id'] ?? '')) {
           throw new DashError('not_found', 'timer not found');
         }
-        const rev = bump(req.user.id);
-        const list = listOf(host, req.user.id);
-        await persistRev(host, req.user.id, rev); // started before any await, so writes stay in bump order
-        await pushFor(req.user.id);
-        return list;
+        return afterTimerChange(req.user.id);
       });
     },
   });

@@ -18,29 +18,22 @@ export interface Zone {
 
 /** An unknown zone name falls back to UTC instead of throwing. */
 export function makeZone(timeZone: string): Zone {
+  const formatter = (zone: string): Intl.DateTimeFormat =>
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    });
   let fmt: Intl.DateTimeFormat;
   try {
-    fmt = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-      second: 'numeric',
-    });
+    fmt = formatter(timeZone);
   } catch {
-    fmt = new Intl.DateTimeFormat('en-US', {
-      timeZone: 'UTC',
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: 'numeric',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: 'numeric',
-      second: 'numeric',
-    });
+    fmt = formatter('UTC');
   }
   const read = (ms: number): { y: number; m: number; d: number; h: number; mi: number; s: number } => {
     const o = { y: 0, m: 0, d: 0, h: 0, mi: 0, s: 0 };
@@ -78,6 +71,11 @@ export function makeZone(timeZone: string): Zone {
 const END_H = 23;
 const END_MI = 59;
 
+/** The Sunday ending the ISO week (Monday-based) of a local day, as a UTC-midnight date carrying its calendar parts. */
+function sundayOf(p: Parts): Date {
+  return new Date(Date.UTC(p.y, p.m - 1, p.d + (7 - p.wd)));
+}
+
 /** `YYYY-MM-DD` of the local calendar day. */
 export function localDate(at: Date, timeZone: string): string {
   const p = makeZone(timeZone).parts(at.getTime());
@@ -88,7 +86,7 @@ export function localDate(at: Date, timeZone: string): string {
 export function endOfIsoWeek(now: Date, timeZone: string): Date {
   const z = makeZone(timeZone);
   const p = z.parts(now.getTime());
-  const sunday = new Date(Date.UTC(p.y, p.m - 1, p.d + (7 - p.wd)));
+  const sunday = sundayOf(p);
   return new Date(z.toUtc(sunday.getUTCFullYear(), sunday.getUTCMonth() + 1, sunday.getUTCDate(), END_H, END_MI));
 }
 
@@ -136,7 +134,7 @@ export function bucketer(now: Date, timeZone: string): (item: { due: string | nu
   const z = makeZone(timeZone);
   const nowMs = now.getTime();
   const today = z.parts(nowMs);
-  const sunday = new Date(Date.UTC(today.y, today.m - 1, today.d + (7 - today.wd)));
+  const sunday = sundayOf(today);
   const weekEnd = key({ y: sunday.getUTCFullYear(), m: sunday.getUTCMonth() + 1, d: sunday.getUTCDate() });
   const nowKey = key(today);
   return (item) => {

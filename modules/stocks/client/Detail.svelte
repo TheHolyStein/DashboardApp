@@ -28,8 +28,16 @@
 
   const number = $derived(new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   const percent = $derived(new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero' }));
-  const rangeLabel = (r: Range): string =>
-    r === '1d' ? t('m.stocks.range.1d', '1 day') : r === '1m' ? t('m.stocks.range.1m', '1 month') : t('m.stocks.range.1y', '1 year');
+  function rangeLabel(r: Range): string {
+    switch (r) {
+      case '1d':
+        return t('m.stocks.range.1d', '1 day');
+      case '1m':
+        return t('m.stocks.range.1m', '1 month');
+      case '1y':
+        return t('m.stocks.range.1y', '1 year');
+    }
+  }
 
   $effect(() => {
     const symbol = selected;

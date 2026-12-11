@@ -26,7 +26,7 @@ export function weekdayLabel(date: string, locale: string): string {
   return new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`));
 }
 
-/** `YYYY-MM-DD` dates of the 7 days ending at `date`, oldest first. */
+/** `YYYY-MM-DD` dates of the `count` days ending at `date`, oldest first. */
 export function lastDays(date: string, count: number): string[] {
   const out: string[] = [];
   const end = Date.parse(`${date}T00:00:00Z`);

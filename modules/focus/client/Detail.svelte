@@ -8,7 +8,7 @@
   import type { Settings, Snapshot, Stats } from '../manifest.js';
   import Ring from './Ring.svelte';
   import { useClock } from './clock.svelte.js';
-  import { IDLE_SNAPSHOT, accept, displaySec, fractionOf, mmss } from './timer.js';
+  import { IDLE_SNAPSHOT, accept, displaySec, fractionOf, mmss, phaseLabel } from './timer.js';
 
   let { data, settings, level, isOwner, api, t, locale, timeZone }: DetailProps<Snapshot, Settings> = $props();
 
@@ -27,13 +27,7 @@
   const paused = $derived(held.phase !== 'idle' && held.endsAt === null);
   const canEdit = $derived(level === 'edit' && isOwner);
 
-  const phaseText = $derived(
-    held.phase === 'work'
-      ? t('m.focus.work', 'Focus')
-      : held.phase === 'break'
-        ? t('m.focus.break', 'Break')
-        : t('m.focus.ready', 'Ready'),
-  );
+  const phaseText = $derived(phaseLabel(held.phase, t));
 
   let busy = $state(false);
   let failed = $state(false);
@@ -108,9 +102,7 @@
       {/if}
     </div>
     {#if failed}<p role="alert">{t('m.focus.failed', 'Could not save.')}</p>{/if}
-  {/if}
 
-  {#if canEdit}
     <h3>{t('m.focus.last14', 'Focus minutes, last 14 days')}</h3>
     {#if stats}
       <Chart

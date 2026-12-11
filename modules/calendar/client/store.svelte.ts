@@ -14,6 +14,18 @@ export function conflictOf(err: unknown): { etag: string; event: unknown } | nul
   return typeof d?.etag === 'string' ? { etag: d.etag, event: d.event ?? null } : null;
 }
 
+type Target = Pick<OccurrenceDto, 'uid' | 'calendarId' | 'etag' | 'recurrenceId'>;
+
+/** The fields naming which event, at which etag, and which part of its series a write applies to. */
+function targetFields(o: Target, scope: Scope, etag: string): Record<string, string> {
+  return {
+    calendarId: o.calendarId,
+    etag,
+    scope,
+    ...(scope !== 'all' && o.recurrenceId ? { occurrenceStart: o.recurrenceId } : {}),
+  };
+}
+
 export class CalendarStore {
   calendars = $state.raw<CalendarDto[]>([]);
   events = $state.raw<OccurrenceDto[]>([]);
@@ -60,29 +72,13 @@ export class CalendarStore {
     await this.reload();
   }
 
-  async update(
-    o: Pick<OccurrenceDto, 'uid' | 'calendarId' | 'etag' | 'recurrenceId'>,
-    input: EventInput,
-    scope: Scope,
-    etag: string = o.etag,
-  ): Promise<void> {
-    await this.#api.put(`/events/${encodeURIComponent(o.uid)}`, {
-      ...input,
-      calendarId: o.calendarId,
-      etag,
-      scope,
-      ...(scope !== 'all' && o.recurrenceId ? { occurrenceStart: o.recurrenceId } : {}),
-    });
+  async update(o: Target, input: EventInput, scope: Scope, etag: string = o.etag): Promise<void> {
+    await this.#api.put(`/events/${encodeURIComponent(o.uid)}`, { ...input, ...targetFields(o, scope, etag) });
     await this.reload();
   }
 
-  async remove(o: Pick<OccurrenceDto, 'uid' | 'calendarId' | 'etag' | 'recurrenceId'>, scope: Scope, etag: string = o.etag): Promise<void> {
-    await this.#api.post(`/events/${encodeURIComponent(o.uid)}/delete`, {
-      calendarId: o.calendarId,
-      etag,
-      scope,
-      ...(scope !== 'all' && o.recurrenceId ? { occurrenceStart: o.recurrenceId } : {}),
-    });
+  async remove(o: Target, scope: Scope, etag: string = o.etag): Promise<void> {
+    await this.#api.post(`/events/${encodeURIComponent(o.uid)}/delete`, targetFields(o, scope, etag));
     await this.reload();
   }
 }
