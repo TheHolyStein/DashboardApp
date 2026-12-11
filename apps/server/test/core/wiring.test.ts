@@ -10,9 +10,11 @@ import { serverFor } from './module-env.ts';
 
 const PASSWORD = 'correct horse battery';
 const started: Started[] = [];
+// Each test boots a real server (migrations, argon2 hashing): under a loaded machine the 5 s default is too short.
+const BOOT_TIMEOUT = 30_000;
 afterEach(async () => {
   while (started.length) await started.pop()!.close();
-});
+}, BOOT_TIMEOUT);
 
 function envFor(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const root = mkdtempSync(join(tmpdir(), 'dash-wiring-'));
@@ -31,7 +33,7 @@ async function boot(extra: Record<string, string> = {}): Promise<Started> {
   return s;
 }
 
-describe('start()', () => {
+describe('start()', { timeout: BOOT_TIMEOUT }, () => {
   it('serves health, signs in, lists the starter page, and closes cleanly', async () => {
     const s = await boot();
     const health = await fetch(`${s.address}/api/health`);
