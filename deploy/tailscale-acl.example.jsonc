@@ -19,14 +19,14 @@
 		// Rule 1: the owner may reach every port on every machine (admin access, SSH, ...).
 		{"action": "accept", "src": ["group:owner"], "dst": ["*:*"]},
 
-		// Rule 2: the second person's devices may reach ONLY port 443 on the dashboard machine.
+		// Rule 2: the second person's devices may reach ONLY port 443 (dashboard) and 8443 (launcher apps, separate origin) on the dashboard machine.
 		// No SSH, no other machines, no other ports. This is all they are granted.
-		{"action": "accept", "src": ["group:second-person"], "dst": ["tag:dashboard:443"]},
+		{"action": "accept", "src": ["group:second-person"], "dst": ["tag:dashboard:443", "tag:dashboard:8443"]},
 	],
 
 	// Optional tests: Tailscale refuses to save the policy if one of these fails.
 	"tests": [
-		{"src": "partner@example.com", "accept": ["tag:dashboard:443"], "deny": ["tag:dashboard:22", "tag:dashboard:8787"]},
-		{"src": "owner@example.com", "accept": ["tag:dashboard:22", "tag:dashboard:443"]},
+		{"src": "partner@example.com", "accept": ["tag:dashboard:443", "tag:dashboard:8443"], "deny": ["tag:dashboard:22", "tag:dashboard:8787"]},
+		{"src": "owner@example.com", "accept": ["tag:dashboard:22", "tag:dashboard:443", "tag:dashboard:8443"]},
 	],
 }

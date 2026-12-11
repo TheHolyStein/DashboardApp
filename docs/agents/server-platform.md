@@ -66,7 +66,7 @@ Core-owned services outside module code: host.http (SSRF-guarded), Web Push, app
 - `createLauncherFeature(deps)`: reads `<configDir>/launcher.yaml`; `start()` runs `adopt()` if apps exist; `stop()` -> `close()`.
 - Routes (`secured` except stop):
   - GET `/api/launcher` -> `{apps: AppView[]}` (only apps the user may use)
-  - GET `/api/launcher/:id/access` -> 204; 404 unknown, 403 not allowed (Caddy forward_auth target for `/apps/<id>/*`)
+  - GET `/api/launcher/:id/access` -> 204; 404 unknown, 403 not allowed (Caddy forward_auth target for `/apps/<id>/*` on the apps origin `https://<host>:${DASH_APPS_PORT:-8443}`; the dashboard origin 307-redirects `/apps/*` there; GET `/api/launcher` returns `appsPort`)
   - POST `/api/launcher/:id/start` -> 204 (no-op if starting/running/stopping)
   - POST `/api/launcher/:id/stop` -> 202 `{accepted:true}`; stop runs in background
 - `AppView {id,name,icon,state,minimalMode,startedAt,timeoutSec,error,unitMayRun}`; state stopped|starting|running|stopping|failed; error timeout|start-failed|stop-failed|died.
