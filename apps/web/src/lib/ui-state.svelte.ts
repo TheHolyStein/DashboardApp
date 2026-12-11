@@ -76,3 +76,6 @@ export function createSettingsArea(deps: SettingsAreaDeps) {
 }
 
 export const settingsArea = createSettingsArea({ history: window.history, location: window.location, window });
+
+/** Id of the page panel that the selected page tab controls (PageTabs aria-controls, Pages tabpanel). */
+export const PANEL_ID = 'pages-panel';

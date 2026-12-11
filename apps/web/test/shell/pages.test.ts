@@ -554,6 +554,7 @@ describe('Pages and PageTabs components', () => {
     expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
     expect(getAllByRole('tablist')).toHaveLength(1);
     expect(getByText('shared')).toBeTruthy();
+    expect(tabs.map((t) => t.getAttribute('aria-controls'))).toEqual(['pages-panel', null, null]);
     await fireEvent.keyDown(tabs[0]!, { key: 'ArrowRight' });
     expect(pages.currentId).toBe('p2');
     await waitFor(() => expect(document.activeElement).toBe(tabs[1]));

@@ -53,6 +53,10 @@
       close(true);
     }
   }
+  function onFocusOut(e: FocusEvent): void {
+    // Tabbing out of the bell menu closes it (relatedTarget is null when the window loses focus: leave it open).
+    if (open && root && e.relatedTarget instanceof Node && !root.contains(e.relatedTarget)) close();
+  }
   function onDocClick(e: MouseEvent): void {
     if (open && root && e.target instanceof Node && !root.contains(e.target)) close();
   }
@@ -81,7 +85,7 @@
 
 <svelte:document onclick={onDocClick} />
 
-<div class="notif" bind:this={root} onkeydown={onKey} role="presentation">
+<div class="notif" bind:this={root} onkeydown={onKey} onfocusout={onFocusOut} role="presentation">
   <button
     bind:this={button}
     type="button"

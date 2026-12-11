@@ -9,6 +9,12 @@
     update = updater,
   }: { status?: StreamStatus | undefined; update?: { available: boolean; apply(): void } } = $props();
 
+  let applying = $state(false);
+  function apply(): void {
+    applying = true; // the page reloads; a second click would only post another SKIP_WAITING
+    update.apply();
+  }
+
   const offline = $derived((status ?? stream.status) === 'offline');
 </script>
 
@@ -18,7 +24,7 @@
 {#if update.available}
   <div class="banner update" role="status">
     <span>{t('banner.update', 'Update available — reload')}</span>
-    <Button variant="primary" onclick={() => update.apply()}>{t('banner.updateAction', 'Reload')}</Button>
+    <Button variant="primary" disabled={applying} onclick={apply}>{t('banner.updateAction', 'Reload')}</Button>
   </div>
 {/if}
 

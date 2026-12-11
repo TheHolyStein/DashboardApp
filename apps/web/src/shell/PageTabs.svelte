@@ -4,6 +4,7 @@
   import { pages } from '../lib/pages.svelte.js';
   import { session } from '../lib/session.svelte.js';
 
+  import { PANEL_ID } from '../lib/ui-state.svelte.js';
   let tabs = $state<HTMLElement[]>([]);
 
   $effect(() => {
@@ -40,6 +41,7 @@
         role="tab"
         id="tab-{page.id}"
         aria-selected={selected}
+        aria-controls={selected ? PANEL_ID : undefined}
         tabindex={selected ? 0 : -1}
         data-icon={page.icon ?? undefined}
         data-shared={foreign || undefined}

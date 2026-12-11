@@ -109,6 +109,8 @@ Server SPA fallback (`apps/server/src/core/static.ts` not-found handler) serves 
 - Time: display uses `userFormat()` (user prefs `locale`/`timeZone`, else browser); `ticker.now` is the only clock for relative times (30 s, paused when hidden). Tests inject clocks.
 - `logout()` unsubscribes Web Push before the session ends (only loads push code if `dash.push.device` is set).
 - Notification links followed in-app only if `isSafeAppUrl` (relative `/...`, not `//`, no control chars); SW uses `safeAppPath`.
+- Module authors: `dp.*` params come from the URL (null-prototype object, any string): validate them. The error boundary around a tile/detail does not catch async rejections inside a module (handle them in module code).
+- a11y: selected page tab has `aria-controls="pages-panel"` (the `role=tabpanel` page div in Pages); tile error-boundary Retry drops a failing theme override and renders the module tile.
 - a11y: Pane focus returns to opener (`detail.returnTo` when opened via frame click); `data-no-swipe`, `data-no-open`, `data-focus-fallback` attributes are behavioural hooks.
 - `src/generated/**` is not committed: run `pnpm gen` before dev/test/typecheck.
 

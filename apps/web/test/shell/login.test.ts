@@ -42,6 +42,20 @@ describe('login', () => {
     ]);
   });
 
+  it('the TOTP step can be left again', async () => {
+    signedOutServer();
+    server.use(http.post('/api/auth/login', () => errorResponse('invalid', 422, 'totp required', { totpRequired: true })));
+    const user = userEvent.setup();
+    render(App);
+    await user.type(await screen.findByLabelText('Name'), 'alice');
+    await user.type(screen.getByLabelText('Password'), 'pw');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await user.type(await screen.findByLabelText('Authentication code'), '12');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.queryByLabelText('Authentication code')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+  });
+
   it('shows a generic error and clears the password after a failed attempt', async () => {
     signedOutServer();
     server.use(http.post('/api/auth/login', () => errorResponse('unauthenticated', 401)));

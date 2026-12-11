@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { detail } from '../../src/lib/detail.svelte.js';
+import { detail, parseDetail } from '../../src/lib/detail.svelte.js';
 import { pages } from '../../src/lib/pages.svelte.js';
 import { stream } from '../../src/lib/stream.svelte.js';
 import Both from '../fixtures/Both.svelte';
@@ -171,6 +171,12 @@ describe('detail pane', () => {
     server.use(http.get('/api/pages', () => HttpResponse.json([{ ...pg, ownerId: 'u2', shared: true }])));
     await pages.load();
     await waitFor(() => expect(owners()).toEqual(['false']));
+  });
+
+  it('dp.* params have no prototype, so keys like constructor cannot shadow Object members', () => {
+    const d = parseDetail('?d=i1&dp.constructor=x&dp.__proto__=y');
+    expect(Object.getPrototypeOf(d?.params)).toBeNull();
+    expect(d?.params.constructor).toBe('x');
   });
 
   it('direct load with ?d=<id> opens the pane once pages are ready, with params from dp.*', async () => {

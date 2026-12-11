@@ -51,10 +51,19 @@
     if (returnFocus) void tick().then(() => menuButton?.focus());
   }
   function onMenuKey(e: KeyboardEvent): void {
+    // Forward Tab from the last item leaves the menu to the browser (relatedTarget is null then, so focusout cannot tell).
+    if (menuOpen && e.key === 'Tab' && !e.shiftKey && menuRoot) {
+      const items = menuRoot.querySelectorAll('#user-menu button');
+      if (e.target === items[items.length - 1]) closeMenu();
+    }
     if (menuOpen && e.key === 'Escape') {
       e.stopPropagation();
       closeMenu(true);
     }
+  }
+  function onMenuFocusOut(e: FocusEvent): void {
+    // Tabbing out of the menu closes it (relatedTarget is null when the window loses focus: leave it open).
+    if (menuOpen && menuRoot && e.relatedTarget instanceof Node && !menuRoot.contains(e.relatedTarget)) closeMenu();
   }
   function onDocClick(e: MouseEvent): void {
     if (menuOpen && menuRoot && e.target instanceof Node && !menuRoot.contains(e.target)) closeMenu();
@@ -65,7 +74,8 @@
   }
   function signOut(): void {
     closeMenu();
-    void session.logout();
+    // logout() always ends the local session; a failed request must not become an unhandled rejection.
+    session.logout().catch(() => {});
   }
 </script>
 
@@ -87,7 +97,7 @@
     {#if modeError}<span role="alert" class="err">{t('topbar.modeFailed', 'Could not save the colour mode.')}</span>{/if}
     <Launcher />
     <Notifications />
-    <div class="user" bind:this={menuRoot} onkeydown={onMenuKey} role="presentation">
+    <div class="user" bind:this={menuRoot} onkeydown={onMenuKey} onfocusout={onMenuFocusOut} role="presentation">
       <button
         bind:this={menuButton}
         type="button"

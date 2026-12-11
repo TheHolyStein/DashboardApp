@@ -72,6 +72,18 @@
     {/if}
     <div role="alert" class="error">{error || (failed ? generic() : '')}</div>
     <button type="submit" disabled={busy}>{t('login.submit', 'Sign in')}</button>
+    {#if needTotp}
+      <button
+        type="button"
+        class="back"
+        disabled={busy}
+        onclick={() => {
+          needTotp = false;
+          totp = '';
+          error = '';
+        }}>{t('login.back', 'Back')}</button
+      >
+    {/if}
   </form>
 </main>
 
