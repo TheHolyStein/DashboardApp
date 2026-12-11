@@ -64,7 +64,7 @@
                 {...it.icon ? { icon: it.icon } : {}}
                 {...it.color ? { color: it.color } : {}}
                 {...o.author ? { user: o.author } : {}}
-                ontoggle={it.toggleUrl ? () => ontoggle?.(it) : undefined}
+                {...it.toggleUrl ? { ontoggle: () => ontoggle?.(it) } : {}}
                 onopen={() => onopen?.(it)}
               />
             {:else if onselect}

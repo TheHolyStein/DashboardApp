@@ -61,7 +61,7 @@
                 done={it.done}
                 {...it.icon ? { icon: it.icon } : {}}
                 {...it.color ? { color: it.color } : {}}
-                ontoggle={it.toggleUrl ? () => ontoggle?.(it) : undefined}
+                {...it.toggleUrl ? { ontoggle: () => ontoggle?.(it) } : {}}
                 onopen={() => onopen?.(it)}
               />
               {#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}
