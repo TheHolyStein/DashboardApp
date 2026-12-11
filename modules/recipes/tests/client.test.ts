@@ -331,3 +331,28 @@ describe('planner', () => {
     expect(api.post).toHaveBeenCalledWith('/plan', { recipeId: 'r1', date: '2026-12-16', slot: 'dinner', servings: 2 });
   });
 });
+
+describe('identical ingredient lines', () => {
+  test('two "salt" lines render; a correction on the second affects only it and survives editing its text', async () => {
+    const api = fakeApi({ post: () => ({ ...recipe, id: 'n1' }) });
+    const root = show(client.page, pageProps(api, { params: { view: 'edit', id: 'new' } }));
+    await settle();
+    const area = root.querySelector('textarea[aria-describedby]') as HTMLTextAreaElement;
+    const type = (v: string): void => {
+      area.value = v;
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+    };
+    type('1 pinch salt\n1 pinch salt');
+    expect(root.querySelectorAll('[data-split]').length).toBe(2);
+    const second = root.querySelectorAll('.parsed li')[1] as HTMLElement;
+    const unit = second.querySelector('select') as HTMLSelectElement;
+    unit.value = 'tsp';
+    unit.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    const split = () => [...root.querySelectorAll('[data-split]')].map(text);
+    expect(split()).toEqual(['1 · pinch · salt', '1 · tsp · salt']);
+    type('1 pinch salt\n1 pinch fine salt');
+    expect(split()).toEqual(['1 · pinch · salt', '1 · tsp · fine salt']);
+  });
+});

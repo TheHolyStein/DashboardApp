@@ -4,7 +4,7 @@
   import type { Unit } from '@dash/module-kit/food';
   import { splitText, type LineFields } from './store.svelte.js';
 
-  type Props = { lines: LineFields[]; t: Translate; locale: string; onedit: (raw: string, patch: Partial<LineFields>) => void };
+  type Props = { lines: LineFields[]; t: Translate; locale: string; onedit: (uid: number, patch: Partial<LineFields>) => void };
   let { lines, t, locale, onedit }: Props = $props();
 
   const UNITS: Unit[] = ['g', 'kg', 'ml', 'l', 'tsp', 'tbsp', 'cup', 'piece', 'pinch', 'can', 'clove', 'bunch'];
@@ -13,18 +13,18 @@
 
 {#if lines.length > 0}
   <ol class="parsed" aria-label={t('module.recipes.parsed', 'How the lines are read')}>
-    {#each lines as line (line.raw)}
+    {#each lines as line (line.uid)}
       <li>
         <span data-split data-user>{splitText(line, locale)}</span>
         <details>
           <summary>{t('module.recipes.correct', 'Correct')}</summary>
           <span class="fix">
-            <input type="text" inputmode="decimal" aria-label={t('module.recipes.qty', 'Quantity')} value={line.qty ?? ''} onchange={(e) => { const q = num(e.currentTarget.value); onedit(line.raw, { qty: q, qtyMax: q !== null && line.qtyMax !== null && line.qtyMax > q ? line.qtyMax : null }); }} />
-            <select aria-label={t('module.recipes.unit', 'Unit')} value={line.unit ?? ''} onchange={(e) => onedit(line.raw, { unit: (e.currentTarget.value || null) as Unit | null })}>
+            <input type="text" inputmode="decimal" aria-label={t('module.recipes.qty', 'Quantity')} value={line.qty ?? ''} onchange={(e) => { const q = num(e.currentTarget.value); onedit(line.uid, { qty: q, qtyMax: q !== null && line.qtyMax !== null && line.qtyMax > q ? line.qtyMax : null }); }} />
+            <select aria-label={t('module.recipes.unit', 'Unit')} value={line.unit ?? ''} onchange={(e) => onedit(line.uid, { unit: (e.currentTarget.value || null) as Unit | null })}>
               <option value="">{t('module.recipes.noUnit', 'no unit')}</option>
               {#each UNITS as u (u)}<option value={u}>{u}</option>{/each}
             </select>
-            <input type="text" aria-label={t('module.recipes.name', 'Name')} value={line.name} onchange={(e) => onedit(line.raw, { name: e.currentTarget.value.trim() || line.name })} />
+            <input type="text" aria-label={t('module.recipes.name', 'Name')} value={line.name} onchange={(e) => onedit(line.uid, { name: e.currentTarget.value.trim() || line.name })} />
           </span>
         </details>
       </li>

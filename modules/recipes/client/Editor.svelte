@@ -39,10 +39,18 @@
   let protein = $state('');
   let carbs = $state('');
   let fat = $state('');
-  let ingredientsText = $state('');
-  // What an imported or saved line already carries (parsed fields, category, section), by its text; typed-over lines fall back to the parser.
-  let known = new Map<string, Draft['ingredients'][number]>();
-  let corrections = $state<Record<string, Partial<LineFields>>>({});
+  // One entry per textarea line, identified by a client id so identical lines stay distinct. `known` is what an import or saved
+  // recipe carried for that text (valid while the text is unchanged); `corr` are the user's corrections to the parsed split.
+  type Line = { uid: number; raw: string; known: Draft['ingredients'][number] | null; corr: Partial<LineFields> };
+  let uidSeq = 0;
+  let ingLines = $state<Line[]>([]);
+  const ingredientsText = $derived(ingLines.map((l) => l.raw).join('\n'));
+  function typed(value: string): void {
+    ingLines = value.split('\n').map((raw, i) => {
+      const old = ingLines[i];
+      return old ? { ...old, raw } : { uid: ++uidSeq, raw, known: null, corr: {} };
+    });
+  }
   let steps = $state<Step[]>([{ text: '', section: null }]);
   let tagIds = $state<string[]>([]);
   let suggested = $state<string[]>(start.draft?.suggestedTags ?? []);
@@ -74,9 +82,7 @@
     protein = numText(d.nutrition?.proteinG);
     carbs = numText(d.nutrition?.carbsG);
     fat = numText(d.nutrition?.fatG);
-    known = new Map(d.ingredients.map((i) => [i.raw, i]));
-    corrections = {};
-    ingredientsText = d.ingredients.map((i) => i.raw).join('\n');
+    ingLines = d.ingredients.map((i) => ({ uid: ++uidSeq, raw: i.raw, known: i, corr: {} }));
     steps = d.steps.length > 0 ? d.steps.map((s) => ({ text: s.text, section: s.section ?? null })) : [{ text: '', section: null }];
     tagIds = [...d.tagIds];
     ready = true;
@@ -94,27 +100,31 @@
       .catch(() => (missing = true));
   });
 
-  const lines = $derived(ingredientsText.split('\n').map((l) => l.trim()).filter((l) => l !== ''));
-  function fieldsOf(raw: string): LineFields {
-    const k = known.get(raw);
+  const filled = $derived(ingLines.filter((l) => l.raw.trim() !== ''));
+  function fieldsOf(l: Line): LineFields {
+    const raw = l.raw.trim();
+    const k = l.known !== null && l.known.raw === raw && l.known.qty !== undefined ? l.known : null;
     const p = parseIngredient(raw);
-    const base: LineFields = k && 'qty' in k && k.qty !== undefined
-      ? { raw, qty: k.qty ?? null, qtyMax: k.qtyMax ?? null, unit: k.unit ?? null, name: k.name ?? p.name }
-      : { raw, qty: p.qty, qtyMax: p.qtyMax, unit: p.unit, name: p.name };
-    return { ...base, ...corrections[raw] };
+    const base = k
+      ? { qty: k.qty ?? null, qtyMax: k.qtyMax ?? null, unit: k.unit ?? null, name: k.name ?? p.name }
+      : { qty: p.qty, qtyMax: p.qtyMax, unit: p.unit, name: p.name };
+    return { uid: l.uid, raw, ...base, ...l.corr };
   }
-  const lineViews = $derived(lines.map(fieldsOf));
-  const correct = (raw: string, patch: Partial<LineFields>): void => void (corrections[raw] = { ...corrections[raw], ...patch });
+  const lineViews = $derived(filled.map(fieldsOf));
+  function correct(uid: number, patch: Partial<LineFields>): void {
+    const l = ingLines.find((x) => x.uid === uid);
+    if (l) l.corr = { ...l.corr, ...patch };
+  }
 
   /** Lines that came with parsed fields, or were corrected, go as structured; typed lines go as text for the server to parse. */
-  function ingredientBody(raw: string): Record<string, unknown> {
-    const k = known.get(raw);
-    const section = k?.section ?? null;
-    const structured = corrections[raw] !== undefined || (k !== undefined && k.qty !== undefined);
+  function ingredientBody(l: Line): Record<string, unknown> {
+    const raw = l.raw.trim();
+    const k = l.known !== null && l.known.raw === raw ? l.known : null;
+    const section = l.known?.section ?? null;
+    const structured = Object.keys(l.corr).length > 0 || (k !== null && k.qty !== undefined);
     if (!structured) return { raw, section };
-    const f = fieldsOf(raw);
-    const p = parseIngredient(raw);
-    const note = k?.note !== undefined ? k.note : p.note;
+    const f = fieldsOf(l);
+    const note = k && k.note !== undefined ? k.note : parseIngredient(raw).note;
     const category = typeof k?.category === 'string' ? k.category : guessCategory(f.name);
     return { raw, section, qty: f.qty, qtyMax: f.qtyMax, unit: f.unit, name: f.name, note, category };
   }
@@ -158,7 +168,7 @@
       sourceUrl,
       imageBlob,
       nutrition: Object.keys(nut).length > 0 ? nut : null,
-      ingredients: lines.map(ingredientBody),
+      ingredients: filled.map(ingredientBody),
       steps: steps.filter((s) => s.text.trim() !== '').map((s) => ({ text: s.text.trim(), section: s.section })),
       tagIds,
     };
@@ -223,7 +233,7 @@
     </div>
 
     <Field label={t('module.recipes.ingredientLines', 'Ingredients, one per line')} help={t('module.recipes.ingredientHelp', 'For example: 2 EL Olivenöl, 200 g Mehl, Salz nach Geschmack')}>
-      {#snippet children({ describedBy })}<textarea bind:value={ingredientsText} rows="6" aria-describedby={describedBy}></textarea>{/snippet}
+      {#snippet children({ describedBy })}<textarea value={ingredientsText} oninput={(e) => typed(e.currentTarget.value)} rows="6" aria-describedby={describedBy}></textarea>{/snippet}
     </Field>
     <IngredientLines lines={lineViews} {t} {locale} onedit={correct} />
 

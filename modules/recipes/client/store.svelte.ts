@@ -92,7 +92,7 @@ export function scaledLine(i: Ingredient, factor: number, locale: string): strin
   return i.note ? `${main}, ${i.note}` : main;
 }
 
-export interface LineFields { raw: string; qty: number | null; qtyMax: number | null; unit: Unit | null; name: string }
+export interface LineFields { uid: number; raw: string; qty: number | null; qtyMax: number | null; unit: Unit | null; name: string }
 
 /** The qty · unit · name split of a line, as shown live in the editor. */
 export function splitText(l: LineFields, locale: string): string {
