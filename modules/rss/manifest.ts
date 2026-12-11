@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { defineManifest } from '@dash/module-kit';
 
-const httpUrl = z
+/** An `http(s)` URL as typed into a form: trimmed, at most 500 characters. */
+export const httpUrl = z
   .string()
   .trim()
   .max(500)
