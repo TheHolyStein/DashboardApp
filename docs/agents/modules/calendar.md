@@ -109,7 +109,7 @@ Shared calendars (local + read-only ICS subscriptions), recurring events, remind
 
 ## Invariants / gotchas
 
-- ICS stored verbatim; etag = `"` + first 16 hex of SHA-256(ics) + `"`. Identical bytes => no rewrite, no change log, no event. `If-Match` weak prefix `W/` stripped.
+- ICS stored verbatim; etag = `"` + first 16 hex of SHA-256(ics) + `"`. Identical bytes => no rewrite, no change log, no event. `If-Match` weak prefix `W/` and a proxy-appended `-gzip`/`-zstd`/`-br` before the closing quote are stripped.
 - Never write event rows outside `upsertEvent`/`deleteEvent`: they keep rows, change log, `sync_seq` and trimming (`CHANGE_LOG_LIMIT` 10 000) consistent.
 - `creator_id` preserved on update; private (`CLASS:PRIVATE` or `#private`) events visible only to the creator (events list, snapshots, day summaries, CalDAV). Snapshots exclude all private events. A private resource of another user counts as existing for CalDAV PUT (412), never modified.
 - Time: wall-clock strings in `timeZone` (IANA, `UTC`, or `floating`); all-day = `floating`, stored `dtstart_utc` midnight UTC; compared to window by wall clock in viewer zone. Use `host.now()`; never `Date.now()`. Server TZ UTC.

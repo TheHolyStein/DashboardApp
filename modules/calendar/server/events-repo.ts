@@ -38,7 +38,8 @@ function iso(ms: number): string {
 
 function checkIfMatch(ifMatch: string | null | undefined, current: string | undefined): void {
   if (ifMatch === null || ifMatch === undefined) return;
-  const wanted = ifMatch.replace(/^W\//, '');
+  // A weak prefix and the `-gzip`/`-zstd` a compressing proxy (Caddy `encode`) appends inside the quotes do not change which entity is meant.
+  const wanted = ifMatch.replace(/^W\//, '').replace(/-(?:gzip|zstd|br)"$/, '"');
   const ok = current !== undefined && (wanted === '*' || wanted === current);
   if (!ok) throw new DashError('conflict', 'the event changed since it was read', { etag: current ?? null });
 }
