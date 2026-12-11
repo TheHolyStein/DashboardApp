@@ -1,5 +1,4 @@
-// On-demand build check (a real Vite production build, ~1 s): `pnpm --filter @dash/web test:theme-build`
-// i.e. `DASH_BUILD_TESTS=1 pnpm --filter @dash/web exec vitest run test/theme/css-pipeline.test.ts`.
+// On-demand build check (a real Vite production build, ~1 s): `DASH_BUILD_TESTS=1 pnpm --filter @dash/web exec vitest run test/theme/css-pipeline.test.ts`.
 // Skipped in `pnpm check` because it temporarily creates a folder under themes/ in the shared working tree.
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
