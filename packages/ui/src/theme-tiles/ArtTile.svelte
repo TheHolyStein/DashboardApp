@@ -2,6 +2,8 @@
   // Layout of an illustrated tile: the drawing beside the text on flat tiles, above it on tall ones. The drawing is never
   // cut off; text that does not fit scrolls, starting at its first line.
   import type { Snippet } from 'svelte';
+  import { useT } from '../context.js';
+  import { scrollFocus } from '../scroll-focus.js';
 
   let { art, children, faded = false, wideArt = false }: {
     art?: Snippet | undefined;
@@ -11,12 +13,13 @@
     /** The drawing takes all the room the text leaves instead of a square. */
     wideArt?: boolean;
   } = $props();
+  const t = useT();
 </script>
 
 <div class="box">
   <div class="layout" class:wideArt class:bare={!art}>
     {#if art}<div class="art" class:faded data-part="art">{@render art()}</div>{/if}
-    <div class="text">{@render children()}</div>
+    <div class="text" use:scrollFocus={t('tile.scrollable.text', 'Scrollable details')}>{@render children()}</div>
   </div>
 </div>
 

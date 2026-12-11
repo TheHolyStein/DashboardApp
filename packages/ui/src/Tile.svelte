@@ -3,6 +3,7 @@
   import { useT } from './context.js';
   import { formatRelative } from './relative.js';
   import Stale from './Stale.svelte';
+  import { scrollFocus } from './scroll-focus.js';
   import TileHeader from './TileHeader.svelte';
 
   /** `now` drives the freshness text; the shell passes a shared ticker value so all tiles update together. */
@@ -41,7 +42,7 @@
 
 <article class="surface" data-part="tile" class:is-stale={stale}>
   <TileHeader {title} {icon} {onSettings} {onOpen} {actions} />
-  <div class="body">{@render children?.()}</div>
+  <div class="body" use:scrollFocus={t('tile.scrollable', '{title}, scrollable content', { title })}>{@render children?.()}</div>
   {#if updatedAt || stale || offlineSince}
     <footer class="foot">
       {#if offlineSince}<Stale text={offlineText} />{:else if stale}<Stale />{/if}
