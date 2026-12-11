@@ -1,28 +1,38 @@
-<script lang="ts" generics="T extends OccLike">
+<script lang="ts">
   // Events grouped by local start date with Today / Tomorrow labels; all-day events first in each day.
   import type { Translate } from '@dash/contract';
-  import { dayLabel, formatClock, groupByDay, viewerWall, type OccLike } from './format.js';
+  import { CalendarItem, UserChip } from '@dash/ui';
+  import { dayLabel, formatClock, groupByDay, viewerWall, withExtra, type Dated, type Entry } from './format.js';
 
   let {
     items,
+    extra = [],
+    users = [],
+    ontoggle,
+    onopen,
     today,
     t,
     locale,
     timeZone,
     onselect,
   }: {
-    items: T[];
+    items: Entry[];
+    /** Todos, meals … of other modules, drawn among the events. */
+    extra?: Dated[];
+    users?: ReadonlyArray<{ id: string; name: string }>;
+    ontoggle?: (i: Dated) => void;
+    onopen?: (i: Dated) => void;
     today: string;
     t: Translate;
     locale: string;
     timeZone: string;
-    onselect?: (o: T) => void;
+    onselect?: (o: Entry) => void;
   } = $props();
 
-  const groups = $derived(groupByDay(items, timeZone));
+  const groups = $derived(groupByDay(withExtra(items, extra, timeZone, users), timeZone));
 </script>
 
-{#snippet row(o: T)}
+{#snippet row(o: Entry)}
               <span class="dot" style:background={o.color} aria-hidden="true"></span>
               <span class="when">
                 {#if o.allDay}{t('m.calendar.allDay', 'All day')}{:else}<span data-value>{formatClock(viewerWall(o, 'start', timeZone), locale)}</span>{/if}
@@ -34,6 +44,7 @@
                   {#each o.tags as tag (tag)}<span class="chip tag">#{tag}</span>{/each}
                 </span>
               {/if}
+              {#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}
 {/snippet}
 
 <div class="agenda">
@@ -44,7 +55,19 @@
       <ul>
         {#each g.items as o (`${o.calendarId}|${o.uid}|${o.startUtc}`)}
           <li>
-            {#if onselect}
+            {#if o.item}
+              {@const it = o.item}
+              <CalendarItem
+                title={it.title}
+                kind={it.kind}
+                done={it.done}
+                {...it.icon ? { icon: it.icon } : {}}
+                {...it.color ? { color: it.color } : {}}
+                {...o.author ? { user: o.author } : {}}
+                ontoggle={it.toggleUrl ? () => ontoggle?.(it) : undefined}
+                onopen={() => onopen?.(it)}
+              />
+            {:else if onselect}
               <button type="button" class="row" onclick={() => onselect(o)}>{@render row(o)}</button>
             {:else}
               <div class="row">{@render row(o)}</div>

@@ -5,7 +5,7 @@ import { reconcile } from '../server/derive.js';
 import { NOW, USERS, create, personal, setup } from './api-helpers.js';
 
 const keys = (published: Array<{ name: string; payload: unknown }>) =>
-  published.filter((p) => p.name === 'todo.create.request').map((p) => (p.payload as { sourceKey: string }).sourceKey).sort();
+  published.filter((p) => (p.name === 'todo.create.request' || p.name === 'basket.add.request')).map((p) => (p.payload as { sourceKey: string }).sourceKey).sort();
 
 describe('derive is idempotent', () => {
   it('reconcile twice publishes nothing the second time', async () => {
@@ -24,7 +24,7 @@ describe('derive is idempotent', () => {
     const cal = await personal(router, 'u1');
     const publish = host.bus.publish.bind(host.bus);
     host.bus.publish = (name, payload) => {
-      if (name === 'todo.create.request') throw new Error('power cut');
+      if (name === 'todo.create.request' || name === 'basket.add.request') throw new Error('power cut');
       publish(name, payload);
     };
     await create(router, 'u1', { calendarId: cal, title: 'Trip @eli #shopping maps' }); // the hook logs the failure

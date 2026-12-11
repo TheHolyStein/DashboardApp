@@ -11,6 +11,7 @@ import {
   EventsQuery,
   UpdateBody,
   occurrencesFor,
+  type OccurrenceDto,
   type Scope,
 } from './dto.js';
 import { deleteEvent, eventRows, upsertEvent, type StoredEvent } from './events-repo.js';
@@ -216,7 +217,7 @@ export function registerEventRoutes(r: ModuleRouter, host: HostServices, afterWr
       log: host.log,
       ...(timeZone === undefined ? {} : { timeZone }),
     });
-    const out = seen.map((s) => s.dto);
+    const out: Array<OccurrenceDto & { creatorId?: string }> = seen.map((s) => ({ ...s.dto, creatorId: s.creatorId }));
     if ((ids.length === 0 || ids.includes(CHORES_ID)) && (await choresEnabled(host))) {
       out.push(...choreEvents(db, req.user.id, new Date(req.query.from), new Date(req.query.to)));
       out.sort((x, y) => (x.startUtc < y.startUtc ? -1 : x.startUtc > y.startUtc ? 1 : 0));

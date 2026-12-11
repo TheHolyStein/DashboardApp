@@ -34,6 +34,7 @@ const Color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'color must be #rrggbb');
 const Name = z.string().trim().min(1).max(80);
 const NewCalendar = z.object({ name: Name, color: Color });
 const PatchCalendar = z.object({ name: Name.optional(), color: Color.optional() });
+const DatedQuery = z.object({ from: z.string().min(1), to: z.string().min(1) });
 const Shares = z.object({
   shares: z.array(z.object({ userId: z.string().min(1), level: z.enum(['view', 'edit']) })).max(100),
 });
@@ -220,6 +221,11 @@ function createServer() {
       },
     },
     on: {
+      // Another module's dated items changed: tell open pages to refetch (the page data carries no items itself).
+      'query.changed': (payload, host) => {
+        if (payload.name === 'dated.items') host.push(null, { datedChangedAt: host.now().getTime() });
+        return Promise.resolve();
+      },
       'todo.day.summary': (payload, host) => {
         recordSummary(host.store.db, host.now(), payload);
         return Promise.resolve();
@@ -234,6 +240,9 @@ function createServer() {
       r.raw('/.well-known/caldav', dav);
 
       registerEventRoutes(r, host, afterWrite);
+
+      // Todos and planned meals of the other modules, as this user may see them (providers answer on their behalf).
+      r.get('/dated', { level: 'view', query: DatedQuery }, (req) => host.query('dated.items', { from: req.query.from, to: req.query.to }, { as: req.user.id }));
 
       r.post('/subscriptions', { level: 'edit', body: NewSubscription }, async (req) => {
         ensurePersonal(db, req.user.id, host.now());

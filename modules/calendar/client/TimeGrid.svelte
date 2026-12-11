@@ -2,13 +2,18 @@
   // Day columns with an all-day strip and a 24-hour time grid. With edit rights events can be dragged to move them
   // and their bottom edge dragged to resize them (15-minute steps); a click on an empty slot creates an event there.
   import type { Translate } from '@dash/contract';
-  import { PX_PER_MIN, byStart, dayLabel, formatClock, minuteOfDay, touches, viewerWall, type OccLike } from './format.js';
+  import { CalendarItem, UserChip } from '@dash/ui';
+  import { PX_PER_MIN, byStart, dayLabel, formatClock, minuteOfDay, touches, viewerWall, withExtra, type Dated, type Entry, type OccLike } from './format.js';
 
   const SNAP = 15;
 
   let {
     days,
     events,
+    extra = [],
+    users = [],
+    ontoggle,
+    onopen,
     today,
     timeZone,
     locale,
@@ -19,7 +24,11 @@
     onmove,
   }: {
     days: string[];
-    events: Array<OccLike & { editable?: boolean }>;
+    events: Entry[];
+    extra?: Dated[];
+    users?: ReadonlyArray<{ id: string; name: string }>;
+    ontoggle?: (i: Dated) => void;
+    onopen?: (i: Dated) => void;
     today: string;
     timeZone: string;
     locale: string;
@@ -31,7 +40,7 @@
   } = $props();
 
   const hours = Array.from({ length: 24 }, (_, h) => h);
-  const sorted = $derived([...events].sort(byStart));
+  const sorted = $derived(withExtra(events, extra, timeZone, users).sort(byStart));
   const snap = (px: number): number => Math.round(px / PX_PER_MIN / SNAP) * SNAP;
 
   let drag = $state<{ key: string; mode: 'move' | 'resize'; y0: number; delta: number } | null>(null);
@@ -90,8 +99,23 @@
   <div class="corner allday-label">{t('m.calendar.allDay', 'All day')}</div>
   {#each days as d (d)}
     <div class="allday">
-      {#each sorted.filter((o) => o.allDay && touches(o, d, timeZone)) as o (keyOf(o))}
-        <button type="button" class="chip" style:border-color={o.color} onclick={() => onselect(o)}><span data-user>{o.displayTitle}</span></button>
+      {#each sorted.filter((o) => (o.allDay || o.item) && touches(o, d, timeZone)) as o (keyOf(o))}
+        {#if o.item}
+          {@const it = o.item}
+          <CalendarItem
+            compact={false}
+            title={it.title}
+            kind={it.kind}
+            done={it.done}
+            {...it.icon ? { icon: it.icon } : {}}
+            {...it.color ? { color: it.color } : {}}
+            {...o.author ? { user: o.author } : {}}
+            ontoggle={it.toggleUrl ? () => ontoggle?.(it) : undefined}
+            onopen={() => onopen?.(it)}
+          />
+        {:else}
+          <button type="button" class="chip" style:border-color={o.color} onclick={() => onselect(o)}><span data-user>{o.displayTitle}</span>{#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}</button>
+        {/if}
       {/each}
     </div>
   {/each}
@@ -102,7 +126,7 @@
   {#each days as d (d)}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="col" style:height={`${1440 * PX_PER_MIN}px`} data-date={d} onclick={(e) => slotClick(e, d)}>
-      {#each sorted.filter((o) => !o.allDay && touches(o, d, timeZone)) as o (keyOf(o))}
+      {#each sorted.filter((o) => !o.allDay && !o.item && touches(o, d, timeZone)) as o (keyOf(o))}
         {@const b = block(o, d)}
         {@const live = drag && drag.key === keyOf(o) ? drag : null}
         <div
@@ -125,6 +149,7 @@
         >
           <span class="time" data-value>{formatClock(viewerWall(o, 'start', timeZone), locale)}</span>
           <span data-user>{o.displayTitle}</span>
+          {#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}
           {#if canEdit && o.editable}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="resize" data-testid="resize" onpointerdown={(e) => down(e, o, 'resize')}></div>

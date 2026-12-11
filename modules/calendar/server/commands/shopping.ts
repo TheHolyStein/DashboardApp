@@ -1,10 +1,10 @@
 import type { CommandPlugin, Derived } from './types.js';
 
-/** `#shopping a, b`: one shopping-list todo per item. */
+/** `#shopping a, b`: one basket item per item. */
 export const shopping: CommandPlugin = {
   syntax: '#shopping item, item',
   match: (t) => t.kind === 'tag' && t.name === 'shopping',
-  derive({ token, key }) {
+  derive({ token, key, creatorId }) {
     if (token.kind !== 'tag') return [];
     const items = [...new Set(token.args.split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 50);
     return items.map((title): Derived => {
@@ -12,9 +12,9 @@ export const shopping: CommandPlugin = {
       return {
         sourceKey,
         kind: 'event',
-        name: 'todo.create.request',
-        payload: { sourceKey, list: 'shopping', title: title.slice(0, 200), due: null, assigneeId: null, icon: null, url: null, ownerId: null },
-        removeWith: { name: 'todo.remove.request', payload: { sourceKey } },
+        name: 'basket.add.request',
+        payload: { sourceKey, name: title.slice(0, 200), qty: null, unit: null, note: null, createdBy: creatorId },
+        removeWith: { name: 'basket.remove.request', payload: { sourceKey } },
       };
     });
   },

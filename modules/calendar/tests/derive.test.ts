@@ -23,9 +23,10 @@ describe('derive', () => {
     const { router, host } = await setup();
     const cal = await personal(router, 'u1');
     await create(router, 'u1', { calendarId: cal, title: 'BBQ #shopping sausages, buns' });
-    expect(requests(host).map((r) => [r['list'], r['title'], r['due']])).toEqual([
-      ['shopping', 'sausages', null],
-      ['shopping', 'buns', null],
+    expect(requests(host)).toEqual([]);
+    expect(requests(host, 'basket.add.request')).toEqual([
+      expect.objectContaining({ name: 'sausages', qty: null, unit: null, note: null, createdBy: 'u1' }),
+      expect.objectContaining({ name: 'buns', qty: null, unit: null, note: null, createdBy: 'u1' }),
     ]);
   });
 
@@ -42,10 +43,12 @@ describe('derive', () => {
     const { router, host } = await setup();
     const cal = await personal(router, 'u1');
     const ev = await create(router, 'u1', { calendarId: cal, title: 'Trip @eli #shopping maps !remind 1d' });
-    expect(requests(host)).toHaveLength(2);
+    expect(requests(host)).toHaveLength(1);
+    expect(requests(host, 'basket.add.request')).toHaveLength(1);
     expect(host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_calendar_reminders')?.n).toBe(1);
     await router.call('DELETE', `/events/${ev.uid}`, { ...as('u1'), query: { calendarId: cal, etag: ev.etag } });
-    expect(requests(host, 'todo.remove.request').map((r) => r['sourceKey']).sort()).toEqual(requests(host).map((r) => r['sourceKey']).sort());
+    expect(requests(host, 'todo.remove.request').map((r) => r['sourceKey'])).toEqual(requests(host).map((r) => r['sourceKey']));
+    expect(requests(host, 'basket.remove.request').map((r) => r['sourceKey'])).toEqual(requests(host, 'basket.add.request').map((r) => r['sourceKey']));
     expect(host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_calendar_reminders')?.n).toBe(0);
     expect(host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_calendar_derived')?.n).toBe(0);
   });

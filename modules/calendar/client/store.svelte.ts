@@ -3,8 +3,11 @@ import { DashError, type ModuleApi } from '@dash/contract';
 import type { OccurrenceDto } from '../server/dto.js';
 import type { EventInput } from '../server/ical.js';
 import type { CalendarDto } from '../server/index.js';
+import type { Dated } from './format.js';
 
 export type { CalendarDto, OccurrenceDto, EventInput };
+/** An occurrence on the wire; `creatorId` is who added the event (the list route sends it). */
+export type WireOccurrence = OccurrenceDto & { creatorId?: string | null };
 export type Scope = 'all' | 'this' | 'future';
 
 /** The current event the server sent with a 409, or null when the error is not a conflict. */
@@ -28,7 +31,12 @@ function targetFields(o: Target, scope: Scope, etag: string): Record<string, str
 
 export class CalendarStore {
   calendars = $state.raw<CalendarDto[]>([]);
-  events = $state.raw<OccurrenceDto[]>([]);
+  events = $state.raw<WireOccurrence[]>([]);
+  /** Todos, meals … of the other modules and the providers that did not answer (page only). */
+  dated = $state.raw<Dated[]>([]);
+  datedFailed = $state.raw<string[]>([]);
+  #datedSeq = 0;
+  #datedRange: { from: string; to: string } | null = null;
   loaded = $state(false);
   failed = $state(false);
   #seq = 0;
@@ -53,7 +61,7 @@ export class CalendarStore {
     this.#range = { from, to };
     const seq = ++this.#seq;
     try {
-      const res = await this.#api.get<{ events: OccurrenceDto[] }>('/events', { from, to });
+      const res = await this.#api.get<{ events: WireOccurrence[] }>('/events', { from, to });
       if (seq !== this.#seq) return;
       this.events = res.events;
       this.loaded = true;
@@ -61,6 +69,29 @@ export class CalendarStore {
     } catch {
       if (seq === this.#seq) this.failed = true;
     }
+  }
+
+  /** Loads the dated items of `[from, to)`; an older answer than the latest is dropped. */
+  async loadDated(from: string, to: string): Promise<void> {
+    this.#datedRange = { from, to };
+    const seq = ++this.#datedSeq;
+    try {
+      const res = await this.#api.get<{ items: Dated[]; failed: string[] }>('/dated', { from, to });
+      if (seq !== this.#datedSeq) return;
+      this.dated = res.items;
+      this.datedFailed = res.failed;
+    } catch {
+      if (seq === this.#datedSeq) this.datedFailed = [''];
+    }
+  }
+
+  reloadDated(): Promise<void> {
+    return this.#datedRange ? this.loadDated(this.#datedRange.from, this.#datedRange.to) : Promise.resolve();
+  }
+
+  /** Shows a todo ticked right away, before the reload confirms it. */
+  setDone(id: string, done: boolean): void {
+    this.dated = this.dated.map((i) => (i.id === id ? { ...i, done } : i));
   }
 
   reload(): Promise<void> {
@@ -108,4 +139,14 @@ export function seriesInput(o: OccurrenceDto, input: EventInput, shift: (wall: s
     start: shift(o.seriesStart, diff(o.start, input.start)),
     end: shift(o.seriesEnd, diff(o.end, input.end)),
   };
+}
+
+/** What the shell gives a full page; Detail takes it to also show other modules' items and authors. */
+export interface PageExtras {
+  users: ReadonlyArray<{ id: string; name: string }>;
+  me: string;
+  /** Changes when the server says dated items changed. */
+  rev: number;
+  navigate: (params: Record<string, string>) => void;
+  call: (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) => Promise<unknown>;
 }
