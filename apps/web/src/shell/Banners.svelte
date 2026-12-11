@@ -9,10 +9,13 @@
     update = updater,
   }: { status?: StreamStatus | undefined; update?: { available: boolean; apply(): void } } = $props();
 
+  const APPLY_RETRY_MS = 10_000;
   let applying = $state(false);
   function apply(): void {
     applying = true; // the page reloads; a second click would only post another SKIP_WAITING
     update.apply();
+    // No controllerchange (no reload) after a while: let the user retry.
+    setTimeout(() => (applying = false), APPLY_RETRY_MS);
   }
 
   const offline = $derived((status ?? stream.status) === 'offline');
