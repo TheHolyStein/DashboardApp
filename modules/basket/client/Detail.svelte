@@ -1,45 +1,43 @@
 <script lang="ts">
   import type { DetailProps } from '@dash/contract';
-  import { Button, serial } from '@dash/ui';
+  import { Button } from '@dash/ui';
+  import AddItem from './AddItem.svelte';
+  import Rows from './Rows.svelte';
+  import { BasketStore, type BasketView } from './store.svelte.js';
 
-  let { data, level, isOwner, t, api, close }: DetailProps<{ value: number; label: string }> = $props();
+  let { data, level, isOwner, api, t, locale, timeZone, close }: DetailProps<BasketView> = $props();
 
-  let text = $state('');
-  let busy = $state(false);
-  let failed = $state(false);
+  const store = new BasketStore(api, timeZone);
+  const view = $derived(store.view ?? data);
+  const editable = $derived(level === 'edit' && isOwner);
 
-  // serial(): clicks run one after another, so a list that is read-modified-written never loses an update.
-  const add = serial(async (label: string): Promise<void> => {
-    busy = true;
-    failed = false;
-    try {
-      await api.post('/items', { label });
-      text = '';
-    } catch {
-      failed = true; // a svelte:boundary does not catch async errors: handle your own rejections
-    } finally {
-      busy = false;
-    }
+  $effect(() => {
+    void data;
+    void store.refresh();
   });
 </script>
 
 <section>
-  <h2>{t('m.basket.detail', 'Basket detail')}</h2>
-  {#if data}
-    <p>{data.label}</p>
-    <p><span data-value>{data.value}</span></p>
+  <h2>{t('module.basket.title', 'Basket')}</h2>
+  {#if view && view.failed.length > 0}
+    <p role="status">{t('module.basket.partial', 'Some sources could not be loaded')}</p>
   {/if}
-  {#if level === 'edit' && isOwner}
-    <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        void add(text);
-      }}
-    >
-      <label>{t('m.basket.label', 'Label')}<input bind:value={text} maxlength="80" required data-edit /></label>
-      <Button type="submit" {busy} data-edit>{t('m.basket.add', 'Add')}</Button>
-    </form>
-    {#if failed}<p role="alert">{t('m.basket.failed', 'Could not save.')}</p>{/if}
+  {#if store.failure}<p role="alert">{t('module.basket.failed', 'Could not save.')}</p>{/if}
+  {#if editable}<AddItem {t} onadd={(item) => store.addItem(item)} />{/if}
+  {#if view}
+    <Rows
+      rows={view.rows}
+      groups={view.groups}
+      grouping="aisle"
+      {t}
+      {locale}
+      {editable}
+      users={[]}
+      ontoggle={(row, done) => void store.toggleRow(row, done)}
+      onremove={(id) => void store.removeItem(id)}
+    />
+  {:else}
+    <p>{t('module.basket.loading', 'Loading')}</p>
   {/if}
-  <Button onclick={() => close()}>{t('m.basket.close', 'Close')}</Button>
+  <Button onclick={() => close()}>{t('module.basket.close', 'Close')}</Button>
 </section>

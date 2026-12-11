@@ -1,30 +1,25 @@
 <script lang="ts">
   import type { TileProps } from '@dash/contract';
+  import { countOpen, type BasketView } from './store.svelte.js';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
+  let { data, stale, t, locale }: TileProps<BasketView> = $props();
 
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
-  const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  const open = $derived(countOpen(data));
+  const names = $derived((data?.rows ?? []).filter((r) => !r.done).slice(0, 3).map((r) => r.name));
 </script>
 
 <section class:stale>
-  <h3>{t('m.basket.title', 'Basket')}</h3>
+  <h3>{t('module.basket.title', 'Basket')}</h3>
   {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
+    <p class="count"><span data-value>{new Intl.NumberFormat(locale).format(open)}</span> {t('module.basket.open', 'to buy')}</p>
+    {#if names.length > 0}<p class="names" data-user>{names.join(', ')}</p>{/if}
   {:else}
-    <p>{t('m.basket.loading', 'Loading')}</p>
-  {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.basket.edit', 'Edit')}</button>
+    <p>{t('module.basket.loading', 'Loading')}</p>
   {/if}
 </section>
+
+<style>
+  h3, p { margin: 0; }
+  .count { font-size: 1.3em; }
+  .names { color: var(--db-muted, #4a5260); font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

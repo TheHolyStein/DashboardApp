@@ -1,7 +1,213 @@
+import type { Component } from 'svelte';
+import { afterEach, describe, expect, test, vi, type Mock } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { runClientContractSuite } from '@dash/module-kit/client';
+import { loadFixture } from '@dash/module-kit/testing';
+import type { ModuleApi, PageProps } from '@dash/contract';
+import { identityT } from '@dash/ui';
 import client from '../client/index.js';
+import type { BasketRow, BasketView } from '../server/snapshot.js';
 
-runClientContractSuite(client, {
-  moduleDir: import.meta.dirname + '/..',
-  tileFixture: 'tile',
+const moduleDir = import.meta.dirname + '/..';
+runClientContractSuite(client, { moduleDir, tileFixture: 'tile', detailFixture: 'detail' });
+
+const fixture = loadFixture<BasketView>(moduleDir, 'tile');
+afterEach(() => cleanup());
+
+const row = (over: Partial<BasketRow> & { key: string; name: string }): BasketRow => ({
+  qty: null, qtyMax: null, unit: null, category: 'other', done: false, doneBy: null, sources: [], createdBy: [], manualId: null, ...over,
+});
+const need = (key: string, name: string, groupId: string, qty: number | null = null) =>
+  ({ key, name, qty, qtyMax: null, unit: null, category: null, groupId, groupTitle: groupId, groupDate: '2026-11-19', createdBy: 'u1' }) as BasketView['groups'][number]['needs'][number];
+
+const base = (): BasketView => ({
+  trip: { preset: 'thisWeek', fromDate: '2026-11-16', toDate: '2026-11-22' },
+  groups: [
+    { id: 'p1', title: 'Lasagne', date: '2026-11-19', on: true, createdBy: 'u1', needs: [need('p1:0', 'tomato', 'p1', 4), need('p1:1', 'pasta', 'p1', 1)] },
+    { id: 'p2', title: 'Bread', date: '2026-11-20', on: true, createdBy: 'u2', needs: [need('p2:0', 'flour', 'p2', 1)] },
+  ],
+  rows: [
+    row({ key: 'tomato', name: 'tomato', qty: 4, category: 'produce', sources: [{ groupId: 'p1', title: 'Lasagne' }], createdBy: ['u1'] }),
+    row({ key: 'pasta', name: 'pasta', qty: 1, category: 'pantry', sources: [{ groupId: 'p1', title: 'Lasagne' }], createdBy: ['u1'] }),
+    row({ key: 'flour', name: 'flour', qty: 1, category: 'pantry', sources: [{ groupId: 'p2', title: 'Bread' }], createdBy: ['u2'] }),
+    row({ key: 'milk', name: 'milk', category: 'dairy', manualId: 'm1', createdBy: ['u2'] }),
+    row({ key: 'soap', name: 'soap', category: 'weird' }),
+  ],
+  failed: [],
+});
+
+type Post = (path: string, body?: unknown) => Promise<unknown>;
+interface Harness {
+  server: { view: BasketView };
+  api: { get: ReturnType<typeof vi.fn>; post: Mock<Post>; put: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
+}
+function harness(view: BasketView = base()): Harness {
+  const server = { view };
+  const api = {
+    get: vi.fn(() => Promise.resolve(structuredClone(server.view))),
+    post: vi.fn<Post>(() => Promise.resolve(undefined)),
+    put: vi.fn(() => Promise.resolve(undefined)),
+    delete: vi.fn(() => Promise.resolve(undefined)),
+  };
+  return { server, api };
+}
+const pageProps = (h: Harness, over: Partial<PageProps<BasketView>> = {}): PageProps<BasketView> => ({
+  data: h.server.view, updatedAt: null, stale: false, level: 'edit', api: h.api as unknown as ModuleApi, t: identityT, locale: 'en', timeZone: 'UTC',
+  params: {}, navigate: () => undefined, users: [{ id: 'u1', name: 'Dana' }, { id: 'u2', name: 'Eli' }], me: 'u1',
+  call: () => Promise.resolve(undefined), ...over,
+});
+const Page = client.page as Component<PageProps<BasketView>>;
+const loaded = async (): Promise<void> => void (await screen.findByText('tomato', { exact: false }));
+const headings = (): string[] => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent.trim());
+
+describe('basket page', () => {
+  test('aisle view groups rows by category in the fixed order, unknown under Other', async () => {
+    const h = harness();
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    expect(headings()).toEqual(['Produce', 'Dairy', 'Pantry', 'Other']);
+  });
+
+  test('By recipe groups rows under their recipes, hand-added rows last', async () => {
+    const h = harness();
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    await fireEvent.click(screen.getByRole('button', { name: 'By recipe' }));
+    expect(headings()).toEqual(['Lasagne', 'Bread', 'Added by hand']);
+    await fireEvent.click(screen.getByRole('button', { name: 'By aisle' }));
+    expect(headings()[0]).toBe('Produce');
+  });
+
+  test('rows show source titles and user chips', async () => {
+    const h = harness();
+    const { container } = render(Page, { props: pageProps(h) });
+    await loaded();
+    expect(container.textContent).toContain('Lasagne');
+    expect(screen.getAllByText('Dana').length).toBeGreaterThan(0); // UserChip carries the name for screen readers
+  });
+
+  test('a recipe chip toggle posts /groups/:id/toggle and the totals follow the response', async () => {
+    const h = harness();
+    h.api.post.mockImplementation((path: string): Promise<unknown> => {
+      if (path === '/groups/p1/toggle') {
+        h.server.view = { ...h.server.view, groups: h.server.view.groups.map((g) => (g.id === 'p1' ? { ...g, on: false } : g)), rows: h.server.view.rows.filter((r) => r.key !== 'tomato' && r.key !== 'pasta') };
+      }
+      return Promise.resolve(undefined);
+    });
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Include Lasagne' }));
+    expect(h.api.post).toHaveBeenCalledWith('/groups/p1/toggle', { on: false });
+    await waitFor(() => expect(screen.queryByText('4 tomato')).toBeNull());
+    expect(screen.getByText('1 flour')).toBeTruthy();
+  });
+
+  test('tapping a chip expands that recipe\'s needs', async () => {
+    const h = harness();
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    const chip = screen.getByRole('button', { name: /Bread/ });
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
+    await fireEvent.click(chip);
+    expect(chip.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('list', { name: 'Ingredients of Bread' }).textContent).toContain('flour');
+  });
+
+  test('a ticked row moves into the collapsed "In the basket (n)" section', async () => {
+    const h = harness();
+    h.api.post.mockImplementation((path: string): Promise<unknown> => {
+      if (path.startsWith('/needs/milk/toggle')) h.server.view = { ...h.server.view, rows: h.server.view.rows.map((r) => (r.key === 'milk' ? { ...r, done: true } : r)) };
+      return Promise.resolve(undefined);
+    });
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'milk' }));
+    expect(h.api.post).toHaveBeenCalledWith('/needs/milk/toggle?tz=UTC', { done: true });
+    const fold = await screen.findByRole('button', { name: 'In the basket (1)' });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('checkbox', { name: 'milk' })).toBeNull();
+    await fireEvent.click(fold);
+    expect((screen.getByRole<HTMLInputElement>('checkbox', { name: 'milk' })).checked).toBe(true);
+  });
+
+  test('a merged row key with a pipe is sent URL-encoded', async () => {
+    const h = harness(fixture);
+    render(Page, { props: pageProps(h) });
+    await fireEvent.click(await screen.findByRole('checkbox', { name: '250 g pasta sheets' }));
+    expect(h.api.post).toHaveBeenCalledWith(`/needs/${encodeURIComponent('pasta sheets|mass')}/toggle?tz=UTC`, { done: true });
+  });
+
+  test('AddItem posts /items on Enter and clears the field', async () => {
+    const h = harness();
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Add item' });
+    await fireEvent.input(input, { target: { value: '2 kg potatoes' } });
+    await fireEvent.submit(input.closest('form')!);
+    expect(h.api.post).toHaveBeenCalledWith('/items', { name: 'potatoes', qty: 2, unit: 'kg' });
+    await waitFor(() => expect(input.value).toBe(''));
+  });
+
+  test('New trip asks first, then posts /trip/new', async () => {
+    const h = harness();
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    await fireEvent.click(screen.getByRole('button', { name: 'New trip' }));
+    expect(h.api.post).not.toHaveBeenCalledWith('/trip/new');
+    await fireEvent.click(screen.getByRole('button', { name: 'Yes, new trip' }));
+    expect(h.api.post).toHaveBeenCalledWith('/trip/new');
+  });
+
+  test('the range picker calls PUT /trip', async () => {
+    const h = harness();
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    await fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    expect(h.api.put).toHaveBeenCalledWith('/trip', { preset: 'nextWeek' });
+  });
+
+  test('a failed source shows the partial notice', async () => {
+    const h = harness({ ...base(), failed: ['recipes'] });
+    render(Page, { props: pageProps(h) });
+    expect((await screen.findByRole('status')).textContent).toBe('Some sources could not be loaded');
+  });
+
+  test('two snapshot pushes with the same ticked key render one row', async () => {
+    const ticked = (): BasketView => ({ ...base(), rows: base().rows.map((r) => (r.key === 'milk' ? { ...r, done: true } : r)) });
+    const h = harness(ticked());
+    const { rerender } = render(Page, { props: pageProps(h) });
+    await loaded();
+    await rerender(pageProps(h, { data: ticked() }));
+    await rerender(pageProps(h, { data: ticked() }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'In the basket (1)' }));
+    expect(screen.getAllByRole('checkbox', { name: 'milk' })).toHaveLength(1);
+  });
+
+  test('a new snapshot makes the page ask for its own view again', async () => {
+    const h = harness();
+    const { rerender } = render(Page, { props: pageProps(h) });
+    await loaded();
+    const before = h.api.get.mock.calls.length;
+    await rerender(pageProps(h, { data: base() }));
+    await waitFor(() => expect(h.api.get.mock.calls.length).toBeGreaterThan(before));
+    expect(h.api.get).toHaveBeenCalledWith('/view', { tz: 'UTC' });
+  });
+
+  test('view level hides editing controls', async () => {
+    const h = harness();
+    render(Page, { props: pageProps(h, { level: 'view' }) });
+    await loaded();
+    expect(screen.queryByRole('textbox', { name: 'Add item' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New trip' })).toBeNull();
+  });
+});
+
+describe('basket tile', () => {
+  test('shows the open item count', () => {
+    const Tile = client.Tile as unknown as Component<Record<string, unknown>>;
+    const { container } = render(Tile, {
+      props: { data: fixture, updatedAt: null, stale: false, level: 'view', t: identityT, locale: 'en', timeZone: 'UTC', api: {}, settings: {}, instanceId: 'i', size: { w: 3, h: 2 }, mode: 'day', isOwner: true, openDetail: () => undefined },
+    });
+    expect(container.querySelector('[data-value]')!.textContent).toBe('1');
+  });
 });
