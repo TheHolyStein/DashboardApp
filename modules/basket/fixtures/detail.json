@@ -1,16 +1,1 @@
-{
-  "trip": { "preset": "thisWeek", "fromDate": "2026-11-16", "toDate": "2026-11-22" },
-  "groups": [
-    {
-      "id": "p1", "title": "Lasagne", "date": "2026-11-19", "on": true, "createdBy": "u1",
-      "needs": [
-        { "key": "p1:0", "name": "pasta sheets", "qty": 250, "qtyMax": null, "unit": "g", "category": "pantry", "groupId": "p1", "groupTitle": "Lasagne", "groupDate": "2026-11-19", "createdBy": "u1" }
-      ]
-    }
-  ],
-  "rows": [
-    { "key": "pasta sheets|mass", "name": "pasta sheets", "qty": 250, "qtyMax": null, "unit": "g", "category": "pantry", "done": false, "doneBy": null, "sources": [{ "groupId": "p1", "title": "Lasagne" }], "createdBy": ["u1"], "manualId": null },
-    { "key": "milk|volume", "name": "milk", "qty": 1, "qtyMax": null, "unit": "l", "category": "dairy", "done": true, "doneBy": "u2", "sources": [], "createdBy": ["u2"], "manualId": "m1" }
-  ],
-  "failed": []
-}
+{ "rev": 1, "openManual": 0 }

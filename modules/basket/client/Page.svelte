@@ -5,12 +5,12 @@
   import AddItem from './AddItem.svelte';
   import RecipeStrip from './RecipeStrip.svelte';
   import Rows from './Rows.svelte';
-  import { BasketStore, type BasketView, type Grouping } from './store.svelte.js';
+  import { BasketStore, type BasketSnapshot, type Grouping } from './store.svelte.js';
 
-  let { data, level, api, t, locale, timeZone, users }: PageProps<BasketView> = $props();
+  let { data, level, api, t, locale, timeZone, users }: PageProps<BasketSnapshot> = $props();
 
   const store = new BasketStore(() => api, () => timeZone);
-  const view = $derived(store.view ?? data);
+  const view = $derived(store.view);
   const editable = $derived(level === 'edit');
 
   let grouping = $state<Grouping>('aisle');
@@ -24,7 +24,7 @@
     bar?.querySelector<HTMLElement>(on ? '.confirm button' : '[data-newtrip]')?.focus();
   }
 
-  // First load, and again whenever the household snapshot changes (somebody ticked, planned or added).
+  // First load, and again whenever the household change marker moves (somebody ticked, planned or added).
   $effect(() => {
     void data;
     void store.refresh();

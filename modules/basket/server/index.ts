@@ -8,6 +8,7 @@ import {
   deleteItem,
   getTrip,
   insertItem,
+  liveItems,
   newTrip,
   patchItem,
   pruneStale,
@@ -18,7 +19,7 @@ import {
 } from './items.js';
 import { migrations } from './migrations.js';
 import { fetchNeeds, isDate, PRESETS, safeZone, tripRange } from './needs.js';
-import { buildView, partsOf, type BasketView } from './snapshot.js';
+import { buildView, partsOf, type BasketSnapshot, type BasketView } from './snapshot.js';
 
 const Tz = z.object({ tz: z.string().max(64).optional() });
 const NewItem = z.object({
@@ -44,6 +45,7 @@ type User = Awaited<ReturnType<HostServices['users']>>[number];
 
 function createServer() {
   let pusher: SnapshotPusher | undefined;
+  let rev = 0;
   const pusherOf = (): SnapshotPusher => {
     if (!pusher) throw new Error('basket: setup has not run');
     return pusher;
@@ -66,12 +68,20 @@ function createServer() {
     return buildView(host.store.db, trip, range, needs, failed);
   }
 
-  /** Module-wide snapshot: household data only, per the current trip in the household zone. Best effort; prunes stale state. */
+  /**
+   * Module-wide snapshot: a change marker only. It reaches every user granted on basket, including those without a
+   * recipes grant, so it carries nothing derived from a provider (no titles, needs or groups). Clients render from
+   * their own `GET /view` and refetch when `rev` moves. Best effort; also prunes stale state (as the first admin, in
+   * the household zone), but that answer never goes into the pushed data.
+   */
   async function pushSnapshot(host: HostServices): Promise<void> {
     try {
       const admin = householdOf(await host.users());
       if (!admin) return;
-      pusherOf().push(null, await viewFor(host, admin.id, safeZone(admin.timeZone), true));
+      await viewFor(host, admin.id, safeZone(admin.timeZone), true);
+      rev = Math.max(rev + 1, host.now().getTime());
+      const openManual = liveItems(host.store.db).filter((i) => !i.done).length;
+      pusherOf().push(null, { rev, openManual } satisfies BasketSnapshot);
     } catch (err) {
       host.log.error('basket: pushing the snapshot failed', { err: String(err) });
     }

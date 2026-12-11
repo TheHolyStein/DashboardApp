@@ -7,12 +7,14 @@ import { loadFixture } from '@dash/module-kit/testing';
 import type { ModuleApi, PageProps } from '@dash/contract';
 import { identityT } from '@dash/ui';
 import client from '../client/index.js';
-import type { BasketRow, BasketView } from '../server/snapshot.js';
+import type { BasketRow, BasketSnapshot, BasketView } from '../server/snapshot.js';
 
 const moduleDir = import.meta.dirname + '/..';
 runClientContractSuite(client, { moduleDir, tileFixture: 'tile', detailFixture: 'detail' });
 
-const fixture = loadFixture<BasketView>(moduleDir, 'tile');
+const snap = loadFixture<BasketSnapshot>(moduleDir, 'tile');
+const fixture = JSON.parse(readFileSync(moduleDir + '/tests/view.fixture.json', 'utf8')) as BasketView;
+const marker = (rev = 1): BasketSnapshot => ({ rev, openManual: 0 });
 afterEach(() => cleanup());
 
 const row = (over: Partial<BasketRow> & { key: string; name: string }): BasketRow => ({
@@ -53,12 +55,12 @@ function harness(view: BasketView = base()): Harness {
   };
   return { server, api };
 }
-const pageProps = (h: Harness, over: Partial<PageProps<BasketView>> = {}): PageProps<BasketView> => ({
-  data: h.server.view, updatedAt: null, stale: false, level: 'edit', api: h.api as unknown as ModuleApi, t: identityT, locale: 'en', timeZone: 'UTC',
+const pageProps = (h: Harness, over: Partial<PageProps<BasketSnapshot>> = {}): PageProps<BasketSnapshot> => ({
+  data: marker(), updatedAt: null, stale: false, level: 'edit', api: h.api as unknown as ModuleApi, t: identityT, locale: 'en', timeZone: 'UTC',
   params: {}, navigate: () => undefined, users: [{ id: 'u1', name: 'Dana' }, { id: 'u2', name: 'Eli' }], me: 'u1',
   call: () => Promise.resolve(undefined), ...over,
 });
-const Page = client.page as Component<PageProps<BasketView>>;
+const Page = client.page as Component<PageProps<BasketSnapshot>>;
 const loaded = async (): Promise<void> => void (await screen.findByText('tomato', { exact: false }));
 const headings = (): string[] => screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent.trim());
 
@@ -177,11 +179,10 @@ describe('basket page', () => {
   test('two snapshot pushes with the same ticked key render one row', async () => {
     const ticked = (): BasketView => ({ ...base(), rows: base().rows.map((r) => (r.key === 'milk' ? { ...r, done: true } : r)) });
     const h = harness(ticked());
-    h.api.get.mockImplementation(() => new Promise<never>(() => undefined)); // the page shows the pushed snapshot
-    const { rerender } = render(Page, { props: pageProps(h) });
+        const { rerender } = render(Page, { props: pageProps(h) });
     await loaded();
-    await rerender(pageProps(h, { data: ticked() }));
-    await rerender(pageProps(h, { data: ticked() }));
+    await rerender(pageProps(h, { data: marker(2) }));
+    await rerender(pageProps(h, { data: marker(3) }));
     await fireEvent.click(await screen.findByRole('button', { name: 'In the basket (1)' }));
     expect(screen.getAllByRole('checkbox', { name: 'milk' })).toHaveLength(1);
     expect(screen.getAllByText('milk')).toHaveLength(1);
@@ -218,7 +219,7 @@ describe('basket page', () => {
     let release!: (v: BasketView) => void;
     h.api.get.mockImplementationOnce(() => new Promise<BasketView>((r) => (release = r)));
     h.api.post.mockImplementation(() => new Promise<never>(() => undefined)); // the server never answers
-    await rerender(pageProps(h, { data: base() })); // a snapshot starts a slow refresh
+    await rerender(pageProps(h, { data: marker(2) })); // a snapshot starts a slow refresh
     await waitFor(() => expect(release).toBeTypeOf('function'));
     await fireEvent.click(screen.getByRole('checkbox', { name: 'milk' }));
     release(stale);
@@ -241,7 +242,7 @@ describe('basket page', () => {
     const { rerender } = render(Page, { props: pageProps(h) });
     await loaded();
     const before = h.api.get.mock.calls.length;
-    await rerender(pageProps(h, { data: base() }));
+    await rerender(pageProps(h, { data: marker(2) }));
     await waitFor(() => expect(h.api.get.mock.calls.length).toBeGreaterThan(before));
     expect(h.api.get).toHaveBeenCalledWith('/view', { tz: 'UTC' });
   });
@@ -256,11 +257,19 @@ describe('basket page', () => {
 });
 
 describe('basket tile', () => {
-  test('shows the open item count', () => {
+  test('shows the open item count from the viewer\'s own view', async () => {
     const Tile = client.Tile as unknown as Component<Record<string, unknown>>;
     const { container } = render(Tile, {
-      props: { data: fixture, updatedAt: null, stale: false, level: 'view', t: identityT, locale: 'en', timeZone: 'UTC', api: {}, settings: {}, instanceId: 'i', size: { w: 3, h: 2 }, mode: 'day', isOwner: true, openDetail: () => undefined },
+      props: { data: snap, updatedAt: null, stale: false, level: 'view', t: identityT, locale: 'en', timeZone: 'UTC', api: { get: () => Promise.resolve(fixture) }, settings: {}, instanceId: 'i', size: { w: 3, h: 2 }, mode: 'day', isOwner: true, openDetail: () => undefined },
     });
-    expect(container.querySelector('[data-value]')!.textContent).toBe('1');
+    await waitFor(() => expect(container.querySelector('[data-value]')!.textContent).toBe('1'));
+  });
+
+  test('a page never renders the pushed snapshot, only its own view', async () => {
+    const h = harness();
+    h.api.get.mockImplementation(() => new Promise<never>(() => undefined));
+    render(Page, { props: pageProps(h, { data: { rev: 1, openManual: 0, groups: [{ title: 'Leaked' }] } as unknown as BasketSnapshot }) });
+    expect(screen.queryByText('Leaked')).toBeNull();
+    expect(screen.getByText('Loading')).toBeTruthy();
   });
 });

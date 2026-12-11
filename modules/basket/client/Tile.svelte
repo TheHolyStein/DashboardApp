@@ -1,16 +1,24 @@
 <script lang="ts">
   import type { TileProps } from '@dash/contract';
-  import { countOpen, type BasketView } from './store.svelte.js';
+  import { BasketStore, countOpen, type BasketSnapshot } from './store.svelte.js';
 
-  let { data, stale, t, locale }: TileProps<BasketView> = $props();
+  let { data, stale, t, locale, api, timeZone }: TileProps<BasketSnapshot> = $props();
 
-  const open = $derived(countOpen(data));
-  const names = $derived((data?.rows ?? []).filter((r) => !r.done).slice(0, 3).map((r) => r.name));
+  // The module snapshot is only a change marker; the list is the viewer's own `GET /view`.
+  const store = new BasketStore(() => api, () => timeZone);
+  const view = $derived(store.view);
+  const open = $derived(countOpen(view));
+  const names = $derived((view?.rows ?? []).filter((r) => !r.done).slice(0, 3).map((r) => r.name));
+
+  $effect(() => {
+    void data;
+    void store.refresh();
+  });
 </script>
 
 <section class:stale>
   <h3>{t('module.basket.title', 'Basket')}</h3>
-  {#if data}
+  {#if view}
     <p class="count"><span data-value>{new Intl.NumberFormat(locale).format(open)}</span> {t('module.basket.open', 'to buy')}</p>
     {#if names.length > 0}<p class="names" data-user>{names.join(', ')}</p>{/if}
   {:else}

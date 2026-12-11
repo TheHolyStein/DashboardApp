@@ -4,7 +4,7 @@ import { defineManifest } from '@dash/module-kit';
 export default defineManifest({
   id: 'basket',
   name: 'Basket',
-  description: 'TODO: one sentence about what Basket shows.',
+  description: 'Shared shopping list built from the planned meals and hand-added items, ticked off together.',
   version: '0.1.0',
   icon: 'basket',
   defaultLevel: 'edit',

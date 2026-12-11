@@ -1,7 +1,7 @@
 import type { ModuleApi } from '@dash/contract';
-import type { BasketRow, BasketView } from '../server/snapshot.js';
+import type { BasketRow, BasketSnapshot, BasketView } from '../server/snapshot.js';
 
-export type { BasketRow, BasketView };
+export type { BasketRow, BasketSnapshot, BasketView };
 export type Grouping = 'aisle' | 'recipe';
 
 /** Aisle order of the shopping list; an unknown category is shown under "other". */
@@ -12,7 +12,7 @@ export const aisleOf = (category: string): Aisle => (AISLES as readonly string[]
 export type Failure = 'load' | 'save' | 'invalid';
 
 /**
- * The user's own basket view. The module snapshot is the household's view; the page asks `GET /view` for the caller's
+ * The user's own basket view. The module snapshot is only a change marker (grant-neutral); the page asks `GET /view` for the caller's
  * (own grants and time zone) and asks again whenever the snapshot changes. Rows are keyed, so the same tick arriving
  * from a push and from our own refresh is one row.
  */

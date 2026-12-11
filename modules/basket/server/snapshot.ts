@@ -26,6 +26,12 @@ export interface BasketRow {
   manualId: string | null;
 }
 
+/** The module-wide push: grant-neutral change marker (no provider data), see `pushSnapshot`. */
+export interface BasketSnapshot {
+  rev: number;
+  openManual: number;
+}
+
 export interface BasketView {
   trip: { preset: string; fromDate: string; toDate: string };
   groups: BasketGroup[];

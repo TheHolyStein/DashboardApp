@@ -3,12 +3,12 @@
   import { Button } from '@dash/ui';
   import AddItem from './AddItem.svelte';
   import Rows from './Rows.svelte';
-  import { BasketStore, type BasketView } from './store.svelte.js';
+  import { BasketStore, type BasketSnapshot } from './store.svelte.js';
 
-  let { data, level, isOwner, api, t, locale, timeZone, close }: DetailProps<BasketView> = $props();
+  let { data, level, isOwner, api, t, locale, timeZone, close }: DetailProps<BasketSnapshot> = $props();
 
   const store = new BasketStore(() => api, () => timeZone);
-  const view = $derived(store.view ?? data);
+  const view = $derived(store.view);
   const editable = $derived(level === 'edit' && isOwner);
 
   $effect(() => {
