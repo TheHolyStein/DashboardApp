@@ -50,6 +50,16 @@ describe('phone tab bar', () => {
     expect(location.search).toBe('?p=alpha');
   });
 
+  it('Home and More draw real icons, not the placeholder circle', () => {
+    width(400);
+    const { container } = render(TabBar, { props: { modules, store: mkStore() } });
+    for (const name of ['home', 'more']) {
+      const icon = container.querySelector(`[data-icon="${name}"]`)!;
+      expect(icon.querySelector('[data-placeholder]')).toBeNull();
+      expect(icon.querySelector('svg path, svg circle')).toBeTruthy();
+    }
+  });
+
   it('Home is first, active on the dashboard, and closes the open page', async () => {
     width(400);
     const store = mkStore();

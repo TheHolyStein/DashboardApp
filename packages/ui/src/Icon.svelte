@@ -1,11 +1,12 @@
 <script lang="ts">
   import { useIcons } from './context.js';
+  import { shellIcon } from './shell-icons.js';
 
   let { name, size = 20, label }: { name: string; size?: number; label?: string | undefined } = $props();
 
   const icons = useIcons();
-  // SVG strings come only from themes/modules bundled with the app, never from the network.
-  const svg = $derived(icons?.(name));
+  // Themes and modules win; the shell's own icons (home, more) are the fallback. SVG strings come only from themes/modules bundled with the app, never from the network.
+  const svg = $derived(icons?.(name) ?? shellIcon(name));
 </script>
 
 <span
