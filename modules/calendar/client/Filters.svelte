@@ -26,12 +26,17 @@
     onchange: (next: { kinds: string; users: string }) => void;
   } = $props();
 
-  const flip = (list: string[], v: string): string[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+  const EXTERNAL = 'external';
+  const everyone = $derived([...users.map((u) => u.id), EXTERNAL]);
+  const userOn = (id: string): boolean => selectedUsers.length === 0 || selectedUsers.includes(id);
   function toggleKind(k: string): void {
     const next = KINDS.map(([id]) => id).filter((id) => (id === k ? !kinds.includes(id) : kinds.includes(id)));
     onchange({ kinds: next.length === KINDS.length ? '' : next.join(','), users: selectedUsers.join(',') });
   }
-  const toggleUser = (id: string): void => onchange({ kinds: kinds.length === KINDS.length ? '' : kinds.join(','), users: flip(selectedUsers, id).join(',') });
+  function toggleUser(id: string): void {
+    const next = everyone.filter((x) => (x === id ? !userOn(x) : userOn(x)));
+    onchange({ kinds: kinds.length === KINDS.length ? '' : kinds.join(','), users: next.length === everyone.length ? '' : next.join(',') });
+  }
 </script>
 
 <div class="filters" data-testid="filters">
@@ -45,8 +50,9 @@
     <fieldset>
       <legend>{t('m.calendar.filter.users', 'People')}</legend>
       {#each users as u (u.id)}
-        <label><input type="checkbox" data-user-id={u.id} checked={selectedUsers.includes(u.id)} onchange={() => toggleUser(u.id)} /><UserChip id={u.id} name={u.name} size="sm" /></label>
+        <label><input type="checkbox" data-user-id={u.id} checked={userOn(u.id)} onchange={() => toggleUser(u.id)} /><UserChip id={u.id} name={u.name} size="sm" /></label>
       {/each}
+      <label><input type="checkbox" data-user-id={EXTERNAL} checked={userOn(EXTERNAL)} onchange={() => toggleUser(EXTERNAL)} />{t('m.calendar.filter.external', 'External')}</label>
     </fieldset>
   {/if}
 </div>

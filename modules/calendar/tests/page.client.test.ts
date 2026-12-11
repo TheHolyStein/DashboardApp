@@ -181,4 +181,25 @@ describe('calendar page', () => {
     expect(el.querySelector('[data-testid="partial"]')?.textContent).toContain('recipes');
     expect(col(el).textContent).toContain('Buy flowers');
   });
+
+  test('a failed provider is named by its display name', async () => {
+    const t: PageProps['t'] = (k, f, v) => (k === 'module.recipes.name' ? 'Recipes' : f.replace('{names}', String(v?.['names'] ?? '')));
+    const { el } = await page(fake({ dated: () => ({ items: [], failed: ['recipes'] }) }).api, { t });
+    expect(el.querySelector('[data-testid="partial"]')?.textContent).toContain('Recipes');
+  });
+
+  test('external items (ICS) stay visible by default and hide when External is unchecked', async () => {
+    const sc = { calendars: [CAL, ICS], events: [occ({ calendarId: 'c2', title: 'Nikolaus', displayTitle: 'Nikolaus', editable: false })], dated: () => ({ items: [], failed: [] }) };
+    const all = await page(fake(sc).api);
+    expect(col(all.el).textContent).toContain('Nikolaus');
+    const some = await page(fake(sc).api, { params: { view: 'week', date: '2026-12-14', users: 'anna,ben' } });
+    expect(col(some.el).textContent).not.toContain('Nikolaus');
+    const ext = await page(fake(sc).api, { params: { view: 'week', date: '2026-12-14', users: 'anna,external' } });
+    expect(col(ext.el).textContent).toContain('Nikolaus');
+  });
+
+  test('month view shows author chips', async () => {
+    const { el } = await page(fake().api, { params: { view: 'month', date: '2026-12-14' } });
+    expect([...el.querySelectorAll('[data-testid="month"] .chip[title]')].map((c) => c.getAttribute('title')).sort()).toEqual(['Anna', 'Anna', 'Ben']);
+  });
 });

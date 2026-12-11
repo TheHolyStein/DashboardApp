@@ -70,7 +70,8 @@
   const activeKinds = $derived(params['kinds'] ? params['kinds'].split(',').filter(Boolean) : ALL_KINDS);
   const activeUsers = $derived(params['users'] ? params['users'].split(',').filter(Boolean) : []);
   const kindOk = (k: string): boolean => !params['kinds'] || activeKinds.includes(k);
-  const userOk = (id: string | null | undefined): boolean => activeUsers.length === 0 || (!!id && activeUsers.includes(id));
+  // No author id = external (a feed, a label-only item): shown unless the user filter is set and leaves "external" out.
+  const userOk = (id: string | null | undefined): boolean => activeUsers.length === 0 || activeUsers.includes(id ?? 'external');
 
   const calendars = $derived(store.calendars.length > 0 ? store.calendars : (data?.calendars ?? []).map((c) => ({ ...c, kind: 'local' as const, access: 'view' as const, sourceUrl: null, ownerId: '', shares: null })));
   $effect(() => {
@@ -320,7 +321,7 @@
     <Filters kinds={activeKinds} selectedUsers={activeUsers} users={page.users} {t} onchange={setFilter} />
     {#if store.datedFailed.length > 0}
       <p class="notice" role="status" data-testid="partial">
-        {t('m.calendar.partial', 'Some items are missing: {names} did not answer.', { names: store.datedFailed.filter(Boolean).join(', ') || t('m.calendar.partialOther', 'other modules') })}
+        {t('m.calendar.partial', 'Some items are missing: {names} did not answer.', { names: store.datedFailed.filter(Boolean).map((id) => t(`module.${id}.name`, id)).join(', ') || t('m.calendar.partialOther', 'other modules') })}
       </p>
     {/if}
   {/if}
