@@ -1,6 +1,6 @@
 // Formatting helpers shared by the Briefing tile and detail. Pure; only a formatter cache as module state.
 import type { Translate } from '@dash/contract';
-import type { AlertView, WeatherHint } from '../manifest.js';
+import type { AlertView, Briefing, WeatherHint } from '../manifest.js';
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -101,3 +101,20 @@ export function alertText(alert: AlertView, t: Translate): string {
 
 /** List key of an alert: unique because the server de-duplicates on the same triple. */
 export const alertKey = (a: AlertView): string => `${a.level}|${a.kind ?? ''}|${a.title}`;
+
+const GREETINGS: Record<Briefing['greeting'], string> = {
+  morning: 'Good morning',
+  day: 'Hello',
+  evening: 'Good evening',
+  night: 'Good night',
+};
+
+/** The greeting for the user's time of day. */
+export function greetingText(greeting: Briefing['greeting'], t: Translate): string {
+  return t(`m.briefing.greeting.${greeting}`, GREETINGS[greeting]);
+}
+
+/** "Critical" or "Warning": the label in front of an alert. */
+export function levelText(level: AlertView['level'], t: Translate): string {
+  return level === 'critical' ? t('m.briefing.critical', 'Critical') : t('m.briefing.warning', 'Warning');
+}
