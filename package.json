@@ -25,6 +25,7 @@
     "dev:admin": "node --experimental-transform-types --import ./apps/server/src/auth/register-ts.ts ./apps/server/src/auth/cli.ts user:create --role admin"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.6",
