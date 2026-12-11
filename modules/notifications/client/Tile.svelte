@@ -18,7 +18,12 @@
   });
 
   // One row of height has room for the count only; the default size lists three, a tall tile five.
-  const rows = $derived(size.h >= 4 ? 5 : size.h >= 2 ? 3 : 0);
+  function rowsFor(height: number): number {
+    if (height >= 4) return 5;
+    if (height >= 2) return 3;
+    return 0;
+  }
+  const rows = $derived(rowsFor(size.h));
   const shown = $derived((data?.latest ?? []).slice(0, rows));
   const count = $derived.by(() => {
     const n = data?.unread ?? 0;
