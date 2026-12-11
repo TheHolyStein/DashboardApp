@@ -7,7 +7,8 @@ const item = {
 };
 test('DatedItem accepts a full item', () => expect(DatedItem.parse(item)).toEqual(item));
 test('DatedItem rejects a missing href', () => {
-  const { href: _href, ...rest } = item;
+  const rest: Partial<typeof item> = { ...item };
+  delete rest.href;
   expect(DatedItem.safeParse(rest).success).toBe(false);
 });
 test('shopping.needs args reject a non-string range', () =>
