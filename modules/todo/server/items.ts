@@ -1,7 +1,7 @@
 import { DashError, type ModuleDb } from '@dash/contract';
 import { newId } from '@dash/module-kit';
 import { LISTS, type RepeatUnit, type TodoListId, type WireItem } from '../manifest.js';
-import { addInterval, bucketer, endOfIsoWeek, endOfLocalDay, endOfMonth, makeZone } from './buckets.js';
+import { addInterval, bucketer, endOfIsoWeek, endOfLocalDay, endOfMonth, localDate, makeZone } from './buckets.js';
 
 export interface Item {
   id: string;
@@ -25,6 +25,8 @@ export interface Item {
   rotation: string[];
   rotationIdx: number;
   deleted: boolean;
+  /** The parent of a sub-item (one level deep), else null. */
+  parentId: string | null;
   /** The next occurrence this (done) chore created, if any. */
   spawnedId: string | null;
   /** Day of month a monthly chore keeps (31 Jan -> 28 Feb -> 31 Mar). */
@@ -52,6 +54,8 @@ export interface NewItem {
   rotation?: string[] | undefined;
   sourceKey?: string | null | undefined;
   requestJson?: string | null | undefined;
+  /** A sub-item: list, visibility and owner come from the parent. */
+  parentId?: string | null | undefined;
 }
 
 export type Patch = Partial<Omit<NewItem, 'ownerId' | 'sourceKey'>>;
@@ -81,12 +85,13 @@ interface Row {
   spawned_id: string | null;
   anchor_day: number | null;
   request_json: string | null;
+  parent_id: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const COLUMNS = `id, list, title, icon, note, qty, due, owner_id, assignee_id, visibility, done, done_at, done_by, version,
-  source_key, url, repeat_every, repeat_unit, rotation, rotation_idx, deleted, spawned_id, anchor_day, request_json, created_at, updated_at`;
+  source_key, url, repeat_every, repeat_unit, rotation, rotation_idx, deleted, spawned_id, anchor_day, request_json, parent_id, created_at, updated_at`;
 
 export const MAX_TITLE = 200;
 const MAX_NOTE = 2000;
@@ -131,6 +136,7 @@ function rowToItem(r: Row): Item {
     spawnedId: r.spawned_id,
     anchorDay: r.anchor_day,
     requestJson: r.request_json,
+    parentId: r.parent_id,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -151,7 +157,7 @@ export function isMine(item: Pick<Item, 'assigneeId'>, userId: string): boolean 
 export const defaultVisibility = (list: TodoListId): 'private' | 'shared' =>
   list === 'shopping' || list === 'chores' ? 'shared' : 'private';
 
-export function toWire(item: Item, bucket: WireItem['bucket']): WireItem {
+export function toWire(item: Item, bucket: WireItem['bucket'], progress: WireItem['progress'] = null): WireItem {
   return {
     id: item.id,
     list: item.list,
@@ -168,6 +174,8 @@ export function toWire(item: Item, bucket: WireItem['bucket']): WireItem {
     doneBy: item.doneBy,
     version: item.version,
     url: item.url,
+    parentId: item.parentId,
+    progress,
     fromCalendar: item.sourceKey?.startsWith('calendar:') ?? false,
     repeatEvery: item.repeatEvery,
     repeatUnit: item.repeatUnit,
@@ -234,6 +242,7 @@ export function impliedDue(list: TodoListId, due: string | null, now: Date, time
   if (due !== null) return due;
   if (list === 'week') return endOfIsoWeek(now, timeZone).toISOString();
   if (list === 'month') return endOfMonth(now, timeZone).toISOString();
+  if (list === 'day') return endOfLocalDay(localDate(now, timeZone), timeZone)?.toISOString() ?? null;
   return null;
 }
 
@@ -262,7 +271,7 @@ function insert(db: ModuleDb, item: Item): void {
       item.id, item.list, item.title, item.icon, item.note, item.qty, item.due, item.ownerId, item.assigneeId, item.visibility,
       item.done ? 1 : 0, item.doneAt, item.doneBy, item.version, item.sourceKey, item.url, item.repeatEvery, item.repeatUnit,
       JSON.stringify(item.rotation), item.rotationIdx, item.deleted ? 1 : 0, item.spawnedId, item.anchorDay, item.requestJson,
-      item.createdAt, item.updatedAt,
+      item.parentId, item.createdAt, item.updatedAt,
     ],
   );
 }
@@ -298,14 +307,17 @@ export function visibleItems(db: ModuleDb, userId: string): Item[] {
 }
 
 export function createItem(db: ModuleDb, input: NewItem, now: Date, timeZone: string): Item {
-  const list = input.list;
+  const parent = input.parentId ? accessible(db, input.parentId, input.ownerId) : null;
+  if (parent?.parentId) throw invalid('a sub-item cannot have sub-items');
+  const list = parent?.list ?? input.list;
   if (!LISTS.includes(list)) throw invalid('unknown list');
   const rotation = input.rotation ?? [];
   const repeat = checkRepeat(list, { every: input.repeatEvery ?? null, unit: input.repeatUnit ?? null, rotation });
-  const assigneeId = input.assigneeId ?? repeat.rotation[0] ?? null;
+  const assigneeId = input.assigneeId ?? repeat.rotation[0] ?? parent?.assigneeId ?? null;
   const idx = assigneeId === null ? 0 : Math.max(0, repeat.rotation.indexOf(assigneeId));
   const stamp = now.toISOString();
-  const due = impliedDue(list, normaliseDue(input.due, timeZone), now, timeZone);
+  const explicitDue = normaliseDue(input.due, timeZone);
+  const due = parent ? explicitDue : impliedDue(list, explicitDue, now, timeZone);
   const item: Item = {
     id: newId(now),
     list,
@@ -314,9 +326,9 @@ export function createItem(db: ModuleDb, input: NewItem, now: Date, timeZone: st
     note: checkText(input.note, MAX_NOTE, 'note'),
     qty: checkText(input.qty, MAX_QTY, 'quantity'),
     due,
-    ownerId: input.ownerId,
+    ownerId: parent?.ownerId ?? input.ownerId,
     assigneeId,
-    visibility: input.visibility ?? defaultVisibility(list),
+    visibility: parent?.visibility ?? input.visibility ?? defaultVisibility(list),
     done: false,
     doneAt: null,
     doneBy: null,
@@ -328,6 +340,7 @@ export function createItem(db: ModuleDb, input: NewItem, now: Date, timeZone: st
     rotation: repeat.rotation,
     rotationIdx: idx,
     deleted: false,
+    parentId: parent?.id ?? null,
     spawnedId: null,
     anchorDay: anchorOf(due, repeat.unit, timeZone),
     requestJson: input.requestJson ?? null,
@@ -371,16 +384,18 @@ export function updateItem(
   timeZone: string,
 ): Item {
   const cur = atVersion(db, id, userId, version, now, timeZone);
-  const list = patch.list ?? cur.list;
+  const isChild = cur.parentId !== null;
+  const list = isChild ? cur.list : (patch.list ?? cur.list); // sub-items follow their parent's list and visibility
   const repeat = checkRepeat(list, {
     every: patch.repeatEvery === undefined ? cur.repeatEvery : patch.repeatEvery,
     unit: patch.repeatUnit === undefined ? cur.repeatUnit : patch.repeatUnit,
     rotation: patch.rotation ?? cur.rotation,
   });
   const assigneeId = patch.assigneeId === undefined ? cur.assigneeId : patch.assigneeId;
+  const dueInput = patch.due === undefined ? cur.due : normaliseDue(patch.due, timeZone);
   const due =
-    patch.due !== undefined || patch.list !== undefined
-      ? impliedDue(list, patch.due === undefined ? cur.due : normaliseDue(patch.due, timeZone), now, timeZone)
+    patch.due !== undefined || (patch.list !== undefined && !isChild)
+      ? isChild ? dueInput : impliedDue(list, dueInput, now, timeZone)
       : cur.due;
   const idx = assigneeId !== null && repeat.rotation.includes(assigneeId) ? repeat.rotation.indexOf(assigneeId) : cur.rotationIdx;
   const reanchor = patch.due !== undefined || patch.list !== undefined || repeat.unit !== cur.repeatUnit;
@@ -393,7 +408,7 @@ export function updateItem(
     qty: patch.qty === undefined ? cur.qty : checkText(patch.qty, MAX_QTY, 'quantity'),
     due,
     assigneeId,
-    visibility: patch.visibility ?? cur.visibility,
+    visibility: isChild ? cur.visibility : (patch.visibility ?? cur.visibility),
     url: patch.url === undefined ? cur.url : checkUrl(patch.url),
     repeatEvery: repeat.every,
     repeatUnit: repeat.unit,
@@ -415,6 +430,9 @@ export function updateItem(
     version,
   );
   if (!ok) throw conflict(accessible(db, id, userId), now, timeZone);
+  if (next.list !== cur.list || next.visibility !== cur.visibility) {
+    db.run('UPDATE m_todo_items SET list = ?, visibility = ? WHERE parent_id = ?', [next.list, next.visibility, id]);
+  }
   return next;
 }
 
@@ -464,6 +482,7 @@ export function completeItem(
         sourceKey: null,
         requestJson: null,
         spawnedId: null,
+        parentId: null,
         anchorDay: anchor,
         createdAt: stamp,
         updatedAt: stamp,
@@ -516,7 +535,10 @@ export function deleteItem(db: ModuleDb, id: string, userId: string, version: nu
   const cur = atVersion(db, id, userId, version, now, timeZone);
   const ok =
     cur.sourceKey === null
-      ? db.run('DELETE FROM m_todo_items WHERE id = ? AND version = ?', [id, version]).changes === 1
+      ? db.transaction(() => {
+          db.run('DELETE FROM m_todo_items WHERE parent_id = ?', [id]);
+          return db.run('DELETE FROM m_todo_items WHERE id = ? AND version = ?', [id, version]).changes === 1;
+        })
       : bumped(db, 'UPDATE m_todo_items SET deleted = 1, version = version + 1, updated_at = ?', [now.toISOString()], id, version);
   if (!ok) throw conflict(accessible(db, id, userId), now, timeZone);
   return cur;
@@ -527,6 +549,7 @@ export function clearDone(db: ModuleDb, userId: string, list: TodoListId, now: D
   return db.transaction(() => {
     const gone = visibleItems(db, userId).filter((i) => i.list === list && i.done);
     for (const i of gone) {
+      db.run('DELETE FROM m_todo_items WHERE parent_id = ?', [i.id]);
       if (i.sourceKey === null) db.run('DELETE FROM m_todo_items WHERE id = ?', [i.id]);
       else db.run('UPDATE m_todo_items SET deleted = 1, version = version + 1, updated_at = ? WHERE id = ?', [now.toISOString(), i.id]);
     }
@@ -537,5 +560,25 @@ export function clearDone(db: ModuleDb, userId: string, list: TodoListId, now: D
 /** Done items older than `days` go away; request tombstones stay. */
 export function purgeDone(db: ModuleDb, now: Date, days: number): number {
   const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
-  return db.run('DELETE FROM m_todo_items WHERE done = 1 AND done_at < ? AND source_key IS NULL', [cutoff]).changes;
+  const old = `done = 1 AND done_at < ? AND source_key IS NULL`;
+  db.run(`DELETE FROM m_todo_items WHERE parent_id IN (SELECT id FROM m_todo_items WHERE ${old})`, [cutoff]);
+  return db.run(`DELETE FROM m_todo_items WHERE ${old}`, [cutoff]).changes;
+}
+
+/** Ids of the sub-items of one item (any state). */
+export function childIds(db: ModuleDb, parentId: string): string[] {
+  return db.all<{ id: string }>('SELECT id FROM m_todo_items WHERE parent_id = ? AND deleted = 0', [parentId]).map((r) => r.id);
+}
+
+/** Sub-item progress per parent id, for the items given (sub-items inherit visibility, so the visible set is complete). */
+export function progressOf(items: Item[]): Map<string, { done: number; total: number }> {
+  const out = new Map<string, { done: number; total: number }>();
+  for (const i of items) {
+    if (i.parentId === null) continue;
+    const p = out.get(i.parentId) ?? { done: 0, total: 0 };
+    p.total++;
+    if (i.done) p.done++;
+    out.set(i.parentId, p);
+  }
+  return out;
 }

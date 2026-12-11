@@ -39,4 +39,9 @@ export const migrations: Migration[] = [
     );
     CREATE INDEX m_todo_items_list ON m_todo_items (deleted, list, done);`,
   },
+  {
+    id: 2,
+    up: `ALTER TABLE m_todo_items ADD COLUMN parent_id TEXT NULL REFERENCES m_todo_items(id);
+    CREATE INDEX m_todo_items_parent ON m_todo_items (parent_id);`,
+  },
 ];

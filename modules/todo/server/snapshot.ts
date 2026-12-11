@@ -43,7 +43,7 @@ export function buildSnapshot(
   // The snapshot reaches every viewer of a shared page: shared items only. The owner's tile reads their private ones
   // through the caller-scoped items route.
   const items = visibleItems(db, owner).filter(
-    (i) => i.visibility === 'shared' && s.lists.includes(i.list) && (s.show === 'all' || isMine(i, owner)),
+    (i) => i.parentId === null && i.visibility === 'shared' && s.lists.includes(i.list) && (s.show === 'all' || isMine(i, owner)),
   );
 
   const counts = Object.fromEntries(BUCKETS.map((b) => [b, 0])) as Record<Bucket, number>;
@@ -69,7 +69,7 @@ export function buildSnapshot(
 /** What `todo.day.summary` says about one user: their open overdue items and the ones due today (local day). */
 export function buildSummary(db: ModuleDb, userId: string, now: Date, timeZone: string): DaySummary {
   const bucketOf = bucketer(now, timeZone);
-  const open = visibleItems(db, userId).filter((i) => !i.done && isMine(i, userId));
+  const open = visibleItems(db, userId).filter((i) => i.parentId === null && !i.done && isMine(i, userId));
   const due = sortItems(open.filter((i) => bucketOf(i) === 'today'), bucketOf).slice(0, SUMMARY_ITEMS);
   return {
     userId,

@@ -14,9 +14,13 @@ export interface Row {
   assigneeName: string | null;
   fromCalendar: boolean;
   overdue: boolean;
+  /** Sub-items only: the parent's id. */
+  parentId?: string | null;
+  /** Parents with sub-items: how many are done. */
+  progress?: { done: number; total: number } | null;
 }
 
-export const LIST_ORDER: readonly TodoListId[] = ['week', 'month', 'deadline', 'shopping', 'chores'];
+export const LIST_ORDER: readonly TodoListId[] = ['day', 'week', 'month', 'deadline', 'chores'];
 
 /** The headers of the tile, in display order. `done` collects finished items when the tile shows them. */
 export type Group = Bucket | 'done';
@@ -66,6 +70,8 @@ export function rowOf(item: WireItem, names: Map<string, string>): Row {
     assigneeName: item.assigneeId === null ? null : (names.get(item.assigneeId) ?? null),
     fromCalendar: item.fromCalendar,
     overdue: item.bucket === 'overdue' && !item.done,
+    parentId: item.parentId,
+    progress: item.progress,
   };
 }
 

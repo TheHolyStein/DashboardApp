@@ -148,3 +148,50 @@ export function applyReadLater(
   }
   return out;
 }
+
+/** A shopping request is the basket's business now: it becomes a `basket.add.request` with the same source key. */
+export function shoppingToBasket(req: EventPayload<'todo.create.request'>): EventPayload<'basket.add.request'> | null {
+  const name = req.title.trim().slice(0, MAX_TITLE).trim();
+  if (name === '' || req.sourceKey === '') return null;
+  return { sourceKey: req.sourceKey, name, qty: null, unit: null, note: null, createdBy: req.ownerId ?? req.assigneeId ?? null };
+}
+
+interface ShoppingRow {
+  id: string;
+  title: string;
+  qty: string | null;
+  note: string | null;
+  owner_id: string;
+  done: number;
+}
+
+/**
+ * One-time hand-over of the old shopping list: every open row becomes a basket request (`todo:<id>`), then all
+ * shopping rows are soft-deleted. A plain-number qty stays a number; any other qty text moves into the note.
+ */
+export function handOverShopping(db: ModuleDb, now: Date): { requests: Array<EventPayload<'basket.add.request'>>; removed: number } {
+  return db.transaction(() => {
+    const rows = db.all<ShoppingRow>(
+      "SELECT id, title, qty, note, owner_id, done FROM m_todo_items WHERE list = 'shopping' AND deleted = 0",
+    );
+    const requests = rows
+      .filter((r) => r.done === 0)
+      .map((r): EventPayload<'basket.add.request'> => {
+        const numeric = r.qty !== null && /^\d+(\.\d+)?$/.test(r.qty.trim());
+        const note = [numeric ? null : r.qty, r.note].filter((x): x is string => x !== null && x.trim() !== '').join(' · ');
+        return {
+          sourceKey: `todo:${r.id}`,
+          name: r.title,
+          qty: numeric && r.qty !== null ? Number(r.qty) : null,
+          unit: null,
+          note: note === '' ? null : note,
+          createdBy: r.owner_id,
+        };
+      });
+    const removed = db.run(
+      "UPDATE m_todo_items SET deleted = 1, version = version + 1, updated_at = ? WHERE list = 'shopping' AND deleted = 0",
+      [now.toISOString()],
+    ).changes;
+    return { requests, removed };
+  });
+}

@@ -3,28 +3,33 @@ import { DashError, TodoList, type EventName, type EventPayload, type HostServic
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
 import manifest, { LISTS, type ItemList } from '../manifest.js';
 import { bucketer } from './buckets.js';
+import { answerDated } from './dated.js';
 import {
   accessible,
+  childIds,
   clearDone,
   completeItem,
   createItem,
   deleteItem,
   isMine,
+  progressOf,
   purgeDone,
   reopenItem,
   toWire,
   updateItem,
+  wireOf,
   visibleItems,
   type Patch,
 } from './items.js';
 import { migrations } from './migrations.js';
-import { applyCreateRequest, applyReadLater, applyRemoveRequest, type Applied } from './requests.js';
+import { applyCreateRequest, applyReadLater, applyRemoveRequest, handOverShopping, shoppingToBasket, type Applied } from './requests.js';
 import { buildSnapshot, buildSummary, sortItems, type DaySummary } from './snapshot.js';
 
 const REV_KEY = 'rev';
 const ORDER_PREFIX = 'order:';
 const PURGE_DONE_DAYS = 30;
 const MAX_ORDER = 500;
+const HANDOVER_KEY = 'handover.shopping.v1';
 
 const fields = {
   icon: z.string().max(32).nullish(),
@@ -40,7 +45,7 @@ const fields = {
   repeatUnit: z.enum(['day', 'week', 'month']).nullish(),
   rotation: z.array(z.string().max(80)).optional(),
 };
-const NewBody = z.object({ list: TodoList, title: z.string(), ...fields });
+const NewBody = z.object({ list: TodoList, title: z.string(), parentId: z.string().max(80).nullish(), ...fields });
 const PatchBody = z.object({ version: z.number().int(), list: TodoList.optional(), title: z.string().optional(), ...fields });
 const DoneBody = z.object({ version: z.number().int(), done: z.boolean() });
 const VersionBody = z.object({ version: z.number().int() }).optional();
@@ -97,7 +102,9 @@ function createServer() {
     const s = need();
     const now = host.now();
     const bucketOf = bucketer(now, zone);
-    const items = sortItems(visibleItems(host.store.db, userId), bucketOf).map((i) => toWire(i, bucketOf(i)));
+    const visible = visibleItems(host.store.db, userId);
+    const progress = progressOf(visible);
+    const items = sortItems(visible, bucketOf).map((i) => toWire(i, bucketOf(i), progress.get(i.id) ?? null));
     const order: ItemList['order'] = {};
     for (const list of LISTS) {
       const ids = s.orders.get(`${userId}:${list}`);
@@ -151,6 +158,7 @@ function createServer() {
   /** After a visible change: events, snapshots, day summaries. Failures are logged, never thrown into the request. */
   const afterChange = async (host: HostServices, changes: Change[]): Promise<void> => {
     for (const c of changes) publish(host, 'todo.changed', c);
+    publish(host, 'query.changed', { name: 'dated.items', source: 'todo' });
     try {
       await pushAll(host);
       await publishSummaries(host);
@@ -225,7 +233,16 @@ function createServer() {
         summaries: new Map(),
         summaryDates: new Map(),
       };
+      // One time: the old shopping list moves to the basket module.
+      if ((await host.store.get<boolean>(HANDOVER_KEY)) !== true) {
+        const { requests, removed } = handOverShopping(host.store.db, host.now());
+        for (const req of requests) publish(host, 'basket.add.request', req);
+        if (removed > 0) await persistRev(host, bump());
+        await host.store.set(HANDOVER_KEY, true);
+      }
     },
+
+    answer: { 'dated.items': answerDated },
 
     jobs: {
       // Every 15 min: time moves buckets (tomorrow becomes today), so snapshots and day summaries are rebuilt even
@@ -240,12 +257,19 @@ function createServer() {
 
     on: {
       'todo.create.request': async (req, host) => {
+        if (req.list === 'shopping') {
+          const add = shoppingToBasket(req);
+          if (add) publish(host, 'basket.add.request', add);
+          return;
+        }
         const res = applyCreateRequest(host.store.db, req, host.now(), await zoneOf(host, req.ownerId ?? req.assigneeId));
         if (res) await finish(host, [applied(res)], bump());
       },
       'todo.remove.request': async (req, host) => {
         const gone = applyRemoveRequest(host.store.db, req.sourceKey);
         if (gone.length > 0) await finish(host, gone.map((g) => ({ itemId: g.id, kind: 'deleted' as const })), bump());
+        // Shopping items live in the basket now; a key that matched no todo item is forwarded there.
+        else publish(host, 'basket.remove.request', { sourceKey: req.sourceKey });
       },
       // The publishing user's item; when the publisher is unknown, one private item per admin.
       'item.readLater': async (req, host) => {
@@ -297,7 +321,12 @@ function createServer() {
           repeatUnit: b.repeatUnit,
           rotation: b.rotation,
         };
-        const item = createItem(db, { ...patch, list: b.list, title: b.title, ownerId: req.user.id, assigneeId }, host.now(), zone);
+        const item = createItem(
+          db,
+          { ...patch, list: b.list, title: b.title, ownerId: req.user.id, assigneeId, parentId: b.parentId },
+          host.now(),
+          zone,
+        );
         return { ...(await respond(host, req.user.id, zone, [{ itemId: item.id, kind: 'created' }])), itemId: item.id };
       });
 
@@ -330,13 +359,34 @@ function createServer() {
         return respond(host, req.user.id, zone, changes);
       });
 
+      // Flips done/open from the item's current state (the dated-items consumers hold no version).
+      r.post('/items/:id/toggle', { level: 'edit' }, async (req) => {
+        const zone = await zoneOf(host, req.user.id);
+        const id = req.params['id'] ?? '';
+        const cur = accessible(db, id, req.user.id);
+        const changes: Change[] = [];
+        if (cur.done) {
+          const res = reopenItem(db, id, req.user.id, cur.version, host.now(), zone);
+          changes.push({ itemId: id, kind: 'updated' });
+          if (res.removedId !== null) changes.push({ itemId: res.removedId, kind: 'deleted' });
+        } else {
+          const res = completeItem(db, id, req.user.id, cur.version, host.now(), zone);
+          changes.push({ itemId: id, kind: 'done' });
+          if (res.next) changes.push({ itemId: res.next.id, kind: 'created' });
+        }
+        const list = await respond(host, req.user.id, zone, changes);
+        return list.items.find((i) => i.id === id) ?? wireOf(accessible(db, id, req.user.id), host.now(), zone);
+      });
+
       r.delete('/items/:id', { level: 'edit', body: VersionBody, query: VersionQuery }, async (req) => {
         // ModuleApi.delete sends no body, so the version may come as `?version=`.
         const version = req.body?.version ?? req.query.version;
         if (version === undefined) throw new DashError('invalid', 'version is required');
         const zone = await zoneOf(host, req.user.id);
-        const item = deleteItem(db, req.params['id'] ?? '', req.user.id, version, host.now(), zone);
-        return respond(host, req.user.id, zone, [{ itemId: item.id, kind: 'deleted' }]);
+        const id = req.params['id'] ?? '';
+        const children = childIds(db, id);
+        const item = deleteItem(db, id, req.user.id, version, host.now(), zone);
+        return respond(host, req.user.id, zone, [item.id, ...children].map((itemId) => ({ itemId, kind: 'deleted' as const })));
       });
 
       r.post('/items/clear-done', { level: 'edit', body: ClearBody }, async (req) => {

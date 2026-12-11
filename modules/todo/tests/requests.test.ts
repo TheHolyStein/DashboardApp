@@ -37,7 +37,7 @@ describe('todo.create.request', () => {
     const { items } = await listOf(router, 'u1');
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ id: before.id, due: '2026-11-25T10:00:00.000Z', title: 'Prepare slides v2', assigneeId: 'u2', version: before.version + 1 });
-    expect(host.published.at(-1)).toEqual({ name: 'todo.changed', payload: { itemId: before.id, kind: 'updated' } });
+    expect(host.published.filter((p) => p.name === 'todo.changed').at(-1)).toEqual({ name: 'todo.changed', payload: { itemId: before.id, kind: 'updated' } });
   });
 
   it('an update with no due keeps the existing due on a week list, however much time passes', async () => {
@@ -70,14 +70,14 @@ describe('todo.create.request', () => {
     await handle('todo.create.request')(create({ sourceKey: 'k', ownerId: 'u1' }), host as never);
     await handle('todo.create.request')(create({ sourceKey: 'k', ownerId: 'u2' }), host as never);
     await handle('todo.create.request')(create({ sourceKey: 'k', ownerId: null }), host as never);
-    await handle('todo.create.request')(create({ sourceKey: 'k2', ownerId: 'u1', list: 'shopping' }), host as never);
+    await handle('todo.create.request')(create({ sourceKey: 'k2', ownerId: 'u1', list: 'chores' }), host as never);
     await handle('todo.create.request')(create({ sourceKey: 'k3', ownerId: 'u1', visibility: 'shared' }), host as never);
     const rows = host.store.db.all<{ source_key: string; owner_id: string; visibility: string }>('SELECT source_key, owner_id, visibility FROM m_todo_items');
     expect(rows.filter((r) => r.source_key === 'k').map((r) => r.owner_id).sort()).toEqual(['system', 'u1', 'u2']);
     const vis = (k: string, o: string) => rows.find((r) => r.source_key === k && r.owner_id === o)?.visibility;
     expect(vis('k', 'u1')).toBe('private'); // deadline default
     expect(vis('k', 'system')).toBe('shared');
-    expect(vis('k2', 'u1')).toBe('shared'); // shopping default
+    expect(vis('k2', 'u1')).toBe('shared'); // chores default
     expect(vis('k3', 'u1')).toBe('shared');
     expect((await listOf(router, 'u3')).items.map((i) => i.ownerId).sort()).toEqual(['system', 'u1', 'u1']); // the shared ones
   });
