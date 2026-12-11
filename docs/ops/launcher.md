@@ -85,7 +85,7 @@ The proxy removes `X-Frame-Options` from the app's responses. If the app sends a
 | Start stays "Starting" and then fails | `journalctl -u dashboard-app-<id>` for the app's own output; check that it listens on 127.0.0.1 on the configured port and that `health` answers below 500. |
 | Unit fails immediately with status 226 (namespace) | `workdir` does not exist. Create it, then start again. |
 | Start does nothing, dashboard log shows "launcher: start failed" | polkit: `systemctl status polkit` (package `polkitd`), and `/etc/polkit-1/rules.d/90-dashboard-launcher.rules` must list the unit. Re-run the installer. |
-| `/apps/<id>/` shows "App unavailable (502)" | The app is not running (or still starting) or listens on another port. |
+| `/apps/<id>/` shows "App unavailable (502)" | The app is not running (or still starting), listens on another port, or the dashboard service is down (the access check fails). |
 | `/apps/<id>/` shows 401 or 403 | No dashboard session (open the dashboard first), or your user may not use the app. |
 | Page loads but styles or scripts are missing | The app uses absolute paths and needs `stripPrefix` or a base path (see above). |
 | App changed in `launcher.yaml` has no effect | Re-run `install.sh`, then stop and start the app from the launcher. |
