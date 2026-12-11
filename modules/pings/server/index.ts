@@ -32,6 +32,17 @@ function parseQuery<S extends z.ZodType>(schema: S, query: unknown): z.infer<S> 
   return parsed.data;
 }
 
+function notifyFlip(host: HostServices, target: Target, flip: 'down' | 'up'): void {
+  const down = flip === 'down';
+  host.notify({
+    level: down ? 'warn' : 'info',
+    title: down ? `${target.name} is down` : `${target.name} is back up`,
+    titleKey: down ? 'm.pings.notify.down' : 'm.pings.notify.up',
+    vars: { name: target.name },
+    dedupeKey: `pings:${target.id}`,
+  });
+}
+
 function createServer() {
   let pusher: SnapshotPusher | undefined;
   const pusherOf = (): SnapshotPusher => {
@@ -112,34 +123,16 @@ function createServer() {
         insertRaw(host.store.db, now.getTime(), samples);
 
         // Forget targets that are no longer configured.
-        const known = new Set(config.targets.map((t) => STATE_PREFIX + t.id));
         if (config.valid) {
+          const known = new Set(config.targets.map((t) => STATE_PREFIX + t.id));
           for (const key of await abortable(signal, host.store.keys(STATE_PREFIX))) {
             if (!known.has(key)) await abortable(signal, host.store.delete(key));
           }
         }
 
         for (const { target, flip } of flips) {
-          if (flip === 'down') {
-            host.bus.publish('device.offline', { kind: 'ping', id: target.id, name: target.name });
-            if (target.alert) {
-              host.notify({
-                level: 'warn',
-                title: `${target.name} is down`,
-                titleKey: 'm.pings.notify.down',
-                vars: { name: target.name },
-                dedupeKey: `pings:${target.id}`,
-              });
-            }
-          } else if (target.alert) {
-            host.notify({
-              level: 'info',
-              title: `${target.name} is back up`,
-              titleKey: 'm.pings.notify.up',
-              vars: { name: target.name },
-              dedupeKey: `pings:${target.id}`,
-            });
-          }
+          if (flip === 'down') host.bus.publish('device.offline', { kind: 'ping', id: target.id, name: target.name });
+          if (target.alert) notifyFlip(host, target, flip);
         }
 
         await pushAll(host, signal, config, states);
