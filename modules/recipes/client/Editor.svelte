@@ -45,10 +45,31 @@
   let uidSeq = 0;
   let ingLines = $state<Line[]>([]);
   const ingredientsText = $derived(ingLines.map((l) => l.raw).join('\n'));
+  /**
+   * Re-reads the textarea. A line keeps its identity (uid, section, corrections) by exact text first, duplicates
+   * pairing up in order, so inserting or removing a line shifts nothing. A line whose text is new takes over the
+   * unmatched old line at its position (so editing keeps the uid and section), but not its corrections: they
+   * described the old text.
+   */
   function typed(value: string): void {
-    ingLines = value.split('\n').map((raw, i) => {
-      const old = ingLines[i];
-      return old ? { ...old, raw } : { uid: ++uidSeq, raw, known: null, corr: {} };
+    const raws = value.split('\n');
+    const old = ingLines;
+    const taken: boolean[] = [];
+    const matched: Array<Line | undefined> = raws.map((raw) => {
+      const j = old.findIndex((o, k) => !taken[k] && o.raw === raw);
+      if (j < 0) return undefined;
+      taken[j] = true;
+      return old[j];
+    });
+    ingLines = raws.map((raw, i) => {
+      const same = matched[i];
+      if (same) return same;
+      const prev = old[i];
+      if (prev && !taken[i]) {
+        taken[i] = true;
+        return { ...prev, raw, corr: {} };
+      }
+      return { uid: ++uidSeq, raw, known: null, corr: {} };
     });
   }
   let steps = $state<Step[]>([{ text: '', section: null }]);

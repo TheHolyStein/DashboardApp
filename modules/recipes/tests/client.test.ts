@@ -353,6 +353,42 @@ describe('identical ingredient lines', () => {
     const split = () => [...root.querySelectorAll('[data-split]')].map(text);
     expect(split()).toEqual(['1 · pinch · salt', '1 · tsp · salt']);
     type('1 pinch salt\n1 pinch fine salt');
-    expect(split()).toEqual(['1 · pinch · salt', '1 · tsp · fine salt']);
+    expect(split()).toEqual(['1 · pinch · salt', '1 · pinch · fine salt']); // the text changed: the correction no longer applies
+  });
+
+  test('inserting a line above parsed lines leaves sections and corrections on their own ingredients', async () => {
+    const three = {
+      ...recipe,
+      ingredients: [
+        { id: 'a', section: null, raw: '200 g Flour', qty: 200, qtyMax: null, unit: 'g', name: 'Flour', note: null, category: 'pantry' },
+        { id: 'b', section: 'For the sauce', raw: '2 tbsp Oil', qty: 2, qtyMax: null, unit: 'tbsp', name: 'Oil', note: null, category: 'pantry' },
+        { id: 'c', section: 'For the sauce', raw: '1 tsp Salt', qty: 1, qtyMax: null, unit: 'tsp', name: 'Salt', note: null, category: 'spices' },
+      ],
+    };
+    const api = fakeApi({ get: (p) => (p === '/tags' ? tags : p === '/recipes' ? [card] : p === '/plan' ? [] : three), put: () => recipe });
+    const root = show(client.page, pageProps(api, { params: { view: 'edit', id: 'r1' } }));
+    await settle();
+    const area = root.querySelector('textarea[aria-describedby]') as HTMLTextAreaElement;
+    const type = (v: string): void => {
+      area.value = v;
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+    };
+    const oil = root.querySelectorAll('.parsed li')[1] as HTMLElement;
+    const unit = oil.querySelector('select') as HTMLSelectElement;
+    unit.value = 'tsp';
+    unit.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    type('1 egg\n200 g Flour\n2 tbsp Oil\n1 tsp Salt');
+    expect([...root.querySelectorAll('[data-split]')].map(text)).toEqual(['1 · egg', '200 · g · Flour', '2 · tsp · Oil', '1 · tsp · Salt']);
+    root.querySelector('form.editor')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    const sent = api.put.mock.calls[0]?.[1] as { ingredients: Array<Record<string, unknown>> };
+    expect(sent.ingredients.map((i) => [i['raw'], i['section'] ?? null])).toEqual([
+      ['1 egg', null],
+      ['200 g Flour', null],
+      ['2 tbsp Oil', 'For the sauce'],
+      ['1 tsp Salt', 'For the sauce'],
+    ]);
   });
 });
