@@ -349,6 +349,13 @@ function conflict(item: Item, now: Date, timeZone: string): DashError {
   return new DashError('conflict', 'the item was changed by someone else', { item: wireOf(item, now, timeZone) });
 }
 
+/** The accessible item, if it is still at the version the caller holds; a conflict carrying the current item otherwise. */
+function atVersion(db: ModuleDb, id: string, userId: string, version: number, now: Date, timeZone: string): Item {
+  const cur = accessible(db, id, userId);
+  if (cur.version !== version) throw conflict(cur, now, timeZone);
+  return cur;
+}
+
 /** Version check and bump in one statement: of two writers holding the same version, exactly one gets `changes = 1`. */
 function bumped(db: ModuleDb, sql: string, params: unknown[], id: string, version: number): boolean {
   return db.run(`${sql} WHERE id = ? AND version = ? AND deleted = 0`, [...params, id, version]).changes === 1;
@@ -363,8 +370,7 @@ export function updateItem(
   now: Date,
   timeZone: string,
 ): Item {
-  const cur = accessible(db, id, userId);
-  if (cur.version !== version) throw conflict(cur, now, timeZone);
+  const cur = atVersion(db, id, userId, version, now, timeZone);
   const list = patch.list ?? cur.list;
   const repeat = checkRepeat(list, {
     every: patch.repeatEvery === undefined ? cur.repeatEvery : patch.repeatEvery,
@@ -426,8 +432,7 @@ export function completeItem(
   now: Date,
   timeZone = 'UTC',
 ): { item: Item; next: Item | null } {
-  const cur = accessible(db, id, userId);
-  if (cur.version !== version) throw conflict(cur, now, timeZone);
+  const cur = atVersion(db, id, userId, version, now, timeZone);
   if (cur.done) return { item: cur, next: null };
   return db.transaction(() => {
     const stamp = now.toISOString();
@@ -483,8 +488,7 @@ export function reopenItem(
   now: Date,
   timeZone = 'UTC',
 ): { item: Item; removedId: string | null } {
-  const cur = accessible(db, id, userId);
-  if (cur.version !== version) throw conflict(cur, now, timeZone);
+  const cur = atVersion(db, id, userId, version, now, timeZone);
   if (!cur.done) return { item: cur, removedId: null };
   return db.transaction(() => {
     const ok = bumped(
@@ -509,8 +513,7 @@ export function reopenItem(
 
 /** An item that came from a request keeps a tombstone so the request cannot bring it back; any other is removed. */
 export function deleteItem(db: ModuleDb, id: string, userId: string, version: number, now: Date, timeZone = 'UTC'): Item {
-  const cur = accessible(db, id, userId);
-  if (cur.version !== version) throw conflict(cur, now, timeZone);
+  const cur = atVersion(db, id, userId, version, now, timeZone);
   const ok =
     cur.sourceKey === null
       ? db.run('DELETE FROM m_todo_items WHERE id = ? AND version = ?', [id, version]).changes === 1

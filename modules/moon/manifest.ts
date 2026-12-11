@@ -48,21 +48,27 @@ export type MoonBase = {
   nextNew: string;
 };
 
+/** A high or low water, UTC ISO-8601 time and metres above mean sea level. */
+export type TideExtreme = { at: string; kind: 'high' | 'low'; heightM: number };
+
+/** One day of the month view: the phase sampled at 12:00 UTC. */
+export type DayPhase = { date: string; phase: number; illumination: number; name: PhaseName };
+
 export type Snapshot = MoonBase & {
   /** True when the home location is in the southern hemisphere (the disc is drawn as seen from there). */
   southern: boolean;
-  tide: { place: string; next: Array<{ at: string; kind: 'high' | 'low'; heightM: number }> } | null;
+  tide: { place: string; next: TideExtreme[] } | null;
 };
 
 /** Body of `GET /detail`. */
 export type DetailData = {
   moon: MoonBase;
   /** Every day of the current UTC month, phase sampled at 12:00 UTC. */
-  month: Array<{ date: string; phase: number; illumination: number; name: PhaseName }>;
+  month: DayPhase[];
   tide: {
     place: string;
     series: Array<[t: string, heightM: number]>;
-    extremes: Array<{ at: string; kind: 'high' | 'low'; heightM: number }>;
+    extremes: TideExtreme[];
   } | null;
 };
 

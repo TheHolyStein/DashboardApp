@@ -4,7 +4,7 @@
   import type { TileProps } from '@dash/contract';
   import type { Snapshot } from '../manifest.js';
   import MoonDisc from './MoonDisc.svelte';
-  import { formatDateTime, formatDay, formatPercent, phaseLabel } from './labels.js';
+  import { formatDateTime, formatDay, formatPercent, phaseLabel, tideKindLabel } from './labels.js';
 
   let { data, size, t, locale, timeZone }: TileProps<Snapshot> = $props();
 
@@ -29,7 +29,7 @@
       </p>
       {#if next}
         <p class="muted">
-          {next.kind === 'high' ? t('m.moon.highTide', 'High tide') : t('m.moon.lowTide', 'Low tide')}
+          {tideKindLabel(t, next.kind)}
           <span data-value>{formatDateTime(next.at, locale, timeZone)}</span>
         </p>
       {/if}

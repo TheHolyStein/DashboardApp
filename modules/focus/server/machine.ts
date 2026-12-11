@@ -1,4 +1,4 @@
-import type { Phase, Settings } from '../manifest.js';
+import { breakMinutes, type Phase, type Settings } from '../manifest.js';
 
 export type { Phase };
 
@@ -25,8 +25,7 @@ const MINUTE_MS = 60_000;
 
 /** Starts `phase` at `fromMs` with its length from the settings. The break length depends on the current round. */
 function startPhase(state: State, phase: 'work' | 'break', fromMs: number, s: Settings): State {
-  const minutes =
-    phase === 'work' ? s.workMin : state.round > 0 && state.round % s.longEvery === 0 ? s.longBreakMin : s.breakMin;
+  const minutes = phase === 'work' ? s.workMin : breakMinutes(state.round, s);
   return { ...state, phase, endsAt: new Date(fromMs + minutes * MINUTE_MS).toISOString(), pausedRemainingSec: null };
 }
 

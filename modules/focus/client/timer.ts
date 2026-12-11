@@ -1,4 +1,5 @@
-import type { Settings, Snapshot } from '../manifest.js';
+import type { Translate } from '@dash/contract';
+import { breakMinutes, type Phase, type Settings, type Snapshot } from '../manifest.js';
 
 /** Shown before any snapshot arrives. Epoch '' and rev -1 are older than anything the server sends. */
 export const IDLE_SNAPSHOT: Snapshot = {
@@ -19,11 +20,19 @@ export function remainingSec(snap: Snapshot, nowMs: number): number {
 
 /** The length of the current phase in seconds. A break is long when the completed round count is a positive multiple of `longEvery`. */
 export function phaseTotalSec(snap: Snapshot, s: Settings): number {
-  if (snap.phase === 'break') {
-    const minutes = snap.round > 0 && snap.round % s.longEvery === 0 ? s.longBreakMin : s.breakMin;
-    return minutes * 60;
+  return (snap.phase === 'break' ? breakMinutes(snap.round, s) : s.workMin) * 60;
+}
+
+/** The translated name of a phase. */
+export function phaseLabel(phase: Phase, t: Translate): string {
+  switch (phase) {
+    case 'work':
+      return t('m.focus.work', 'Focus');
+    case 'break':
+      return t('m.focus.break', 'Break');
+    case 'idle':
+      return t('m.focus.ready', 'Ready');
   }
-  return s.workMin * 60;
 }
 
 /** What the readout shows: the next focus length while idle, else the time left. */

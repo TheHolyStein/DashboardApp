@@ -113,18 +113,25 @@
 
   // Mute menu ---------------------------------------------------------------------------------------
   const HOURS: Record<string, number> = { '1h': 1, '8h': 8, '24h': 24 };
-  const choiceOf = (moduleId: string): string => {
+  function choiceOf(moduleId: string): string {
     const until = mutes[moduleId];
-    return until === undefined ? 'off' : until === 'forever' ? 'forever' : 'timed';
-  };
+    if (until === undefined) return 'off';
+    if (until === 'forever') return 'forever';
+    return 'timed';
+  }
+
+  /** The `hours` the server expects for a menu choice; it computes the end time from its own clock. */
+  function hoursOf(choice: string): number | 'forever' | null {
+    if (choice === 'off') return null;
+    if (choice === 'forever') return 'forever';
+    return HOURS[choice] ?? 1;
+  }
 
   async function setMute(moduleId: string, choice: string, el: HTMLSelectElement): Promise<void> {
     if (choice === 'timed') return;
-    // The server computes the end time from its own clock.
-    const hours = choice === 'off' ? null : choice === 'forever' ? 'forever' : (HOURS[choice] ?? 1);
     error = '';
     try {
-      applyMutes(await api.put<MutesState>('/mutes', { moduleId, hours }));
+      applyMutes(await api.put<MutesState>('/mutes', { moduleId, hours: hoursOf(choice) }));
     } catch {
       error = t('m.notifications.saveFailed', 'Could not save your change.');
       el.value = choiceOf(moduleId);

@@ -3,7 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import type { TileProps } from '@dash/contract';
   import type { Settings, Snapshot } from '../manifest.js';
-  import { alertKey, alertText, countdown, formatDay, hintText } from './format.js';
+  import { alertKey, alertText, countdown, formatDay, greetingText, hintText, levelText } from './format.js';
 
   let { data: pushed, size, t, locale, timeZone }: TileProps<Snapshot, Settings> = $props();
 
@@ -23,13 +23,6 @@
     return () => clearInterval(timer);
   });
 
-  const greetings = {
-    morning: 'Good morning',
-    day: 'Hello',
-    evening: 'Good evening',
-    night: 'Good night',
-  } as const;
-
   // At the minimum height (one row) only the greeting and the next event fit.
   const roomy = $derived(size.h >= 2);
   const todoCount = $derived(data?.todos.due.length ?? 0);
@@ -41,7 +34,7 @@
 <div class="briefing-tile">
   {#if data}
     <header>
-      <h3 class="greeting">{t(`m.briefing.greeting.${data.greeting}`, greetings[data.greeting])}</h3>
+      <h3 class="greeting">{greetingText(data.greeting, t)}</h3>
       <p class="date" data-value>{formatDay(data.date, locale)}</p>
     </header>
 
@@ -79,7 +72,7 @@
         <ul class="alerts">
           {#each data.alerts as alert (alertKey(alert))}
             <li class={alert.level}>
-              <span class="level">{alert.level === 'critical' ? t('m.briefing.critical', 'Critical') : t('m.briefing.warning', 'Warning')}</span>
+              <span class="level">{levelText(alert.level, t)}</span>
               <span data-user>{alertText(alert, t)}</span>
             </li>
           {/each}

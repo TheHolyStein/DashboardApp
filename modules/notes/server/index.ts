@@ -12,7 +12,6 @@ import {
   snapshotOf,
   updateNote,
   wireOf,
-  type NoteRow,
 } from './notes.js';
 import { mentionedHandles, NoteText } from './text.js';
 
@@ -41,6 +40,11 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 type User = Awaited<ReturnType<HostServices['users']>>[number];
 type Names = ReadonlyMap<string, string>;
 type Stamp = { epoch: string; rev: number };
+
+interface Board {
+  boardId: string;
+  kind: 'shared' | 'private';
+}
 
 interface State {
   pusher: SnapshotPusher;
@@ -176,10 +180,22 @@ function createServer() {
         return { boardId, kind: cfg.boardId };
       };
 
-      const staleNote = (id: string, boardId: string, names: Names): DashError => {
+      const staleNote = (id: string, boardId: string, users: User[]): DashError => {
         const current = findNote(db, id, boardId);
         if (!current) return new DashError('not_found', 'note not found');
-        return new DashError('conflict', 'the note was changed by someone else', { note: wireOf(current, names) });
+        return new DashError('conflict', 'the note was changed by someone else', { note: wireOf(current, namesOf(users)) });
+      };
+
+      /**
+       * Call right after a successful write: raises the revision, answers with the board, then persists and pushes.
+       * `beforeFinish` runs synchronously after the bump and list, before anything is awaited.
+       */
+      const commit = async (board: Board, users: User[], beforeFinish?: () => void): Promise<NoteList> => {
+        const rev = bump();
+        const out = listOf(db, board, stamp(), users);
+        beforeFinish?.();
+        await finish(host, rev);
+        return out;
       };
 
       r.get('/notes', { level: 'view', instance: 'required' }, async (req) => {
@@ -202,27 +218,21 @@ function createServer() {
           color: body.color ?? 'default',
           at: now.toISOString(),
         });
-        const rev = bump();
-        const out = listOf(db, board, stamp(), users);
-        if (board.kind === 'shared') notifyMentions(host, body.text, req.user.id, users);
-        await finish(host, rev);
-        return out;
+        return commit(board, users, () => {
+          if (board.kind === 'shared') notifyMentions(host, body.text, req.user.id, users);
+        });
       });
 
       r.patch('/notes/:id', { level: 'edit', instance: 'required' }, async (req) => {
         const board = boardFor(req);
         const { version, ...patch } = parse(PatchBody, req.body);
         const users = await host.users();
-        const names = namesOf(users);
         const id = req.params['id'] ?? '';
-        const row: NoteRow | undefined = findNote(db, id, board.boardId);
+        const row = findNote(db, id, board.boardId);
         if (!row) throw new DashError('not_found', 'note not found');
         const ok = row.version === version && updateNote(db, row, patch, version, host.now().toISOString());
-        if (!ok) throw staleNote(id, board.boardId, names);
-        const rev = bump();
-        const out = listOf(db, board, stamp(), users);
-        await finish(host, rev);
-        return out;
+        if (!ok) throw staleNote(id, board.boardId, users);
+        return commit(board, users);
       });
 
       // Like the todo module, the version comes in the query: a DELETE carries no body.
@@ -230,24 +240,15 @@ function createServer() {
         const board = boardFor(req);
         const { version } = parse(VersionQuery, req.query);
         const users = await host.users();
-        const names = namesOf(users);
         const id = req.params['id'] ?? '';
         const row = findNote(db, id, board.boardId);
         if (!row) throw new DashError('not_found', 'note not found');
         const ok = row.version === version && deleteNote(db, id, version);
-        if (!ok) throw staleNote(id, board.boardId, names);
-        const rev = bump();
-        const out = listOf(db, board, stamp(), users);
-        await finish(host, rev);
-        return out;
+        if (!ok) throw staleNote(id, board.boardId, users);
+        return commit(board, users);
       });
     },
   });
-}
-
-interface Board {
-  boardId: string;
-  kind: 'shared' | 'private';
 }
 
 export default createServer();

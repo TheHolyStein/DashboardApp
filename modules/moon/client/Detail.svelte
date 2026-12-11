@@ -4,7 +4,7 @@
   import type { DetailProps } from '@dash/contract';
   import type { DetailData, Snapshot } from '../manifest.js';
   import MoonDisc from './MoonDisc.svelte';
-  import { formatDateTime, formatDay, formatHeight, formatPercent, formatTime, phaseLabel } from './labels.js';
+  import { formatDateTime, formatDay, formatHeight, formatPercent, formatTime, phaseLabel, tideKindLabel } from './labels.js';
 
   let { data, api, t, locale, timeZone, updatedAt }: DetailProps<Snapshot> = $props();
 
@@ -43,15 +43,13 @@
   const lead = $derived(firstDay ? (new Date(`${firstDay.date}T12:00:00Z`).getUTCDay() + 6) % 7 : 0);
   const blanks = $derived(Array.from({ length: lead }, (_, i) => i));
 
-  const kindLabel = (kind: 'high' | 'low'): string => (kind === 'high' ? t('m.moon.highTide', 'High tide') : t('m.moon.lowTide', 'Low tide'));
-
   // Curve geometry in a 300 x 120 box: x is time, y is height (higher up = higher water).
   const curve = $derived.by(() => {
     const tide = detail?.tide;
-    const series = tide?.series;
-    const first = series?.[0];
-    const last = series?.at(-1);
-    if (!tide || !series || !first || !last) return null;
+    const first = tide?.series[0];
+    const last = tide?.series.at(-1);
+    if (!tide || !first || !last) return null;
+    const { series } = tide;
     const t0 = Date.parse(first[0]);
     const span = Math.max(1, Date.parse(last[0]) - t0);
     const heights = series.map((p) => p[1]);
@@ -127,7 +125,7 @@
       <ul class="extremes">
         {#each detail.tide.extremes as e, i (i)}
           <li>
-            {kindLabel(e.kind)} <span data-value>{formatDateTime(e.at, locale, timeZone)}</span>,
+            {tideKindLabel(t, e.kind)} <span data-value>{formatDateTime(e.at, locale, timeZone)}</span>,
             <span data-value>{formatHeight(e.heightM, locale)}</span>
           </li>
         {/each}

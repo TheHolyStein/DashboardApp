@@ -1,8 +1,7 @@
-import type { EventPayload, ModuleInstance } from '@dash/contract';
+import type { EventPayload, ModuleDb, ModuleInstance } from '@dash/contract';
 import { BUCKETS, settings, type Bucket, type Settings, type Snapshot, type SnapshotItem } from '../manifest.js';
 import { BUCKET_RANK, bucketer, localDate } from './buckets.js';
 import { isMine, visibleItems, type Item } from './items.js';
-import type { ModuleDb } from '@dash/contract';
 
 export const SNAPSHOT_ITEMS = 12;
 const SUMMARY_ITEMS = 20;
@@ -22,8 +21,6 @@ export function sortItems(items: Item[], bucketOf: (i: Item) => Bucket): Item[] 
       a.id.localeCompare(b.id),
   );
 }
-
-export type Stamp = () => { epoch: string; rev: number };
 
 /**
  * Built from the instance owner's point of view: the shared items they can see, filtered by the instance settings.

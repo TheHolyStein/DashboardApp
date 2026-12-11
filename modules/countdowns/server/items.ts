@@ -1,5 +1,5 @@
 import type { ModuleDb } from '@dash/contract';
-import type { ItemKind, Snapshot, WireItem } from '../manifest.js';
+import { showsKind, type ItemKind, type Snapshot, type WireItem } from '../manifest.js';
 
 // Calendar dates are `YYYY-MM-DD` strings in the owner's time zone; instants only appear as `Date`s. Date math on the
 // strings never touches the clock, so DST cannot shift a day.
@@ -124,7 +124,7 @@ export function wireOf(item: Item, viewerId: string, today: string): WireItem {
  */
 export function snapshotFor(items: Item[], view: SnapshotView, today: string): Pick<Snapshot, 'items'> {
   const rows = items
-    .filter((i) => i.visibility === 'shared' && (view.show === 'all' || (view.show === 'birthdays' ? i.kind === 'birthday' : i.kind === 'countdown')))
+    .filter((i) => i.visibility === 'shared' && showsKind(view.show, i.kind))
     .map((i) => wireOf(i, i.ownerId ?? '', today))
     .filter((w) => w.days >= 0)
     .sort(byNext)
@@ -191,36 +191,22 @@ export function getItem(db: ModuleDb, id: string): Item | undefined {
   return row ? itemOf(row) : undefined;
 }
 
-export interface NewRow {
-  id: string;
-  ownerId: string | null;
-  visibility: 'private' | 'shared';
-  kind: ItemKind;
-  title: string;
-  icon: string;
-  date: string;
-  yearOfBirth: number | null;
-  yearly: boolean;
-  sourceKey: string | null;
-  createdAt: string;
+/** A row to insert: every field of an item. */
+export type NewRow = Item;
+
+const INSERT_SQL = `INSERT INTO m_countdowns_items (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+function insertParams(r: NewRow): unknown[] {
+  return [r.id, r.ownerId, r.visibility, r.kind, r.title, r.icon, r.date, r.yearOfBirth, r.yearly ? 1 : 0, r.sourceKey, r.createdAt];
 }
 
 export function insertItem(db: ModuleDb, r: NewRow): void {
-  db.run(
-    `INSERT INTO m_countdowns_items (id, owner_id, visibility, kind, title, icon, date, year_of_birth, yearly, source_key, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [r.id, r.ownerId, r.visibility, r.kind, r.title, r.icon, r.date, r.yearOfBirth, r.yearly ? 1 : 0, r.sourceKey, r.createdAt],
-  );
+  db.run(INSERT_SQL, insertParams(r));
 }
 
 /** Creates or updates the countdown that a request names. Household items (no owner) are shared. */
 export function upsertBySource(db: ModuleDb, r: NewRow): void {
-  db.run(
-    `INSERT INTO m_countdowns_items (id, owner_id, visibility, kind, title, icon, date, year_of_birth, yearly, source_key, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(source_key) DO UPDATE SET title = excluded.title, date = excluded.date`,
-    [r.id, r.ownerId, r.visibility, r.kind, r.title, r.icon, r.date, r.yearOfBirth, r.yearly ? 1 : 0, r.sourceKey, r.createdAt],
-  );
+  db.run(`${INSERT_SQL} ON CONFLICT(source_key) DO UPDATE SET title = excluded.title, date = excluded.date`, insertParams(r));
 }
 
 export function updateItem(db: ModuleDb, id: string, p: { title: string; icon: string; date: string; yearOfBirth: number | null; yearly: boolean; visibility: 'private' | 'shared' }): void {

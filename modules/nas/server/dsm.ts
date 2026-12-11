@@ -53,13 +53,25 @@ function volumeStatus(s: string): VolumeStatus {
   return 'unknown';
 }
 
+function ownDiskStatus(status: string): DiskStatus {
+  switch (status) {
+    case 'normal':
+    case 'warning':
+    case 'failing':
+      return status;
+    case 'crashed':
+    case 'failed':
+      return 'failed';
+    default:
+      return 'unknown';
+  }
+}
+
 function diskStatus(status: string, smart: string): DiskStatus {
-  const own: DiskStatus =
-    status === 'normal' ? 'normal' : status === 'warning' ? 'warning' : status === 'failing' ? 'failing' : status === 'crashed' || status === 'failed' ? 'failed' : 'unknown';
+  const own = ownDiskStatus(status);
   if (own === 'failed' || own === 'failing') return own;
   // A healthy-looking disk whose SMART verdict is bad is bad.
-  if (smart === 'failing') return 'failing';
-  if (smart === 'warning' && own !== 'warning') return 'warning';
+  if (smart === 'failing' || smart === 'warning') return smart;
   return own;
 }
 
@@ -176,19 +188,18 @@ export function createDsmAdapter(): NasAdapter {
       if (res.success !== true) throw new DsmError(res.error?.code ?? 0);
       return res.data;
     };
+    const upstream = (e: unknown): unknown => (e instanceof DsmError ? new DashError('upstream', `DSM ${api} failed (code ${e.code})`) : e);
     try {
       return await attempt();
     } catch (e) {
-      if (!(e instanceof DsmError)) throw e;
-      if (!SESSION_ERRORS.has(e.code)) throw new DashError('upstream', `DSM ${api} failed (code ${e.code})`);
+      if (!(e instanceof DsmError) || !SESSION_ERRORS.has(e.code)) throw upstream(e);
     }
     // Session expired: log in once more and retry once. A second failure is an upstream error, not a loop.
     sid = undefined;
     try {
       return await attempt();
     } catch (e) {
-      if (e instanceof DsmError) throw new DashError('upstream', `DSM ${api} failed (code ${e.code})`);
-      throw e;
+      throw upstream(e);
     }
   }
 

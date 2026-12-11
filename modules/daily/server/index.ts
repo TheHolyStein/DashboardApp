@@ -23,6 +23,13 @@ interface ItemRow {
 }
 
 const hashesOf = (s: Snapshot): string[] => (s.kind === 'quote' ? [] : [s.imageHash, s.thumbHash]);
+
+/** Stored settings, or the defaults when they no longer parse. */
+function settingsOf(instance: { settings?: unknown }): Settings {
+  const parsed = settingsSchema.safeParse(instance.settings ?? {});
+  return parsed.success ? parsed.data : settingsSchema.parse({});
+}
+
 /** The instance owner's calendar date; the first admin's zone when the owner is unknown, else UTC (the server runs in UTC). */
 async function localDate(host: HostServices, ownerId: string, signal?: AbortSignal): Promise<string> {
   const now = host.now();
@@ -116,16 +123,14 @@ function createServer() {
         pusherOf().forget(instance.id);
         return;
       }
-      const parsed = settingsSchema.safeParse(instance.settings ?? {});
-      const snap = stored(host, (parsed.success ? parsed.data : settingsSchema.parse({})).kind, await localDate(host, instance.ownerId));
+      const snap = stored(host, settingsOf(instance).kind, await localDate(host, instance.ownerId));
       if (snap) pusherOf().push(instance.id, snap);
     },
 
     jobs: {
       pick: async ({ host, instance, signal }) => {
         if (!instance) return;
-        const parsed = settingsSchema.safeParse(instance.settings ?? {});
-        const settings: Settings = parsed.success ? parsed.data : settingsSchema.parse({});
+        const settings = settingsOf(instance);
         const date = await localDate(host, instance.ownerId, signal);
         let snap = stored(host, settings.kind, date);
         if (!snap) {

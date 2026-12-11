@@ -4,6 +4,7 @@
   import type { DetailProps } from '@dash/contract';
   import { Button, Chart, Icon } from '@dash/ui';
   import type { DetailData, HistoryData, Settings, Snapshot } from '../manifest.js';
+  import { stateLabel } from './stateLabel.js';
 
   let { data, api, t, locale, timeZone, updatedAt, close }: DetailProps<Snapshot, Settings> = $props();
 
@@ -25,8 +26,6 @@
   const percent = $derived(new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }));
   const when = $derived(new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }));
   const pct = (v: number | null): string => (v === null ? '-' : percent.format(v / 100));
-  const stateLabel = (up: boolean | null): string =>
-    up === true ? t('m.pings.up', 'Up') : up === false ? t('m.pings.down', 'Down') : t('m.pings.checking', 'Checking');
 
   // The history window ends at the snapshot's time, so the pane never reads the browser clock.
   $effect(() => {
@@ -70,7 +69,7 @@
           <button type="button" class="row" aria-pressed={selected === target.id} onclick={() => (selected = target.id)}>
             <Icon name={target.icon} size={18} />
             <span class="name" data-user>{target.name}</span>
-            <span class="state">{stateLabel(target.up)}</span>
+            <span class="state">{stateLabel(t, target.up)}</span>
             {#if target.ms !== null}<span class="muted" data-value>{number.format(target.ms)} ms</span>{/if}
           </button>
         </li>
@@ -83,7 +82,7 @@
       <section aria-labelledby="pg-sel">
         <h3 id="pg-sel" data-user>{detail.name}</h3>
         <p class="muted">
-          {stateLabel(detail.up)}
+          {stateLabel(t, detail.up)}
           {#if detail.since}{t('m.pings.since', 'since')} <span data-value>{when.format(new Date(detail.since))}</span>{/if}
         </p>
         <dl class="grid">

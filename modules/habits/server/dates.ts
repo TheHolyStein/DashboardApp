@@ -1,12 +1,18 @@
-const DAY_MS = 86_400_000;
+export const DAY_MS = 86_400_000;
+
+/** Epoch ms of UTC midnight starting a `YYYY-MM-DD` date. */
+export function utcMidnight(date: string): number {
+  return Date.parse(`${date}T00:00:00Z`);
+}
 
 /** `YYYY-MM-DD` of the calendar day `at` falls on in `timeZone`; an unknown zone reads as UTC. */
 export function localDate(at: Date, timeZone: string): string {
+  const options: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit' };
   let fmt: Intl.DateTimeFormat;
   try {
-    fmt = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    fmt = new Intl.DateTimeFormat('en-US', { ...options, timeZone });
   } catch {
-    fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' });
+    fmt = new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' });
   }
   const part = (type: string): string => fmt.formatToParts(at).find((p) => p.type === type)?.value ?? '';
   return `${part('year')}-${part('month')}-${part('day')}`;
@@ -14,7 +20,7 @@ export function localDate(at: Date, timeZone: string): string {
 
 /** Whole calendar days from `from` to `to` (both `YYYY-MM-DD`); negative when `to` is earlier. */
 export function dayDiff(to: string, from: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+  return Math.round((utcMidnight(to) - utcMidnight(from)) / DAY_MS);
 }
 
 /** True for a real `YYYY-MM-DD` calendar date (rejects 2026-02-29 and the like). */

@@ -19,9 +19,16 @@
     const tSpan = (spark.at(-1)?.[0] ?? t0 + 1) - t0 || 1;
     return spark.map(([x, y]) => `${(((x - t0) / tSpan) * 100).toFixed(1)},${(22 - ((y - lo) / span) * 20).toFixed(1)}`).join(' ');
   }
-  const direction = (pct: number): 'up' | 'down' | 'flat' => (pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat');
-  const word = (pct: number): string =>
-    pct > 0 ? t('m.stocks.up', 'Up') : pct < 0 ? t('m.stocks.down', 'Down') : t('m.stocks.flat', 'Unchanged');
+  function direction(pct: number): 'up' | 'down' | 'flat' {
+    if (pct > 0) return 'up';
+    if (pct < 0) return 'down';
+    return 'flat';
+  }
+  function word(pct: number): string {
+    if (pct > 0) return t('m.stocks.up', 'Up');
+    if (pct < 0) return t('m.stocks.down', 'Down');
+    return t('m.stocks.flat', 'Unchanged');
+  }
 </script>
 
 <div class="stocks">

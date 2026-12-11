@@ -3,7 +3,7 @@ import { DashError, type EventPayload, type HostServices, type ModuleInstance } 
 import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
 import manifest, { config as configSchema, settings as settingsSchema, type Config, type DetailData, type Place, type Settings } from '../manifest.js';
 import { mapDetail, mapSnapshot, weatherEvent } from './map.js';
-import { fetchAir, fetchForecast, fetchGeocode, type Air, type GeoPlace } from './openmeteo.js';
+import { fetchAir, fetchForecast, fetchGeocode, type Air, type Forecast, type GeoPlace } from './openmeteo.js';
 import { isDayAt, sunTimes } from './sun.js';
 
 const MAX_REMEMBERED_AIR = 50;
@@ -18,10 +18,9 @@ const GeocodeQuery = z.object({
     .regex(/^[^\p{Cc}]+$/u, 'no control characters'),
 });
 
-/** Two places closer than the ~1 km the requests are rounded to are the same place. */
-const samePlace = (a: Place, b: Place): boolean =>
-  Math.round(a.lat * 100) === Math.round(b.lat * 100) && Math.round(a.lon * 100) === Math.round(b.lon * 100);
 const spotKey = (p: Place): string => `${Math.round(p.lat * 100)},${Math.round(p.lon * 100)}`;
+/** Two places closer than the ~1 km the requests are rounded to are the same place. */
+const samePlace = (a: Place, b: Place): boolean => spotKey(a) === spotKey(b);
 
 interface State {
   pusher: SnapshotPusher;
@@ -78,6 +77,9 @@ function createServer() {
     }
   };
 
+  const loadWeather = (host: HostServices, signal: AbortSignal, place: Place, wantAir: boolean): Promise<[Forecast, Air | null]> =>
+    Promise.all([fetchForecast(host, signal, place.lat, place.lon), wantAir ? loadAir(host, signal, place) : Promise.resolve(null)]);
+
   return defineServer({
     manifest,
 
@@ -101,10 +103,7 @@ function createServer() {
           return;
         }
         const wantAir = settings.show.pollen || settings.show.air || isHome;
-        const [forecast, air] = await Promise.all([
-          fetchForecast(host, signal, place.lat, place.lon),
-          wantAir ? loadAir(host, signal, place) : Promise.resolve(null),
-        ]);
+        const [forecast, air] = await loadWeather(host, signal, place, wantAir);
         const now = host.now();
         const input = { place: place.name, units: config.units, forecast, air, show: settings.show, pollenTypes: settings.pollenTypes, now };
         s.pusher.push(instance.id, mapSnapshot(input));
@@ -148,10 +147,7 @@ function createServer() {
         if (!instance) throw new DashError('not_found', 'Not found');
         const { settings, place } = await resolve(host, signal, instance);
         if (!place) throw new DashError('not_found', 'weather is not set up');
-        const [forecast, air] = await Promise.all([
-          fetchForecast(host, signal, place.lat, place.lon),
-          settings.show.pollen || settings.show.air ? loadAir(host, signal, place) : Promise.resolve(null),
-        ]);
+        const [forecast, air] = await loadWeather(host, signal, place, settings.show.pollen || settings.show.air);
         return mapDetail({ place: place.name, forecast, air, show: settings.show, pollenTypes: settings.pollenTypes, now: host.now() });
       });
     },

@@ -70,6 +70,8 @@ export function aqiBand(aqi: number): AqiBand {
 const iso = (epochS: number): string => new Date(epochS * 1000).toISOString();
 const localDay = (epochS: number, offsetS: number): number => Math.floor((epochS + offsetS) / DAY_S);
 const localDate = (epochS: number, offsetS: number): string => new Date((epochS + offsetS) * 1000).toISOString().slice(0, 10);
+/** Start of the hour `now` is in, epoch ms. */
+const hourStart = (now: Date): number => Math.floor(now.getTime() / HOUR_MS) * HOUR_MS;
 
 function need(v: number | null | undefined, what: string): number {
   if (v === null || v === undefined) throw new DashError('upstream', `forecast lacks ${what}`);
@@ -135,7 +137,7 @@ export interface SnapshotInput {
 
 /** Everything about the next 24 h that is not already history: the first hour with at least 0.2 mm. */
 function nextPrecip(f: Forecast, now: Date): ForecastSnapshot['nextPrecip'] {
-  const from = Math.floor(now.getTime() / HOUR_MS) * HOUR_MS;
+  const from = hourStart(now);
   const to = now.getTime() + 24 * HOUR_MS;
   for (let i = 0; i < f.hourly.time.length; i++) {
     const t = (f.hourly.time[i] as number) * 1000;
@@ -199,18 +201,11 @@ export function weatherEvent(i: SnapshotInput): EventPayload<'weather.updated'> 
   };
 }
 
-export interface DetailInput {
-  place: string;
-  forecast: Forecast;
-  air: Air | null;
-  show: Settings['show'];
-  pollenTypes: readonly PollenType[];
-  now: Date;
-}
+export type DetailInput = Omit<SnapshotInput, 'units'>;
 
 export function mapDetail(i: DetailInput): DetailData {
   const { forecast: f, now } = i;
-  const from = Math.floor(now.getTime() / HOUR_MS) * HOUR_MS;
+  const from = hourStart(now);
   const hourly: DetailData['hourly'] = [];
   for (let k = 0; k < f.hourly.time.length && hourly.length < 48; k++) {
     const t = (f.hourly.time[k] as number) * 1000;

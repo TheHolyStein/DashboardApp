@@ -46,10 +46,11 @@ function raidStatus(n: number): VolumeStatus {
 }
 
 const text = (v: string | number | undefined): string => (v === undefined ? '' : String(v));
-const numeric = (v: string | number | undefined): number | null => {
-  const n = typeof v === 'number' ? v : v === undefined || v.trim() === '' ? Number.NaN : Number(v);
+function numeric(v: string | number | undefined): number | null {
+  if (v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+  const n = Number(v);
   return Number.isFinite(n) ? n : null;
-};
+}
 
 /** `column.index` rows of a table walk, as a map index -> column -> value. */
 function table(rows: SnmpVarbind[], root: string): Map<string, Map<number, string | number>> {

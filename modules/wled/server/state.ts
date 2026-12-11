@@ -44,19 +44,25 @@ export function boardView(t: Tracker, board: Config['boards'][number]): BoardSta
   return { id: board.id, name: board.name, icon: board.icon, online: false, on: false, bri: 0, color: '#000000', fx: 0, fxName: '', version: null };
 }
 
+function groupOn(online: readonly BoardState[]): GroupState['on'] {
+  const lit = online.filter((m) => m.on).length;
+  if (online.length > 0 && lit === online.length) return 'all';
+  if (lit > 0) return 'some';
+  return 'none';
+}
+
 export function buildSnapshot(t: Tracker, config: Config): Snapshot {
   const boards = config.boards.map((b) => boardView(t, b));
   const byId = new Map(boards.map((b) => [b.id, b]));
   const groups: GroupState[] = config.groups.map((g) => {
     const members = g.boardIds.map((id) => byId.get(id)).filter((b): b is BoardState => b !== undefined);
     const online = members.filter((m) => m.online);
-    const lit = online.filter((m) => m.on).length;
     return {
       id: g.id,
       name: g.name,
       icon: g.icon,
       boardIds: members.map((m) => m.id),
-      on: online.length > 0 && lit === online.length ? 'all' : lit > 0 ? 'some' : 'none',
+      on: groupOn(online),
       online: online.length,
       total: members.length,
     };

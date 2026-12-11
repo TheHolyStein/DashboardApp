@@ -14,6 +14,10 @@ interface Row {
   readme: string;
 }
 
+const SELECT_ROWS = 'SELECT shown_on, full_name, snapshot, readme FROM m_github_seen WHERE instance_id = ? ORDER BY shown_on DESC LIMIT ?';
+
+const snapshotOf = (row: Row): Snapshot => JSON.parse(row.snapshot) as Snapshot;
+
 const settingsOf = (instance: ModuleInstance): Settings => {
   const parsed = settingsSchema.safeParse(instance.settings ?? {});
   return parsed.success ? parsed.data : settingsSchema.parse({});
@@ -56,11 +60,10 @@ function createServer() {
     }
   };
 
-  const latest = (host: HostServices, instanceId: string): Row | undefined =>
-    host.store.db.get<Row>('SELECT shown_on, full_name, snapshot, readme FROM m_github_seen WHERE instance_id = ? ORDER BY shown_on DESC LIMIT 1', [instanceId]);
+  const latest = (host: HostServices, instanceId: string): Row | undefined => host.store.db.get<Row>(SELECT_ROWS, [instanceId, 1]);
 
   const pushRow = (instanceId: string, row: Row): void => {
-    pusherOf().push(instanceId, JSON.parse(row.snapshot) as Snapshot);
+    pusherOf().push(instanceId, snapshotOf(row));
   };
 
   return defineServer({
@@ -154,24 +157,24 @@ function createServer() {
         return instance;
       };
 
-      r.get('/readme', { level: 'view', instance: 'required' }, (req): ReadmeData => {
-        const row = latest(host, need(req.instance).id);
+      const latestOf = (instance: ModuleInstance | null): Row => {
+        const row = latest(host, need(instance).id);
         if (!row) throw new DashError('not_found', 'No repository yet');
+        return row;
+      };
+
+      r.get('/readme', { level: 'view', instance: 'required' }, (req): ReadmeData => {
+        const row = latestOf(req.instance);
         return { fullName: row.full_name, text: row.readme };
       });
 
       r.get('/history', { level: 'view', instance: 'required' }, (req): HistoryData => {
-        const rows = host.store.db.all<Row>(
-          'SELECT shown_on, full_name, snapshot, readme FROM m_github_seen WHERE instance_id = ? ORDER BY shown_on DESC LIMIT ?',
-          [need(req.instance).id, HISTORY_ROWS],
-        );
-        return { items: rows.map((x) => ({ date: x.shown_on, fullName: x.full_name, url: (JSON.parse(x.snapshot) as Snapshot).url })) };
+        const rows = host.store.db.all<Row>(SELECT_ROWS, [need(req.instance).id, HISTORY_ROWS]);
+        return { items: rows.map((x) => ({ date: x.shown_on, fullName: x.full_name, url: snapshotOf(x).url })) };
       });
 
       r.post('/later', { level: 'edit', instance: 'required' }, (req) => {
-        const row = latest(host, need(req.instance).id);
-        if (!row) throw new DashError('not_found', 'No repository yet');
-        const snap = JSON.parse(row.snapshot) as Snapshot;
+        const snap = snapshotOf(latestOf(req.instance));
         host.bus.publish('item.readLater', { title: snap.fullName, url: snap.url, source: 'GitHub', userId: req.user.id });
         return { ok: true };
       });

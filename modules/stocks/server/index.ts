@@ -23,12 +23,9 @@ const SPARK_EVERY_MS = 30 * 60_000;
 
 const HistoryQuery = z.object({ symbol, range: z.enum(RANGES) });
 const SearchQuery = z.object({ q: z.string().trim().min(1).max(40) });
-const ThresholdBody = z.object({
-  symbol,
-  direction: z.enum(['above', 'below']),
-  price: z.number().positive().finite(),
-});
-const ThresholdKey = z.object({ symbol, direction: z.enum(['above', 'below']) });
+const direction = z.enum(['above', 'below']);
+const ThresholdBody = z.object({ symbol, direction, price: z.number().positive().finite() });
+const ThresholdKey = z.object({ symbol, direction });
 
 type Entry = Snapshot['quotes'][number];
 
@@ -42,6 +39,11 @@ function thin(points: Array<[number, number]>, max: number): Array<[number, numb
   }
   return out;
 }
+
+const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** The day's change as a fraction of the previous close (0 when there is none). */
+const changePct = (price: number, prevClose: number): number => (prevClose === 0 ? 0 : (price - prevClose) / prevClose);
 
 export interface StocksDeps {
   /** Monotonic ms clock for the rate limiter (default `performance.now`). */
@@ -98,11 +100,11 @@ export function createStocksServer(deps: StocksDeps = {}) {
             host.log.warn('stocks: sparkline failed', { symbol: sym });
           }
         }
-        last.set(sym, { symbol: sym, price: q.price, changePct: q.prevClose === 0 ? 0 : (q.price - q.prevClose) / q.prevClose, spark });
+        last.set(sym, { symbol: sym, price: q.price, changePct: changePct(q.price, q.prevClose), spark });
       } catch (e) {
         if (signal.aborted) throw e;
         failed++;
-        host.log.warn('stocks: quote failed', { symbol: sym, error: e instanceof Error ? e.message : String(e) });
+        host.log.warn('stocks: quote failed', { symbol: sym, error: errorMessage(e) });
       }
       done(sym);
     }
@@ -146,11 +148,18 @@ export function createStocksServer(deps: StocksDeps = {}) {
         try {
           await host.store.set(key, next);
         } catch (e) {
-          host.log.warn('stocks: saving the cursor failed', { error: e instanceof Error ? e.message : String(e) });
+          host.log.warn('stocks: saving the cursor failed', { error: errorMessage(e) });
         }
       },
     };
   }
+
+  /** Nothing worked and nothing is remembered: fail the run instead of pushing an empty snapshot. */
+  const failIfNothingKnown = (chosen: string[], failed: number): void => {
+    if (chosen.length > 0 && failed === chosen.length && chosen.every((s) => !last.has(s))) {
+      throw new DashError('upstream', 'stocks: no quote could be fetched');
+    }
+  };
 
   const pricesOf = (symbols: string[]): Map<string, number> => {
     const m = new Map<string, number>();
@@ -216,10 +225,7 @@ export function createStocksServer(deps: StocksDeps = {}) {
             pending.delete(sym);
             pushReady(false);
           });
-          // Nothing worked and nothing is remembered: keep the last snapshot instead of pushing an empty one.
-          if (chosen.length > 0 && failed === chosen.length && chosen.every((s) => !last.has(s))) {
-            throw new DashError('upstream', 'stocks: no quote could be fetched');
-          }
+          failIfNothingKnown(chosen, failed);
         } finally {
           applyPrices(host, pricesOf(symbols));
           pushReady(true); // also after an abort: what is known goes out
@@ -235,7 +241,7 @@ export function createStocksServer(deps: StocksDeps = {}) {
         const { chosen, advance } = await plan(host, signal, 'cursor:watch', symbols.sort(), new Set());
         try {
           const { failed } = await fetchAll(host, signal, chosen, new Set(), () => undefined);
-          if (failed === chosen.length && chosen.every((s) => !last.has(s))) throw new DashError('upstream', 'stocks: no quote could be fetched');
+          failIfNothingKnown(chosen, failed);
         } finally {
           applyPrices(host, pricesOf(symbols));
           await advance();

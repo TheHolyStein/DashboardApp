@@ -29,6 +29,8 @@
   let list = $state.raw<TimerList>(untrack(() => ({ epoch: data?.epoch ?? '', rev: data?.rev ?? -1, timers: data?.timers ?? [] })));
   const timers = $derived(list.timers);
   let error = $state('');
+  // Edit controls show only for the owner at level `edit`; the server enforces the level regardless.
+  const canEdit = $derived(isOwner && level === 'edit');
   let zonesHeading = $state<HTMLElement>();
   let timersHeading = $state<HTMLElement>();
 
@@ -55,9 +57,13 @@
     if (data) untrack(() => applyList(data));
   });
 
+  function loadFailed(): void {
+    error = t('m.clock.loadFailed', 'Could not load the saved data.');
+  }
+
   /** Reads the list again; an answer that is older than what the pane holds is simply ignored. */
   function loadTimers(): void {
-    api.get<TimerList>('/timers').then(applyList, () => (error = t('m.clock.loadFailed', 'Could not load the saved data.')));
+    api.get<TimerList>('/timers').then(applyList, loadFailed);
   }
 
   onMount(() => {
@@ -69,7 +75,7 @@
       },
       () => {
         zonesLoaded = true;
-        error = t('m.clock.loadFailed', 'Could not load the saved data.');
+        loadFailed();
       },
     );
     loadTimers();
@@ -196,7 +202,7 @@
           <li>
             <span class="name" data-value>{zone}</span>
             <time class="value" data-value>{formatTime(now, { locale, timeZone: zone, hour12: settings.hour12, seconds: false })}</time>
-            {#if isOwner && level === 'edit'}
+            {#if canEdit}
               <Button
                 data-edit
                 variant="danger"
@@ -209,7 +215,7 @@
         {/each}
       </ul>
     {/if}
-    {#if isOwner && level === 'edit'}
+    {#if canEdit}
       <div class="add" data-edit>
         <Field label={t('m.clock.addZone', 'Add a time zone')}>
           {#snippet children({ describedBy })}
@@ -237,7 +243,7 @@
           <li>
             <span class="name">{#if timer.label}<span data-user>{timer.label}</span>{:else}{t('m.clock.timer', 'Timer')}{/if}</span>
             <span class="value" data-value>{formatRemaining(Date.parse(timer.endsAt) - now.getTime())}</span>
-            {#if isOwner && level === 'edit'}
+            {#if canEdit}
               <Button
                 data-edit
                 variant="danger"
@@ -250,7 +256,7 @@
         {/each}
       </ul>
     {/if}
-    {#if isOwner && level === 'edit'}
+    {#if canEdit}
       <form class="new-timer" data-edit onsubmit={createTimer}>
         <Field label={t('m.clock.timerLabel', 'Label')}>
           {#snippet children({ describedBy })}

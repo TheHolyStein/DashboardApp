@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { TileProps } from '@dash/contract';
-  import type { ItemList, Settings, Snapshot } from '../manifest.js';
+  import { showsKind, type ItemList, type Settings, type Snapshot } from '../manifest.js';
   import { countdownWords, newer } from './format.js';
 
   // Read-only. The snapshot holds shared items only (it goes to every viewer of a shared page). The owner also sees their
@@ -38,7 +38,7 @@
   const own = $derived<Row[] | null>(
     held
       ? held.items
-          .filter((w) => w.days >= 0 && (settings.show === 'all' || (settings.show === 'birthdays' ? w.kind === 'birthday' : w.kind === 'countdown')))
+          .filter((w) => w.days >= 0 && showsKind(settings.show, w.kind))
           .slice(0, settings.max)
           .map((w) => ({ id: w.id, title: w.title, days: w.days, turns: w.turns, date: w.nextDate }))
       : null,

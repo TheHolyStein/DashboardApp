@@ -169,6 +169,18 @@ function createServer() {
     await saved;
   };
 
+  /**
+   * The answer of a route that may have changed data: when it did, raise the revision and read the caller's list in
+   * the same synchronous step (right after the write), then persist, publish and push.
+   */
+  const respond = async (host: HostServices, userId: string, zone: string, changes: Change[]): Promise<ItemList> => {
+    if (changes.length === 0) return listOf(host, userId, zone);
+    const rev = bump();
+    const list = listOf(host, userId, zone);
+    await finish(host, changes, rev);
+    return list;
+  };
+
   const resolveAssignee = async (
     host: HostServices,
     body: { assigneeId?: string | null | undefined; assigneeHandle?: string | null | undefined },
@@ -286,10 +298,7 @@ function createServer() {
           rotation: b.rotation,
         };
         const item = createItem(db, { ...patch, list: b.list, title: b.title, ownerId: req.user.id, assigneeId }, host.now(), zone);
-        const rev = bump();
-        const list = { ...listOf(host, req.user.id, zone), itemId: item.id }; // before the first await
-        await finish(host, [{ itemId: item.id, kind: 'created' }], rev);
-        return list;
+        return { ...(await respond(host, req.user.id, zone, [{ itemId: item.id, kind: 'created' }])), itemId: item.id };
       });
 
       r.patch('/items/:id', { level: 'edit', body: PatchBody }, async (req) => {
@@ -299,10 +308,7 @@ function createServer() {
         await checkRotation(host, rest.rotation);
         const patch: Patch = { ...stripUndefined(rest), ...(assigneeId === undefined ? {} : { assigneeId }) };
         const item = updateItem(db, req.params['id'] ?? '', req.user.id, version, patch, host.now(), zone);
-        const rev = bump();
-        const list = listOf(host, req.user.id, zone);
-        await finish(host, [{ itemId: item.id, kind: 'updated' }], rev);
-        return list;
+        return respond(host, req.user.id, zone, [{ itemId: item.id, kind: 'updated' }]);
       });
 
       r.post('/items/:id/done', { level: 'edit', body: DoneBody }, async (req) => {
@@ -321,10 +327,7 @@ function createServer() {
           if (before.done) changes.push({ itemId: res.item.id, kind: 'updated' });
           if (res.removedId !== null) changes.push({ itemId: res.removedId, kind: 'deleted' });
         }
-        const rev = changes.length > 0 ? bump() : need().rev;
-        const list = listOf(host, req.user.id, zone);
-        if (changes.length > 0) await finish(host, changes, rev);
-        return list;
+        return respond(host, req.user.id, zone, changes);
       });
 
       r.delete('/items/:id', { level: 'edit', body: VersionBody, query: VersionQuery }, async (req) => {
@@ -333,19 +336,13 @@ function createServer() {
         if (version === undefined) throw new DashError('invalid', 'version is required');
         const zone = await zoneOf(host, req.user.id);
         const item = deleteItem(db, req.params['id'] ?? '', req.user.id, version, host.now(), zone);
-        const rev = bump();
-        const list = listOf(host, req.user.id, zone);
-        await finish(host, [{ itemId: item.id, kind: 'deleted' }], rev);
-        return list;
+        return respond(host, req.user.id, zone, [{ itemId: item.id, kind: 'deleted' }]);
       });
 
       r.post('/items/clear-done', { level: 'edit', body: ClearBody }, async (req) => {
         const zone = await zoneOf(host, req.user.id);
         const ids = clearDone(db, req.user.id, req.body.list, host.now());
-        const rev = ids.length > 0 ? bump() : need().rev;
-        const list = listOf(host, req.user.id, zone);
-        if (ids.length > 0) await finish(host, ids.map((itemId) => ({ itemId, kind: 'deleted' as const })), rev);
-        return list;
+        return respond(host, req.user.id, zone, ids.map((itemId) => ({ itemId, kind: 'deleted' as const })));
       });
 
       // The caller's own order of one list. It raises the rev (so the answer is newer than what the client holds) but

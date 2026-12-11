@@ -54,9 +54,16 @@ export function dropSeriesNotIn(db: ModuleDb, ids: string[]): void {
   }
 }
 
+/** The finest tier whose retention still reaches back to `from`. */
+function tierCovering(from: number, now: number): 0 | 60 | 3600 {
+  if (from >= now - RAW_KEEP) return 0;
+  if (from >= now - MINUTE_KEEP) return 60;
+  return 3600;
+}
+
 /** At most MAX_POINTS points from the finest tier that still covers `from`; longer results are averaged down. */
 export function history(db: ModuleDb, series: string, from: number, to: number, now: number): Array<[number, number]> {
-  const res = from >= now - RAW_KEEP ? 0 : from >= now - MINUTE_KEEP ? 60 : 3600;
+  const res = tierCovering(from, now);
   const rows = db.all<{ t: number; v: number }>(
     'SELECT t, v FROM m_pings_samples WHERE series = ? AND res = ? AND t >= ? AND t <= ? ORDER BY t',
     [series, res, from, to],

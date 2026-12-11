@@ -4,6 +4,7 @@ A modular, themeable, multi-user home dashboard for a headless Fujitsu Futro S70
 
 - Spec: `docs/superpowers/specs/2026-11-12-home-dashboard-design.md`
 - Master plan: `docs/superpowers/plans/2026-11-12-dashboard-00-master.md`
+- **Agents start at `docs/agents/README.md`**: compressed per-area and per-module reference (files, interfaces, flows, gotchas, tests, recipes). Read only the docs for the area you touch; update a doc when you change what it describes.
 
 ## Global Constraints
 

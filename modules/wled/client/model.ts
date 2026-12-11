@@ -1,3 +1,4 @@
+import type { Translate } from '@dash/contract';
 import type { BoardState, GroupState, Patch, Settings, Snapshot } from '../manifest.js';
 
 /** What a button or card stands for: a group or a single board. */
@@ -19,7 +20,34 @@ export interface Target {
 export function groupOn(members: readonly BoardState[]): GroupState['on'] {
   const online = members.filter((m) => m.online);
   const lit = online.filter((m) => m.on).length;
-  return online.length > 0 && lit === online.length ? 'all' : lit > 0 ? 'some' : 'none';
+  if (online.length > 0 && lit === online.length) return 'all';
+  if (lit > 0) return 'some';
+  return 'none';
+}
+
+/** The status line of a button or card. */
+export function statusOf(target: Target, t: Translate): string {
+  if (!target.reachable) return t('m.wled.offline', 'Offline');
+  switch (target.on) {
+    case 'all':
+      return t('m.wled.on', 'On');
+    case 'some':
+      return t('m.wled.some', 'Some on');
+    case 'none':
+      return t('m.wled.off', 'Off');
+  }
+}
+
+/** `aria-pressed` of an on/off toggle: partly lit groups are `mixed`. */
+export function pressedOf(target: Target): 'true' | 'mixed' | 'false' {
+  switch (target.on) {
+    case 'all':
+      return 'true';
+    case 'some':
+      return 'mixed';
+    case 'none':
+      return 'false';
+  }
 }
 
 const boardTarget = (b: BoardState): Target => ({

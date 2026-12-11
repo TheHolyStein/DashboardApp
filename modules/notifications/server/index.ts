@@ -25,6 +25,13 @@ const MuteBody = z.object({
 });
 
 type Service = NonNullable<HostServices['notifications']>;
+type MuteHours = z.infer<typeof MuteBody>['hours'];
+
+/** The stored end of a mute: null removes it, `forever` never ends, hours count from the server clock (normalised to ISO). */
+function muteUntil(hours: MuteHours, now: Date): string | null {
+  if (hours === null || hours === 'forever') return hours;
+  return new Date(now.getTime() + hours * 3_600_000).toISOString();
+}
 
 /** Per-host state of one set-up module. The notifications themselves live in core; only revisions are kept here. */
 interface State {
@@ -37,23 +44,27 @@ interface State {
 
 function createNotificationsServer() {
   let state: State | undefined;
-  const need = (): State => {
+  function need(): State {
     if (!state) throw new Error('notifications: setup has not run');
     return state;
-  };
+  }
 
   /** The privileged service, or an error: the module is only useful when core allow-lists its id. */
-  const serviceOf = (host: HostServices): Service => {
+  function serviceOf(host: HostServices): Service {
     if (!host.notifications) throw new DashError('internal', 'the notification service is not available to this module');
     return host.notifications;
-  };
+  }
 
-  const stampOf = (owner: UserId): { epoch: string; rev: number } => ({ epoch: need().epoch, rev: need().revs.get(owner) ?? 0 });
+  function stampOf(owner: UserId): { epoch: string; rev: number } {
+    const { epoch, revs } = need();
+    return { epoch, rev: revs.get(owner) ?? 0 };
+  }
 
   /** Synchronous: call it right after the change it stands for is visible (the awaited core call resolved, or the event arrived). */
   function bump(host: HostServices, owner: UserId): void {
-    const rev = (need().revs.get(owner) ?? 0) + 1;
-    need().revs.set(owner, rev);
+    const { revs } = need();
+    const rev = (revs.get(owner) ?? 0) + 1;
+    revs.set(owner, rev);
     // Best effort: the in-memory value is right; a failed write is logged and the next bump rewrites it.
     host.store.set(REV_PREFIX + owner, rev).catch((err: unknown) => host.log.error('notifications: saving the revision failed', { err: String(err) }));
   }
@@ -100,7 +111,9 @@ function createNotificationsServer() {
     return { epoch, rev, unread: Math.max(0, unread), latest };
   }
 
-  const hasInstance = async (host: HostServices, owner: UserId): Promise<boolean> => (await host.instances()).some((i) => i.ownerId === owner);
+  async function hasInstance(host: HostServices, owner: UserId): Promise<boolean> {
+    return (await host.instances()).some((i) => i.ownerId === owner);
+  }
 
   /** Builds the user's snapshot and pushes it to each of their instances (only when it changed). */
   async function pushFor(host: HostServices, owner: UserId): Promise<Snapshot> {
@@ -180,8 +193,7 @@ function createNotificationsServer() {
 
       r.put('/mutes', { level: 'view', body: MuteBody }, async (req): Promise<MutesState> => {
         const { moduleId, hours } = req.body;
-        // The end time comes from the server clock and is normalised to ISO.
-        const until = hours === null ? null : hours === 'forever' ? 'forever' : new Date(host.now().getTime() + hours * 3_600_000).toISOString();
+        const until = muteUntil(hours, host.now());
         const mine = await hasInstance(host, req.user.id);
         const service = serviceOf(host);
         await service.setMute(req.user.id, moduleId, until);

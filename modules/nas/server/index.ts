@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { DashError, type EventPayload, type HostServices } from '@dash/contract';
+import { DashError, type EventPayload, type HostServices, type Notification } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
 import manifest, { config as configSchema, type Config } from '../manifest.js';
 import type { Health, NasAdapter, NasReading, SetupHint, Snapshot } from './adapter.js';
 import { createDsmAdapter } from './dsm.js';
-import { isBadDisk, overall, toSnapshot } from './health.js';
+import { isBadDisk, type Online, toSnapshot } from './health.js';
 import { compact, history, MIGRATION, record } from './samples.js';
 
 const OFFLINE_AFTER = 3;
@@ -19,7 +19,12 @@ const HistoryQuery = z.object({
   to: z.coerce.number().int().optional(),
 });
 
-type Online = Extract<Snapshot, { online: boolean }>;
+/** What a change of overall health tells the owner. */
+const HEALTH_NOTICE: Record<Health, { level: Notification['level']; title: string }> = {
+  ok: { level: 'info', title: 'NAS is healthy again' },
+  degraded: { level: 'warn', title: 'NAS is degraded' },
+  failed: { level: 'critical', title: 'NAS has failed' },
+};
 
 const OFFLINE_DEFAULT: Online = { online: false, status: 'failed', detail: 'NAS unreachable', usedPct: 0, freeBytes: 0, tempC: null, disks: [] };
 
@@ -47,10 +52,14 @@ function createServer() {
     return null;
   };
 
+  async function clearOffline(host: HostServices, signal: AbortSignal): Promise<void> {
+    if (await abortable(signal, host.store.get<boolean>('offline'))) await abortable(signal, host.store.set('offline', false));
+  }
+
   /** Everything that follows a good reading: snapshot, status change events, to-dos for dying disks. */
   async function apply(host: HostServices, signal: AbortSignal, cfg: Config, reading: NasReading, withSamples: boolean): Promise<void> {
     const snap = toSnapshot(reading);
-    const { status, detail } = overall(reading);
+    const { status, detail } = snap;
     await abortable(signal, host.store.set('reading', reading));
     await abortable(signal, host.store.set('snapshot', snap));
     need().push(null, snap);
@@ -60,8 +69,7 @@ function createServer() {
       const payload: EventPayload<'nas.health.changed'> = { status, detail };
       host.bus.publish('nas.health.changed', payload);
       host.notify({
-        level: status === 'failed' ? 'critical' : status === 'degraded' ? 'warn' : 'info',
-        title: status === 'ok' ? 'NAS is healthy again' : status === 'failed' ? 'NAS has failed' : 'NAS is degraded',
+        ...HEALTH_NOTICE[status],
         body: detail,
         dedupeKey: 'nas-health',
       });
@@ -88,7 +96,7 @@ function createServer() {
     }
     if (JSON.stringify(known) !== JSON.stringify(next)) await abortable(signal, host.store.set('disks', next));
 
-    if (await abortable(signal, host.store.get<boolean>('offline'))) await abortable(signal, host.store.set('offline', false));
+    await clearOffline(host, signal);
 
     if (withSamples) {
       const rows = [
@@ -119,7 +127,7 @@ function createServer() {
     const hint = await abortable(signal, hintFor(host, cfg));
     if (hint) {
       failures = 0;
-      if (await abortable(signal, host.store.get<boolean>('offline'))) await abortable(signal, host.store.set('offline', false));
+      await clearOffline(host, signal);
       need().push(null, { needsSetup: true, hint } satisfies Snapshot);
       return;
     }

@@ -34,16 +34,19 @@ export function formatDay(key: string, locale: string): string {
   return formatter(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(d);
 }
 
-export function formatClock(iso: string, locale: string, timeZone: string): string {
+/** An instant formatted with the given options; an unparsable value is shown as sent. */
+function formatInstant(iso: string, locale: string, options: Intl.DateTimeFormatOptions): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return formatter(locale, { hour: '2-digit', minute: '2-digit', timeZone }).format(d);
+  return formatter(locale, options).format(d);
+}
+
+export function formatClock(iso: string, locale: string, timeZone: string): string {
+  return formatInstant(iso, locale, { hour: '2-digit', minute: '2-digit', timeZone });
 }
 
 export function formatDateTime(iso: string, locale: string, timeZone: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return formatter(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(d);
+  return formatInstant(iso, locale, { dateStyle: 'medium', timeStyle: 'short', timeZone });
 }
 
 /** Day groups in the order given (newest first): consecutive items of one local day share a group. */
@@ -66,4 +69,6 @@ export function levelName(level: string, t: Translate): string {
 }
 
 /** The CSS class for a level; unknown levels get none. */
-export const levelClass = (level: string): string => (level === 'warn' || level === 'critical' ? level : 'info');
+export function levelClass(level: string): string {
+  return level === 'warn' || level === 'critical' ? level : 'info';
+}
