@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { EventName, EventPayload } from './events.js';
+import type { QueryArgs, QueryCtx, QueryName, QueryResult } from './queries.js';
 import type { UserId } from './ids.js';
 import type { ModuleManifest } from './manifest.js';
 import type { HostServices, ModuleInstance } from './host.js';
@@ -91,6 +92,8 @@ export interface ModuleServer<S = unknown> {
   // keys must equal manifest.jobs[].name
   jobs?: Record<string, (ctx: JobContext<S>) => Promise<void>>;
   routes?: (r: ModuleRouter, host: HostServices) => void;
+  /** Answers for cross-module queries; keys must be in manifest.provides. */
+  answer?: { [Q in QueryName]?: (ctx: QueryCtx, args: QueryArgs<Q>, host: HostServices) => Promise<QueryResult<Q>[]> };
   // keys must be in manifest.subscribes
   on?: { [E in EventName]?: (payload: EventPayload<E>, host: HostServices) => Promise<void> };
   onInstanceChange?: (

@@ -91,6 +91,7 @@ export function createMockHost(manifest: ModuleManifest, opts: { now?: Date; dat
   const host: MockHost = {
     moduleId: manifest.id,
     paths: Object.freeze({ dataDir: opts.dataDir ?? '/tmp/dash-mock-data' }),
+    query: () => Promise.reject(new Error('not implemented')),
     pushed: [],
     published: [],
     notified: [],

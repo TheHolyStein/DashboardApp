@@ -75,6 +75,7 @@ export function createHost(moduleId: ModuleId, deps: HostDeps): HostServices {
   return {
     moduleId,
     paths: Object.freeze({ dataDir: deps.dataDir }),
+    query: () => Promise.reject(new Error('not implemented')),
     http: deps.http(moduleId, deps.manifest),
     store: { ...deps.store(moduleId), db: createModuleDb(deps.db, moduleId) },
     ...(privileged === undefined ? {} : { notifications: privileged }),

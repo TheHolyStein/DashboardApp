@@ -1,5 +1,6 @@
 import type { InstanceId, ModuleId, UserId } from './ids.js';
 import type { EventName, EventPayload } from './events.js';
+import type { QueryAnswer, QueryArgs, QueryName } from './queries.js';
 
 export interface HttpOptions {
   method?: 'GET' | 'HEAD' | 'POST' | 'PUT' | 'DELETE';
@@ -65,6 +66,8 @@ export interface HostServices {
   moduleId: ModuleId;
   /** Read-only filesystem locations of the dashboard. `dataDir` is the data directory (the disk that holds the database and backups). */
   paths: { readonly dataDir: string };
+  /** Asks every provider of query `name` on behalf of user `opts.as`; a failing or slow provider is listed in `failed`. */
+  query<Q extends QueryName>(name: Q, args: QueryArgs<Q>, opts: { as: string }): Promise<QueryAnswer<Q>>;
   http: { fetch<T = unknown>(url: string, opts?: HttpOptions): Promise<HttpResult<T>> };
   store: {
     get<T>(key: string): Promise<T | undefined>;
