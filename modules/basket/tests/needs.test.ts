@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import type { EventPayload } from '@dash/contract';
+import server from '../server/index.js';
 import { as, need, setup, view } from './helpers.js';
 
 const flour = [
@@ -38,13 +40,27 @@ describe('basket needs', () => {
     expect(ticks(host)).toEqual([]);
   });
 
-  it('a tick whose need disappears is dropped on the next view', async () => {
+  it('the household snapshot drops a tick whose need disappeared; GET /view never prunes', async () => {
     const { host, router, needs } = await setup(flour);
     await router.call('POST', '/needs/p1:i1/toggle', { ...as('u1'), body: { done: true } });
     expect(ticks(host)).toEqual(['p1:i1']);
-    needs.list = flour.slice(1);
-    await view(router);
+    needs.list = [];
+    await view(router, 'u2'); // a member whose answer lacks the need (no grant): must not wipe the household's ticks
+    await view(router, 'u1');
+    expect(ticks(host)).toEqual(['p1:i1']);
+    const onChanged = server.on!['query.changed']! as (p: EventPayload<'query.changed'>, h: never) => Promise<void>;
+    needs.fail = true;
+    await onChanged({ name: 'shopping.needs', source: 'recipes' }, host as never);
+    expect(ticks(host)).toEqual(['p1:i1']); // a failing provider prunes nothing
+    needs.fail = false;
+    await onChanged({ name: 'shopping.needs', source: 'recipes' }, host as never);
     expect(ticks(host)).toEqual([]);
+  });
+
+  it('a custom trip covers at most 62 days', async () => {
+    const { router } = await setup();
+    expect((await router.call('PUT', '/trip', { ...as('u1'), body: { preset: 'custom', from: '2026-11-01', to: '2027-01-31' } })).status).toBe(422);
+    expect((await router.call('PUT', '/trip', { ...as('u1'), body: { preset: 'custom', from: '2026-11-01', to: '2026-12-02' } })).status).toBe(204);
   });
 
   it('a failing provider keeps ticks and manual items', async () => {

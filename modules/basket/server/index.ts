@@ -38,6 +38,8 @@ const DoneBody = z.object({ done: z.boolean() });
 const OnBody = z.object({ on: z.boolean() });
 const TripBody = z.object({ preset: z.enum(PRESETS), from: z.string().optional(), to: z.string().optional() });
 
+const MAX_TRIP_DAYS = 62;
+
 type User = Awaited<ReturnType<HostServices['users']>>[number];
 
 function createServer() {
@@ -55,19 +57,21 @@ function createServer() {
     const trip = getTrip(host.store.db, now);
     const range = tripRange(trip, now, tz);
     const { needs, failed } = await fetchNeeds(host, userId, range);
-    // Pruning needs the whole picture: a failing provider or a caller in another zone would drop ticks that are still valid.
+    // Pruning is household-wide, so only the household snapshot does it (as the first admin, in the household zone):
+    // a member without a grant, or in another zone, sees a different answer and would drop ticks that are still valid.
+    // A failing provider also skips it.
     if (prune && failed.length === 0) {
       pruneStale(host.store.db, new Set(needs.map((n) => n.key)), new Set(needs.map((n) => n.groupId)));
     }
     return buildView(host.store.db, trip, range, needs, failed);
   }
 
-  /** Module-wide snapshot: household data only, per the current trip in the household zone. Best effort. */
+  /** Module-wide snapshot: household data only, per the current trip in the household zone. Best effort; prunes stale state. */
   async function pushSnapshot(host: HostServices): Promise<void> {
     try {
       const admin = householdOf(await host.users());
       if (!admin) return;
-      pusherOf().push(null, await viewFor(host, admin.id, safeZone(admin.timeZone), false));
+      pusherOf().push(null, await viewFor(host, admin.id, safeZone(admin.timeZone), true));
     } catch (err) {
       host.log.error('basket: pushing the snapshot failed', { err: String(err) });
     }
@@ -97,31 +101,33 @@ function createServer() {
     },
     routes(r, host) {
       const db = host.store.db;
-      const zoneOf = (tz: string | undefined): string => safeZone(tz);
+      /** The caller's zone, else the household's. */
+      const zoneOf = async (tz: string | undefined): Promise<string> =>
+        tz ? safeZone(tz) : safeZone(householdOf(await host.users())?.timeZone);
 
-      r.get('/view', { level: 'view', query: Tz }, (req) => viewFor(host, req.user.id, zoneOf(req.query.tz), true));
+      r.get('/view', { level: 'view', query: Tz }, async (req) => viewFor(host, req.user.id, await zoneOf(req.query.tz), false));
 
-      r.post('/items', { level: 'edit', body: NewItem }, async (req) => {
+      r.post('/items', { level: 'edit', body: NewItem }, (req) => {
         const id = newId(host.now());
         insertItem(db, { id, name: req.body.name, qty: req.body.qty ?? null, unit: req.body.unit ?? null, note: req.body.note ?? null, sourceKey: null, createdBy: req.user.id }, host.now());
-        await pushSnapshot(host);
+        void pushSnapshot(host); // never blocks the answer (the query can take up to its 2 s timeout)
         return { id };
       });
-      r.patch('/items/:id', { level: 'edit', body: PatchItem }, async (req) => {
+      r.patch('/items/:id', { level: 'edit', body: PatchItem }, (req) => {
         if (!patchItem(db, req.params['id']!, req.body, req.user.id, host.now())) throw new DashError('not_found', 'Item not found');
-        await pushSnapshot(host);
+        void pushSnapshot(host); // never blocks the answer (the query can take up to its 2 s timeout)
         return undefined;
       });
-      r.delete('/items/:id', { level: 'edit' }, async (req) => {
+      r.delete('/items/:id', { level: 'edit' }, (req) => {
         deleteItem(db, req.params['id']!);
-        await pushSnapshot(host);
+        void pushSnapshot(host); // never blocks the answer (the query can take up to its 2 s timeout)
         return undefined;
       });
 
       // The key is a merged row's key or a single need's key; a tick on a row ticks every part (needs and manual items).
       r.post('/needs/:key/toggle', { level: 'edit', body: DoneBody, query: Tz }, async (req) => {
         const trip = getTrip(db, host.now());
-        const { needs } = await fetchNeeds(host, req.user.id, tripRange(trip, host.now(), zoneOf(req.query.tz)));
+        const { needs } = await fetchNeeds(host, req.user.id, tripRange(trip, host.now(), await zoneOf(req.query.tz)));
         const parts = partsOf(db, req.params['key']!, needs);
         if (!parts) throw new DashError('not_found', 'Row not found');
         const now = host.now();
@@ -129,27 +135,30 @@ function createServer() {
           setNeedDone(db, parts.needKeys, req.body.done, req.user.id, now);
           for (const id of parts.itemIds) setItemDone(db, id, req.body.done, req.user.id, now);
         });
-        await pushSnapshot(host);
+        void pushSnapshot(host); // never blocks the answer (the query can take up to its 2 s timeout)
         return undefined;
       });
-      r.post('/groups/:id/toggle', { level: 'edit', body: OnBody }, async (req) => {
+      r.post('/groups/:id/toggle', { level: 'edit', body: OnBody }, (req) => {
         setGroupOn(db, req.params['id']!, req.body.on);
-        await pushSnapshot(host);
+        void pushSnapshot(host); // never blocks the answer (the query can take up to its 2 s timeout)
         return undefined;
       });
 
-      r.put('/trip', { level: 'edit', body: TripBody }, async (req) => {
+      r.put('/trip', { level: 'edit', body: TripBody }, (req) => {
         const { preset, from, to } = req.body;
         if (preset === 'custom' && !(from && to && isDate(from) && isDate(to))) {
           throw new DashError('invalid', 'A custom trip needs from and to dates (YYYY-MM-DD)');
         }
+        if (preset === 'custom' && (Date.parse(to!) - Date.parse(from!)) / 86_400_000 + 1 > MAX_TRIP_DAYS) {
+          throw new DashError('invalid', `A trip covers at most ${MAX_TRIP_DAYS} days`);
+        }
         setTrip(db, { preset, from: preset === 'custom' ? from! : null, to: preset === 'custom' ? to! : null }, host.now());
-        await pushSnapshot(host);
+        void pushSnapshot(host); // never blocks the answer (the query can take up to its 2 s timeout)
         return undefined;
       });
-      r.post('/trip/new', { level: 'edit' }, async () => {
+      r.post('/trip/new', { level: 'edit' }, () => {
         newTrip(db, host.now());
-        await pushSnapshot(host);
+        void pushSnapshot(host); // never blocks the answer (the query can take up to its 2 s timeout)
         return undefined;
       });
     },

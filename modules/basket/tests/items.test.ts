@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { as, need, setup, view } from './helpers.js';
 
 describe('manual items', () => {
@@ -17,7 +17,7 @@ describe('manual items', () => {
     expect((await router.call('DELETE', `/items/${id}`, as('u1'))).status).toBe(204);
     expect((await view(router)).rows).toEqual([]);
     expect((await router.call('PATCH', `/items/${id}`, { ...as('u1'), body: { done: true } })).status).toBe(404);
-    expect(host.pushed.length).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(host.pushed.length).toBeGreaterThan(0));
   });
 
   it('a manual item merges with a matching need and ticking the row ticks both', async () => {
