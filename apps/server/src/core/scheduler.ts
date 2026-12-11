@@ -41,6 +41,7 @@ interface Entry {
   controller?: AbortController;
   /** Clears the run's timeout timers (stop() abandons runs that ignore their signal). */
   clearTimers?: () => void;
+  release?: () => void;
   waiters: Array<() => void>;
 }
 
@@ -204,6 +205,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       active.delete(e);
       delete e.controller;
       delete e.clearTimers;
+      delete e.release;
       if (!stopped && !e.removed) {
         const t = nowMs();
         if (ok) {
@@ -236,6 +238,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       hardTimer = setT(() => finish(false, new Error('job did not stop after timeout')), ABORT_GRACE_MS);
     }, (e.spec.timeoutSec ?? DEFAULT_TIMEOUT_SEC) * 1000);
 
+    e.release = () => finish(false, new Error('job abandoned at shutdown'));
     e.clearTimers = () => {
       clearT(softTimer);
       if (hardTimer !== undefined) clearT(hardTimer);
@@ -438,8 +441,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
         e.controller?.abort(new Error('scheduler stopping'));
       }
     });
-    // Runs that ignored the abort must not keep their timeout timers alive after shutdown.
-    for (const e of runs) e.clearTimers?.();
+    // Runs that ignored the abort are abandoned: release them (timers, running count, active set) so a later start() can reschedule.
+    for (const e of runs) e.release?.();
   }
 
   function status(): ReturnType<Scheduler['status']> {

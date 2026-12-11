@@ -425,4 +425,28 @@ describe('scheduler', () => {
     expect(run.mock.calls.length).toBeGreaterThan(before);
     await sched.stop();
   });
+
+  it('stop() releases runs that ignore abort so start() schedules them again and frees the slot', async () => {
+    let hang = true;
+    const run = vi.fn(async () => {
+      if (hang) await new Promise<void>(() => {}); // ignores the signal, never settles
+    });
+    const other = vi.fn(async () => {});
+    const { sched } = setup({ maxConcurrent: 1 });
+    sched.register(jobModule('m', [{ name: 'j', intervalSec: 10, run }]));
+    sched.register(jobModule('n', [{ name: 'k', intervalSec: 10, run: other }]));
+    sched.start();
+    await sec(30);
+    expect(run).toHaveBeenCalledTimes(1);
+    const before = other.mock.calls.length;
+    const stopping = sched.stop();
+    await sec(6); // past the abort grace
+    await stopping;
+    hang = false;
+    sched.start();
+    await sec(60);
+    expect(run.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(other.mock.calls.length).toBeGreaterThan(before); // the single slot was freed
+    await sched.stop();
+  });
 });
