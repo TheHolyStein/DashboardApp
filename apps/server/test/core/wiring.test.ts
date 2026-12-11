@@ -99,13 +99,13 @@ describe('start()', { timeout: BOOT_TIMEOUT }, () => {
   });
 
   it('production without a secret key file refuses to start and names the path', async () => {
-    const env = envFor({ NODE_ENV: 'production' });
+    const env = envFor({ NODE_ENV: 'production', DASH_PORT: '18787' });
     const keyFile = join(env['DASH_CONFIG_DIR'] as string, 'secret.key');
     await expect(start(env, { logger: false })).rejects.toThrow(keyFile);
   });
 
   it('production with a key file that is group/world readable refuses to start', async () => {
-    const env = envFor({ NODE_ENV: 'production' });
+    const env = envFor({ NODE_ENV: 'production', DASH_PORT: '18787' });
     const keyFile = join(mkdtempSync(join(tmpdir(), 'dash-key-')), 'secret.key');
     writeFileSync(keyFile, Buffer.alloc(32, 7), { mode: 0o666 });
     await expect(start({ ...env, DASH_SECRET_KEY_FILE: keyFile }, { logger: false })).rejects.toThrow(keyFile);

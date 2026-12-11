@@ -66,6 +66,8 @@ describe('app', () => {
     });
     expect(c.configDir).toBe(join('./.data', 'config'));
     expect(c.secretKeyFile).toBe(join('./.data/config', 'secret.key'));
+    expect(() => loadConfig({ NODE_ENV: 'production', DASH_PORT: '0' })).toThrow(/DASH_PORT=0/);
+    expect(loadConfig({ NODE_ENV: 'test', DASH_PORT: '0' }).port).toBe(0);
     expect(() => loadConfig({ DASH_PORT: 'abc', NODE_ENV: 'weird', DASH_HOST: '0.0.0.0' })).toThrow(
       /DASH_PORT[\s\S]*NODE_ENV[\s\S]*DASH_HOST/,
     );

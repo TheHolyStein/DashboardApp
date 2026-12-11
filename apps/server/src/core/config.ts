@@ -27,6 +27,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     problems.push(`DASH_HOST must be 127.0.0.1 (the server binds loopback only; got "${env.DASH_HOST}")`);
   }
 
+  if (nodeEnv === 'production' && port === 0) {
+    problems.push('DASH_PORT=0 (random port) is not allowed in production: the base URL and the reverse proxy need a fixed port');
+  }
+
   let baseUrl = `http://127.0.0.1:${port}`;
   if (env.DASH_BASE_URL !== undefined && env.DASH_BASE_URL !== '') {
     try {

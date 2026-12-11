@@ -88,8 +88,11 @@ export async function start(env: NodeJS.ProcessEnv = process.env, opts: StartOpt
       (closing ??= (async () => {
         if (timer) clearTimeout(timer);
         try {
-          await running.scheduler.stop();
-          await live.close(); // closes streams (preClose hook) and stops accepting
+          try {
+            await running.scheduler.stop();
+          } finally {
+            await live.close(); // closes streams (preClose hook) and stops accepting
+          }
         } finally {
           try {
             await running.teardown();

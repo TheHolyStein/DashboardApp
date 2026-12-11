@@ -322,7 +322,7 @@ describe('live stream', () => {
     expect(ok.snapshots().length).toBe(0);
   });
 
-  it('no ping timer is left running when the replay already closed the connection', async () => {
+  it('no ping timer is left running when the replay already closed the connection', () => {
     const slow = createStream({
       auth,
       snapshots: snaps,

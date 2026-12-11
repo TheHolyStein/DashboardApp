@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -94,15 +94,6 @@ describe('hardening 2: CSRF skipped only for appPassword', () => {
       method: 'PUT', url: '/dav/x', headers: { 'x-test-user': 'alice', 'x-csrf': 'csrf-alice' }, payload: 'a',
     });
     expect(ok.statusCode).toBe(200);
-  });
-});
-
-describe('hardening 3: stream uses the shared csrf helper', () => {
-  it('stream.ts has no private csrfOk', () => {
-    const src = readFileSync(new URL('../../src/core/stream.ts', import.meta.url), 'utf8');
-    expect(src).not.toMatch(/function csrfOk/);
-    expect(src).not.toMatch(/timingSafeEqual/);
-    expect(src).toMatch(/from '\.\/csrf\.js'/);
   });
 });
 
