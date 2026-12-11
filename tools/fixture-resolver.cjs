@@ -5,7 +5,8 @@ const path = require('node:path');
 module.exports = {
   interfaceVersion: 2,
   resolve(source, file) {
-    if (!file.includes(`${path.sep}tools${path.sep}lint-fixtures${path.sep}`)) return { found: false };
+    if (!file.includes(`${path.sep}tools${path.sep}lint-fixtures${path.sep}`))
+      return { found: false };
     if (!source.startsWith('.')) return { found: false };
     return { found: true, path: path.resolve(path.dirname(file), source) };
   },

@@ -72,7 +72,7 @@ All `pre*` hooks run `pnpm gen`, so registries exist before lint/typecheck/test/
 
 ### Registry generation (`tools/gen-registry.ts`)
 - Scans `modules/*` and `themes/*` (skips `_*` and non-dirs), reads `package.json` only, never imports module code.
-- Rules (exit 1 with messages): package name must start `@dash/module-` / `@dash/theme-`; id = rest; folder name == id; no duplicate ids. `ID_RE = /^[a-z][a-z0-9-]{1,31}$/` (test asserts equal to contract's).
+- Rules (exit 1 with messages): package name must start `@dash/module-` / `@dash/theme-`; id = rest; folder name == id and matches `ID_RE`; no duplicate ids; module needs `manifest.ts`, `server/index.ts`, `client/index.ts`, theme needs `theme.ts`. `ID_RE = /^[a-z][a-z0-9-]{1,31}$/` (test asserts equal to contract's).
 - Theme display name from `package.json` `dash.name`, else id.
 - Writes (gitignored, header "GENERATED ... Do not edit"):
   - `apps/server/src/generated/modules.ts`: `serverModules: Array<() => Promise<{default: ModuleServer}>>` importing `modules/<id>/server/index.js`.
@@ -81,19 +81,19 @@ All `pre*` hooks run `pnpm gen`, so registries exist before lint/typecheck/test/
 - Programmatic: `generate(rootDir): {exitCode: 0|1, messages}`.
 
 ### Scaffolding
-- `pnpm new:module <id>` / `pnpm new:theme <id>`: validates `ID_RE`, refuses if `modules|themes/<id>` exists, `cpSync` of `tools/templates/<kind>`, replaces in all non-binary files `__ID__`, `__NAME__` (title-cased id), `__TABLE_PREFIX__` (`m_<id_>_`), runs `generate`. Prints "next: run `pnpm install`" (needed to link the package).
+- `pnpm new:module <id>` / `pnpm new:theme <id>`: validates `ID_RE`, refuses if `modules|themes/<id>` exists, `cpSync` of `tools/templates/<kind>`, replaces in all non-binary files `__ID__`, `__NAME__` (title-cased id), `__TABLE_PREFIX__` (`m_<id_>_`), runs `generate` (on failure removes the new folder). Prints "next: run `pnpm install`" (needed to link the package).
 - Folders starting `_` are ignored by the generator.
 
 ### ESLint (`eslint.config.js`)
 - Ignores: node_modules, dist, .data, .svelte-kit, coverage, playwright-report, `.superpowers`, `.claude`, `generated`, `tools/templates`.
-- `boundaries/element-types` (default disallow), element types (first match wins): `app` (apps/*), `contract`, `module-kit`, `ui` (other packages/*), `module` (modules/*, capture id), `theme-test` (themes/*/tests, themes/*/vitest.config.ts), `theme` (themes/*).
+- `boundaries/dependencies` (new object syntax, default disallow), element types (first match wins): `app` (apps/*), `contract`, `module-kit-test` (packages/module-kit/test), `module-kit`, `ui` (other packages/*), `module` (modules/*, capture id), `theme-test` (themes/*/tests, themes/*/vitest.config.ts), `theme` (themes/*).
   - app -> app, contract, module-kit, ui, module, theme
   - contract -> contract; module-kit -> module-kit, contract; ui -> ui, contract
   - module -> contract, module-kit, ui, same-id module only
   - theme -> contract, ui, same-id theme only
   - theme-test -> contract, ui, module-kit, same-id theme
-  - `*.test.ts` ignored by the plugin (`boundaries/ignore`).
-- `modules/*/server/**/*.ts`: `no-restricted-syntax` bans `Date.now()` and `new Date()` with no args ("use host.now()").
+  - module-kit-test -> module-kit, contract, ui, theme (kit self-tests use the default theme). Test files are NOT exempt: module tests are boundary-checked.
+- `modules/*/server/**/*.ts`: `no-restricted-syntax` bans any `Date.now` reference (also `Date['now']`), `new Date()` with no args, `Date()`, and `globalThis.Date` ("use host.now()").
 - Svelte: `@typescript-eslint/no-unused-vars` replaces base rule (fixes function-type param names).
 - Resolvers: `eslint-import-resolver-typescript` + `tools/fixture-resolver.cjs`.
 - Fixture elements in config stand in for module `aaa`/theme `aaa` files; edit both config and fixtures together.

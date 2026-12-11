@@ -45,7 +45,7 @@ Each work item has its own branch and may modify only the listed paths. Touching
 | Command | Does |
 |---|---|
 | `pnpm dev` | server + web in watch mode against `./.data` |
-| `pnpm check` | lint + typecheck + unit tests + contract suites + bundle budget |
+| `pnpm check` | lint + typecheck + unit tests (module contract suites run inside the tests); no bundle-budget or prettier check yet |
 | `pnpm test` | unit tests only |
 | `pnpm --filter @dash/module-<id> test` | one module's tests |
 | `pnpm build` | production build of server and web |
