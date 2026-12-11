@@ -1,45 +1,29 @@
 <script lang="ts">
+  // The detail pane shows one recipe (`id` param); without one it lists today's meals.
+  import { untrack } from 'svelte';
   import type { DetailProps } from '@dash/contract';
-  import { Button, serial } from '@dash/ui';
+  import { Button, Empty } from '@dash/ui';
+  import RecipeView from './RecipeView.svelte';
+  import { RecipesStore, type Slot } from './store.svelte.js';
 
-  let { data, level, isOwner, t, api, close }: DetailProps<{ value: number; label: string }> = $props();
+  type Snapshot = { today: Array<{ slot: Slot; title: string; recipeId: string }> };
+  let { data, api, t, locale, params, close }: DetailProps<Snapshot> = $props();
 
-  let text = $state('');
-  let busy = $state(false);
-  let failed = $state(false);
-
-  // serial(): clicks run one after another, so a list that is read-modified-written never loses an update.
-  const add = serial(async (label: string): Promise<void> => {
-    busy = true;
-    failed = false;
-    try {
-      await api.post('/items', { label });
-      text = '';
-    } catch {
-      failed = true; // a svelte:boundary does not catch async errors: handle your own rejections
-    } finally {
-      busy = false;
-    }
+  const store = new RecipesStore(untrack(() => api));
+  const id = $derived(params['id'] ?? '');
+  $effect(() => {
+    if (id !== '') void store.loadTags();
   });
 </script>
 
 <section>
-  <h2>{t('m.recipes.detail', 'Recipes detail')}</h2>
-  {#if data}
-    <p>{data.label}</p>
-    <p><span data-value>{data.value}</span></p>
+  {#if id !== ''}
+    <RecipeView {api} {id} {t} {locale} tags={store.tags} canEdit={false} />
+  {:else if data && data.today.length > 0}
+    <h2>{t('module.recipes.planned', 'Planned today')}</h2>
+    <ul>{#each data.today as m (m.recipeId + m.slot)}<li data-user>{m.title}</li>{/each}</ul>
+  {:else}
+    <Empty text={t('module.recipes.nothing', 'Nothing planned today')} />
   {/if}
-  {#if level === 'edit' && isOwner}
-    <form
-      onsubmit={(e) => {
-        e.preventDefault();
-        void add(text);
-      }}
-    >
-      <label>{t('m.recipes.label', 'Label')}<input bind:value={text} maxlength="80" required data-edit /></label>
-      <Button type="submit" {busy} data-edit>{t('m.recipes.add', 'Add')}</Button>
-    </form>
-    {#if failed}<p role="alert">{t('m.recipes.failed', 'Could not save.')}</p>{/if}
-  {/if}
-  <Button onclick={() => close()}>{t('m.recipes.close', 'Close')}</Button>
+  <Button onclick={() => close()}>{t('module.recipes.close', 'Close')}</Button>
 </section>

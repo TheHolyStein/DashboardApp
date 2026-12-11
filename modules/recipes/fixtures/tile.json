@@ -1,1 +1,1 @@
-{ "value": 42, "label": "Example" }
+{ "today": [ { "slot": "lunch", "title": "Lentil soup", "recipeId": "r1" }, { "slot": "dinner", "title": "Lasagne", "recipeId": "r2" } ] }

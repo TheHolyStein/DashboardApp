@@ -1,30 +1,39 @@
 <script lang="ts">
   import type { TileProps } from '@dash/contract';
+  import type { Slot } from './store.svelte.js';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
+  type Snapshot = { today: Array<{ slot: Slot; title: string; recipeId: string }> };
+  let { data, stale, t }: TileProps<Snapshot> = $props();
 
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
-  const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  const SLOT_LABEL: Record<Slot, [string, string]> = {
+    breakfast: ['module.recipes.slot.breakfast', 'Breakfast'],
+    lunch: ['module.recipes.slot.lunch', 'Lunch'],
+    snack: ['module.recipes.slot.snack', 'Snack'],
+    dinner: ['module.recipes.slot.dinner', 'Dinner'],
+  };
 </script>
 
 <section class:stale>
-  <h3>{t('m.recipes.title', 'Recipes')}</h3>
-  {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
+  <h3>{t('module.recipes.planned', 'Planned today')}</h3>
+  {#if !data}
+    <p>{t('module.recipes.loading', 'Loading')}</p>
+  {:else if data.today.length === 0}
+    <p>{t('module.recipes.nothing', 'Nothing planned today')}</p>
   {:else}
-    <p>{t('m.recipes.loading', 'Loading')}</p>
+    <ul>
+      {#each data.today as m (m.recipeId + m.slot)}
+        <li><span class="slot">{t(SLOT_LABEL[m.slot][0], SLOT_LABEL[m.slot][1])}</span> <span data-user>{m.title}</span></li>
+      {/each}
+    </ul>
   {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.recipes.edit', 'Edit')}</button>
-  {/if}
+  <a class="open" href="?p=recipes&pp.view=plan">{t('module.recipes.open', 'Open recipes')}</a>
 </section>
+
+<style>
+  section { display: grid; gap: 0.35rem; align-content: start; }
+  h3, p { margin: 0; }
+  ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; }
+  .slot { color: var(--db-muted, #4a5260); font-size: 0.85em; }
+  .open { color: var(--db-fg, #15181d); display: inline-flex; align-items: center; min-height: 44px; }
+  .open:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
+</style>
