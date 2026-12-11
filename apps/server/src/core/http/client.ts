@@ -219,12 +219,21 @@ export function createHttp(moduleId: ModuleId, manifest: ModuleManifest, deps: H
       const addrs = await resolveAll(deps.lookup, urlHostname(url));
       assertLive(st);
       checkAddresses(rule, addrs.map((a) => a.address));
-      const chosen = addrs[0]!;
-      const res = await requestOnce(
-        { url, method: hopMethod, headers, body, address: chosen.address, family: chosen.family },
-        deps,
-        st,
-      );
+      // Every address passed the guard; try them in order and fall back only on connection-level failure.
+      let res: http.IncomingMessage | undefined;
+      for (let i = 0; res === undefined; i++) {
+        const chosen = addrs[i]!;
+        try {
+          res = await requestOnce(
+            { url, method: hopMethod, headers, body, address: chosen.address, family: chosen.family },
+            deps,
+            st,
+          );
+        } catch (e) {
+          assertLive(st);
+          if (i + 1 >= addrs.length) throw e;
+        }
+      }
       assertLive(st);
       const status = res.statusCode ?? 0;
       const location = res.headers.location;

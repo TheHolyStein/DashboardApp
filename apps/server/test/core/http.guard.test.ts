@@ -63,6 +63,27 @@ describe('host.http guard', () => {
     for (const [ip, cls] of cases) expect(classifyAddress(ip), ip).toBe(cls);
   });
 
+  it('classifyAddress treats leading-zero IPv4 and IPv6 special ranges as non-public', () => {
+    for (const ip of ['010.0.0.1', '8.08.8.8', '01.2.3.4']) expect(classifyAddress(ip), ip).toBe('reserved');
+    for (const ip of ['2001::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '100::1', '2001:10::1', '2001:2::1', '2001:1ff::1']) {
+      expect(classifyAddress(ip), ip).toBe('reserved');
+    }
+    expect(classifyAddress('2001:4860:4860::8888')).toBe('public');
+    expect(classifyAddress('2001:200::1')).toBe('public');
+  });
+
+  it('falls back to the next resolved address when the first refuses the connection', async () => {
+    srv = await startServer((_q, res) => res.end('{"ok":true}'));
+    const live = srv.port;
+    const e = makeHttp({
+      outbound: [{ kind: 'publicUrl' }],
+      dns: { 'multi.example': ['93.184.216.34', '93.184.216.35'] },
+      portFor: (a) => (a === '93.184.216.34' ? 1 : live),
+    });
+    const r = await e.http.fetch<{ ok: boolean }>('http://multi.example/x', { rule: 'publicUrl' });
+    expect(r.data).toEqual({ ok: true });
+  });
+
   it('publicUrl whose DNS returns public then private (rebinding) → forbidden', async () => {
     const e = makeHttp({ outbound: [{ kind: 'publicUrl' }], dns: { 'rebind.example': ['93.184.216.34', '10.0.0.5'] } });
     await expect(e.http.fetch('http://rebind.example/', { rule: 'publicUrl' })).rejects.toMatchObject(forbidden);
