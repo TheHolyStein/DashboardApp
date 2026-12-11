@@ -17,6 +17,14 @@ export interface Extracted {
 
 /** Pure: a page's HTML to a recipe draft. JSON-LD first, then microdata, then only the title and `og:image`. Never throws on bad markup. */
 export function extractRecipe(html: string, baseUrl: string): Extracted {
+  try {
+    return extract(html, baseUrl);
+  } catch {
+    return { draft: {}, imageSrc: null, keywords: [], warnings: ['parse-error'] };
+  }
+}
+
+function extract(html: string, baseUrl: string): Extracted {
   const scan = scanHtml(html);
   const { recipe: ld, warnings } = recipeFromJsonLd(scan.ldBlocks);
   const recipe = ld ?? scan.microdataRecipe;

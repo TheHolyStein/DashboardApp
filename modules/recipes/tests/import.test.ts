@@ -110,6 +110,50 @@ describe('extractRecipe', () => {
   });
 });
 
+describe('hostile pages', () => {
+  const ld = (o: unknown): string => `<script type="application/ld+json">${JSON.stringify(o)}</script>`;
+
+  const script = (json: string): string => `<script type="application/ld+json">${json}</script>`;
+
+  it('deeply nested JSON-LD gives a draft, not a crash', () => {
+    const nested = `${'{"name":'.repeat(10_000)}"x"${'}'.repeat(10_000)}`;
+    const t = Date.now();
+    const r = extractRecipe(`${script(`{"@type":"Recipe","name":${nested},"recipeIngredient":["1 egg"]}`)}<title>T</title>`, BASE);
+    expect(Date.now() - t).toBeLessThan(1000);
+    expect(r.draft.title).toBe('T'); // the nested name is dropped, the page title stands in
+  });
+
+  it('deeply nested @graph does not overflow', () => {
+    const json = `${'{"@graph":['.repeat(5000)}{"@type":"Recipe","name":"deep"}${']}'.repeat(5000)}`;
+    expect(() => extractRecipe(script(json), BASE)).not.toThrow();
+  });
+
+  it('50k nested elements with text stay fast', () => {
+    const html = `<div itemscope itemtype="https://schema.org/Recipe">${'x<div>'.repeat(50_000)}`;
+    const t = Date.now();
+    extractRecipe(html, BASE);
+    expect(Date.now() - t).toBeLessThan(1000);
+  });
+
+  it('a million ingredients are cut before sanitising', () => {
+    const html = ld({ '@type': 'Recipe', name: 'big', recipeIngredient: Array.from({ length: 1_000_000 }, () => '1 egg'), recipeInstructions: Array.from({ length: 100_000 }, () => 'Stir.'), keywords: Array.from({ length: 100_000 }, (_, i) => `k${i}`) });
+    const t = Date.now();
+    const r = extractRecipe(html, BASE);
+    expect(Date.now() - t).toBeLessThan(1000);
+    expect(r.draft.ingredients).toHaveLength(200);
+    expect(r.draft.steps).toHaveLength(100);
+    expect(r.keywords.length).toBeLessThanOrEqual(20);
+  });
+
+  it('ingredients carry parsed fields', () => {
+    const r = extractRecipe(ld({ '@type': 'Recipe', name: 'p', recipeIngredient: ['2-3 cloves garlic, minced', 'salt to taste'] }), BASE);
+    expect(r.draft.ingredients).toEqual([
+      { raw: '2-3 cloves garlic, minced', qty: 2, qtyMax: 3, unit: 'clove', name: 'garlic', note: 'minced', category: expect.any(String) as string },
+      { raw: 'salt to taste', qty: null, qtyMax: null, unit: null, name: 'salt to taste', note: null, category: expect.any(String) as string },
+    ]);
+  });
+});
+
 describe('POST /import', () => {
   const call = async (url: string, prep: (h: Awaited<ReturnType<typeof setup>>['host']) => void) => {
     const { host, router } = await setup();
@@ -154,6 +198,31 @@ describe('POST /import', () => {
     expect(res.status).toBe(200);
     expect((body['draft'] as Record<string, unknown>)['title']).toBe('A page & more');
     expect(body['warnings']).toContain('no-structured-data');
+  });
+
+  it('refuses a page that is not HTML', async () => {
+    const { res, body } = await call('https://kitchen.example.com/r/1', (h) => h.respond(/.*/, { data: '{}', headers: { 'Content-Type': 'application/json' } }));
+    expect(res.status).toBe(422);
+    expect((body['error'] as { details: unknown }).details).toEqual({ reason: 'not-html' });
+  });
+
+  it('asks for HTML', async () => {
+    const { host } = await call('https://kitchen.example.com/r/1', (h) => h.respond(/.*/, { data: fixture('none') }));
+    expect(host.requests[0]?.opts?.headers?.['Accept']).toContain('text/html');
+  });
+
+  it('refuses an SVG image and an oversized-pixel image, keeping the draft', async () => {
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
+    const huge = await sharp({ create: { width: 7000, height: 7000, channels: 3, background: '#000' } }).png().toBuffer();
+    for (const bytes of [svg, new Uint8Array(huge)]) {
+      const { res, body } = await call('https://kitchen.example.com/r/1', (h) => {
+        h.respond('https://kitchen.example.com/r/1', { data: fixture('jsonld-simple') });
+        h.respond(/soup\.png/, { data: bytes });
+      });
+      expect(res.status).toBe(200);
+      expect(body['warnings']).toContain('image-failed');
+      expect((body['draft'] as Record<string, unknown>)['imageBlob']).toBeUndefined();
+    }
   });
 
   it('a failing fetch is 502 upstream, never 500', async () => {

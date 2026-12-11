@@ -1,5 +1,8 @@
 import { Parser } from 'htmlparser2';
 
+const MAX_DEPTH = 200; // deeper elements are ignored for microdata
+const MAX_TEXT = 20_000;
+
 type Obj = Record<string, unknown>;
 export interface Scan {
   ldBlocks: string[];
@@ -26,6 +29,7 @@ export function scanHtml(html: string): Scan {
   const scan: Scan = { ldBlocks: [], title: '', og: {}, microdataRecipe: null };
   const stack: Open[] = [];
   const scopes: Obj[] = [];
+  const propFrames: Open[] = []; // open itemprop elements only: text is collected for these, not for every open element
   let ld: string | null = null;
   let inTitle = false;
 
@@ -38,9 +42,10 @@ export function scanHtml(html: string): Scan {
           const key = a['property'] ?? a['name'];
           if (key && a['content'] !== undefined && /^og:/i.test(key) && scan.og[key.toLowerCase()] === undefined) scan.og[key.toLowerCase()] = a['content'];
         }
-        const prop = a['itemprop']?.trim().split(/\s+/)[0] ?? null;
+        const deep = stack.length >= MAX_DEPTH;
+        const prop = deep ? null : (a['itemprop']?.trim().split(/\s+/)[0] ?? null);
         let scope: Obj | null = null;
-        if (a['itemscope'] !== undefined) {
+        if (!deep && a['itemscope'] !== undefined) {
           const type = (a['itemtype'] ?? '').trim().split(/\s+/)[0]?.replace(/\/+$/, '') ?? '';
           scope = type ? { '@type': type.slice(type.lastIndexOf('/') + 1) } : {};
           const parent = scopes.at(-1);
@@ -56,12 +61,14 @@ export function scanHtml(html: string): Scan {
           else if (name === 'a' || name === 'link') value = a['href'] ?? a['content'] ?? null;
           else value = a['content'] ?? null;
         }
-        stack.push({ prop, scope, text: '', value });
+        const frame: Open = { prop, scope, text: '', value };
+        stack.push(frame);
+        if (prop && !scope) propFrames.push(frame);
       },
       ontext(data) {
         if (ld !== null) ld += data;
         if (inTitle) scan.title += data;
-        for (const open of stack) if (open.prop && !open.scope) open.text += data;
+        for (const open of propFrames) if (open.text.length < MAX_TEXT) open.text += data;
       },
       onclosetag(name) {
         if (name === 'script' && ld !== null) {
@@ -72,6 +79,7 @@ export function scanHtml(html: string): Scan {
         const open = stack.pop();
         if (!open) return;
         if (open.scope) scopes.pop();
+        if (propFrames.at(-1) === open) propFrames.pop();
         const parent = scopes.at(-1);
         if (open.prop && !open.scope && parent) put(parent, open.prop, open.value ?? open.text);
       },

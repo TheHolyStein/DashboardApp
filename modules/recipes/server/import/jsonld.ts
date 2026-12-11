@@ -1,3 +1,4 @@
+import { guessCategory, parseIngredient } from '@dash/module-kit/food';
 import type { Nutrition, RecipeInput } from '../recipes.js';
 import { cleanText, safeHttpUrl } from './clean.js';
 import { parseIsoDuration } from './duration.js';
@@ -13,16 +14,20 @@ export interface Mapped {
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 const list = (v: unknown): unknown[] => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
 const MAX_ITEMS = 200;
+const MAX_KEYWORDS = 50;
 const MAX_STEPS = 100; // RecipeInput allows at most 100 steps
-const MAX_DEPTH = 6;
+const MAX_DEPTH = 8;
 
 /** The text of a schema.org value: a string, a number, or an object with name/text/@value. */
-function str(v: unknown): string {
+function str(v: unknown, depth = 0): string {
   if (typeof v === 'string') return v;
   if (typeof v === 'number') return String(v);
-  if (isObj(v)) return str(v['text'] ?? v['name'] ?? v['@value']);
+  if (depth < MAX_DEPTH && isObj(v)) return str(v['text'] ?? v['name'] ?? v['@value'], depth + 1);
   return '';
 }
+
+/** Plain text of `v`, cut to `max`; the input is truncated first so a huge string never reaches the sanitiser. */
+const clip = (v: unknown, max: number): string => cleanText(str(v).slice(0, max * 4), max);
 
 function isRecipe(o: Obj): boolean {
   return list(o['@type']).some((t) => typeof t === 'string' && /(?:^|[/#:])Recipe$/i.test(t));
@@ -32,7 +37,7 @@ function isRecipe(o: Obj): boolean {
 export function findRecipe(value: unknown, depth = 0): Obj | null {
   if (depth > MAX_DEPTH) return null;
   if (Array.isArray(value)) {
-    for (const v of value) {
+    for (const v of value.slice(0, MAX_ITEMS)) {
       const r = findRecipe(v, depth + 1);
       if (r) return r;
     }
@@ -94,20 +99,20 @@ function mapNutrition(v: unknown): Nutrition | null {
 
 function mapSteps(v: unknown, section: string | null, out: Array<{ section: string | null; text: string }>, depth = 0): void {
   if (depth > MAX_DEPTH) return;
-  for (const item of list(v)) {
+  for (const item of list(v).slice(0, MAX_STEPS)) {
     if (out.length >= MAX_STEPS) return;
     if (typeof item === 'string') {
-      for (const line of item.split(/\r?\n|<br\s*\/?>/i)) {
-        const text = cleanText(line, 4000);
+      for (const line of item.slice(0, 4000 * MAX_STEPS).split(/\r?\n|<br\s*\/?>/i).slice(0, MAX_STEPS)) {
+        const text = clip(line, 4000);
         if (text && out.length < MAX_STEPS) out.push({ section, text });
       }
     } else if (isObj(item)) {
       const nested = item['itemListElement'];
       if (nested !== undefined && !isObj(item['text'])) {
-        const name = cleanText(str(item['name']), 100);
+        const name = clip(item['name'], 100);
         mapSteps(nested, name || section, out, depth + 1);
       } else {
-        const text = cleanText(str(item['text']) || str(item['name']), 4000);
+        const text = clip(str(item['text']) || str(item['name']), 4000);
         if (text) out.push({ section, text });
       }
     }
@@ -115,7 +120,7 @@ function mapSteps(v: unknown, section: string | null, out: Array<{ section: stri
 }
 
 function imageOf(v: unknown): string | null {
-  for (const item of list(v)) {
+  for (const item of list(v).slice(0, 10)) {
     if (typeof item === 'string' && item.trim()) return item;
     if (isObj(item)) {
       const u = str(item['url'] ?? item['contentUrl'] ?? item['@id']);
@@ -128,7 +133,7 @@ function imageOf(v: unknown): string | null {
 function keywordsOf(o: Obj): string[] {
   const words: string[] = [];
   for (const key of ['keywords', 'recipeCategory', 'recipeCuisine']) {
-    for (const v of list(o[key])) for (const part of str(v).split(',')) words.push(cleanText(part, 50));
+    for (const v of list(o[key]).slice(0, MAX_KEYWORDS)) for (const part of str(v).slice(0, 1000).split(',').slice(0, MAX_KEYWORDS)) words.push(clip(part, 50));
   }
   const seen = new Set<string>();
   return words.filter((w) => w && !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase())).slice(0, 20);
@@ -137,9 +142,9 @@ function keywordsOf(o: Obj): string[] {
 /** Maps a schema.org Recipe object (from JSON-LD or microdata) to a draft; all text becomes plain text within the input limits. */
 export function mapRecipe(o: Obj, baseUrl: string): Mapped {
   const draft: Draft = {};
-  const title = cleanText(str(o['name']), 200);
+  const title = clip(o['name'], 200);
   if (title) draft.title = title;
-  const description = cleanText(str(o['description']), 5000);
+  const description = clip(o['description'], 5000);
   if (description) draft.description = description;
 
   const servings = number(list(o['recipeYield']).map(str).find((s) => /\d/.test(s)));
@@ -153,9 +158,19 @@ export function mapRecipe(o: Obj, baseUrl: string): Mapped {
   if (cook !== null) draft.cookMin = cook;
 
   const ingredients: NonNullable<Draft['ingredients']> = [];
-  for (const v of list(o['recipeIngredient'] ?? o['ingredients'])) {
-    const raw = cleanText(str(v), 300);
-    if (raw && ingredients.length < MAX_ITEMS) ingredients.push({ raw });
+  for (const v of list(o['recipeIngredient'] ?? o['ingredients']).slice(0, MAX_ITEMS)) {
+    const raw = clip(v, 300);
+    if (!raw) continue;
+    const p = parseIngredient(raw);
+    ingredients.push({
+      raw,
+      qty: p.qty,
+      qtyMax: p.qtyMax,
+      unit: p.unit,
+      name: p.name.slice(0, 200),
+      note: p.note ? p.note.slice(0, 200) : null,
+      category: guessCategory(p.name),
+    });
   }
   if (ingredients.length > 0) draft.ingredients = ingredients;
 
