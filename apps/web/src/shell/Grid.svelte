@@ -36,7 +36,7 @@
 
 <script lang="ts">
   import { clientModules } from '../generated/modules.js';
-  import { createGridController, toGridItems, type Layout, type ModuleRegistry } from '../lib/grid.js';
+  import { createGridController, isNudgeKey, toGridItems, type Layout, type ModuleRegistry } from '../lib/grid.js';
   import { t } from '../lib/i18n.js';
   import { pages, type Page } from '../lib/pages.svelte.js';
   import { session } from '../lib/session.svelte.js';
@@ -97,6 +97,30 @@
     };
   });
 
+  let announcement = $state('');
+
+  /** Edit mode: arrow keys move the focused tile by one cell, Shift+arrows resize it (Alt+arrows also move). */
+  function onKeydown(e: KeyboardEvent): void {
+    if (!editable || !ctl || !isNudgeKey(e.key) || e.ctrlKey || e.metaKey) return;
+    const target = e.target as HTMLElement | null;
+    if (!target || target.closest('input, textarea, select, [contenteditable="true"], dialog')) return;
+    const id = target.closest<HTMLElement>('[data-item-id]')?.dataset.itemId;
+    const inst = page.instances.find((i) => i.id === id);
+    if (!id || !inst) return;
+    e.preventDefault();
+    const next = ctl.nudge(id, e.key, e.shiftKey);
+    if (!next) return;
+    const entry = modules[inst.moduleId];
+    const title = entry ? t(`module.${entry.manifest.id}.name`, entry.manifest.name) : inst.moduleId;
+    announcement = e.shiftKey
+      ? t('grid.resized', '{title} resized to {w} by {h}', { title, w: next.w, h: next.h })
+      : t('grid.moved', '{title} moved to column {x}, row {y}', { title, x: next.x + 1, y: next.y + 1 });
+  }
+
+  $effect(() => {
+    if (!editable) announcement = '';
+  });
+
   $effect(() => {
     ctl?.setEditable(editable);
   });
@@ -118,7 +142,12 @@
     <button type="button" onclick={() => attempt++}>{t('grid.retry', 'Retry')}</button>
   </div>
 {/if}
-<div class="grid-stack grid" class:editable bind:this={root} data-editable={editable}>
+<div class="sr-only" role="status" aria-live="polite" data-part="grid-announce">{announcement}</div>
+{#if editable}
+  <p class="sr-only">{t('grid.keyHelp', 'Focus a tile, then use the arrow keys to move it and Shift plus arrow keys to resize it.')}</p>
+{/if}
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="grid-stack grid" class:editable bind:this={root} data-editable={editable} onkeydown={onKeydown}>
   {#each items as item (item.id)}
     {@const inst = page.instances.find((i) => i.id === item.id)}
     <div
@@ -146,5 +175,7 @@
 <style>
   .load-error { padding: 1rem; color: var(--db-crit, #b3261e); }
     .grid :global(.grid-stack-item-content) { inset: 0; overflow: hidden; border-radius: var(--db-radius, 8px); }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  .editable :global(.grid-stack-item:focus-within > .grid-stack-item-content) { outline: 3px solid var(--db-focus, #1f5fd1); }
   .editable :global(.grid-stack-item-content) { outline: 2px dashed var(--db-focus, #1f5fd1); outline-offset: -2px; cursor: grab; }
 </style>

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, waitFor } from '@testing-library/svelte';
 import {
   clampLayout,
@@ -6,6 +6,7 @@ import {
   detectSwipe,
   firstFreeSlot,
   fromGridItems,
+  nudgeLayout,
   sortForMobile,
   toGridItems,
 } from '../../src/lib/grid.js';
@@ -68,6 +69,28 @@ describe('grid.ts', () => {
   });
 });
 
+describe('nudgeLayout', () => {
+  const at = { x: 4, y: 2, w: 3, h: 2 };
+  it('arrows move by one cell', () => {
+    expect(nudgeLayout(at, 'ArrowRight', false, limits)).toEqual({ x: 5, y: 2, w: 3, h: 2 });
+    expect(nudgeLayout(at, 'ArrowLeft', false, limits)).toEqual({ x: 3, y: 2, w: 3, h: 2 });
+    expect(nudgeLayout(at, 'ArrowDown', false, limits)).toEqual({ x: 4, y: 3, w: 3, h: 2 });
+    expect(nudgeLayout(at, 'ArrowUp', false, limits)).toEqual({ x: 4, y: 1, w: 3, h: 2 });
+  });
+  it('shift+arrows resize, within the limits', () => {
+    expect(nudgeLayout(at, 'ArrowRight', true, limits)).toEqual({ x: 4, y: 2, w: 4, h: 2 });
+    expect(nudgeLayout(at, 'ArrowDown', true, limits)).toEqual({ x: 4, y: 2, w: 3, h: 3 });
+    expect(nudgeLayout({ ...at, w: 2 }, 'ArrowLeft', true, limits).w).toBe(2);
+    expect(nudgeLayout({ ...at, h: 4 }, 'ArrowDown', true, limits).h).toBe(4);
+  });
+  it('never leaves the grid', () => {
+    expect(nudgeLayout({ x: 0, y: 0, w: 3, h: 2 }, 'ArrowLeft', false, limits)).toEqual({ x: 0, y: 0, w: 3, h: 2 });
+    expect(nudgeLayout({ x: 0, y: 0, w: 3, h: 2 }, 'ArrowUp', false, limits).y).toBe(0);
+    expect(nudgeLayout({ x: 9, y: 0, w: 3, h: 2 }, 'ArrowRight', false, limits).x).toBe(9);
+    expect(nudgeLayout({ x: 8, y: 0, w: 4, h: 2 }, 'ArrowRight', true, limits)).toEqual({ x: 8, y: 0, w: 4, h: 2 });
+  });
+});
+
 describe('createGridController', () => {
   function setup() {
     const g = new FakeGrid();
@@ -105,6 +128,47 @@ describe('createGridController', () => {
     expect(g.updates).toHaveLength(1);
     ctl.sync([]);
     expect(g.widgets).toEqual([]);
+  });
+});
+
+describe('Grid.svelte keyboard', () => {
+  async function mount() {
+    signIn();
+    pages.setEditing(true);
+    const save = vi.spyOn(pages, 'saveLayout').mockImplementation(() => {});
+    const g = new FakeGrid();
+    const p = page('p1', [inst('a'), inst('b', { layout: { x: 6, y: 0, w: 3, h: 2 } })]);
+    const r = render(Grid, { page: p, modules: registry, gridFactory: () => g });
+    await waitFor(() => expect(g.widgets.length).toBe(2));
+    return { g, save, ...r };
+  }
+  afterEach(() => pages.setEditing(false));
+
+  it('an arrow key on a focused tile moves it, saves like a drag and announces it', async () => {
+    const { container, g, save, findByText } = await mount();
+    const btn = container.querySelector<HTMLElement>('[data-item-id="a"] button') ?? container.querySelector<HTMLElement>('[data-item-id="a"]')!;
+    await fireEvent.keyDown(btn, { key: 'ArrowRight' });
+    expect(g.updates.at(-1)?.item).toMatchObject({ x: 1, y: 0, w: 3, h: 2 });
+    expect(save).toHaveBeenLastCalledWith('p1', [
+      { id: 'a', layout: { x: 1, y: 0, w: 3, h: 2 }, mobileOrder: 0 },
+      { id: 'b', layout: { x: 6, y: 0, w: 3, h: 2 }, mobileOrder: 0 },
+    ]);
+    await findByText('Clock moved to column 2, row 1');
+  });
+
+  it('shift+arrow resizes and announces', async () => {
+    const { container, save, findByText } = await mount();
+    await fireEvent.keyDown(container.querySelector<HTMLElement>('[data-item-id="a"]')!, { key: 'ArrowDown', shiftKey: true });
+    expect(save.mock.lastCall?.[1][0]?.layout).toEqual({ x: 0, y: 0, w: 3, h: 3 });
+    await findByText('Clock resized to 3 by 3');
+  });
+
+  it('does nothing outside edit mode', async () => {
+    const { container, save } = await mount();
+    pages.setEditing(false);
+    await waitFor(() => expect(container.querySelector('.grid')?.getAttribute('data-editable')).toBe('false'));
+    await fireEvent.keyDown(container.querySelector<HTMLElement>('[data-item-id="a"]')!, { key: 'ArrowRight' });
+    expect(save).not.toHaveBeenCalled();
   });
 });
 
