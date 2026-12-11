@@ -4,6 +4,7 @@
 ensure_secret() {
   local key tmp size
   key="$(rp "$CONF_DIR_ABS/secret.key")"
+  [ ! -L "$key" ] || die "$key is a symbolic link; refusing to use it. Replace it with a regular file."
   if [ -e "$key" ]; then
     size="$(stat -c %s "$key")"
     [ "$size" -eq 32 ] || die "$key exists but is $size bytes, not 32. Not touching it; fix or remove it by hand."

@@ -49,6 +49,19 @@ setup() { make_env; }
   [ "$before" = "$(sha256sum "$ROOT/etc/dashboard/secret.key")" ]
 }
 
+@test "a symbolic link as secret.key or env is refused, its target left alone" {
+  run_install --yes --no-firewall
+  [ "$status" -eq 0 ]
+  printf 'x' >"$BATS_TEST_TMPDIR/target"
+  chmod 0666 "$BATS_TEST_TMPDIR/target"
+  rm -f "$ROOT/etc/dashboard/env"
+  ln -s "$BATS_TEST_TMPDIR/target" "$ROOT/etc/dashboard/env"
+  run_install --yes --no-firewall --rebuild
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"symbolic link"* ]]
+  [ "$(stat -c %a "$BATS_TEST_TMPDIR/target")" = 666 ]
+}
+
 @test "non-Debian exits 1 with message" {
   printf 'ID=ubuntu\nVERSION_ID="24.04"\n' >"$ROOT/etc/os-release"
   run_install --yes --no-firewall

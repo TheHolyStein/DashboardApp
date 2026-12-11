@@ -91,9 +91,11 @@ package_version() {
 # fix_owner_mode <path> <mode> <owner> <group> [<alt-mode> <alt-owner> <alt-group>]
 # Accepted states are the primary one and the optional alternative; a file already in an
 # accepted state is left alone (a tighter, valid state is never loosened). Anything else is
-# corrected to the primary state. The contents are never touched.
+# corrected to the primary state. The contents are never touched. A symbolic link is refused.
 fix_owner_mode() {
   local path="$1" mode="$2" owner="$3" group="$4" cur
+  # chown/chmod would follow a link and change whatever it points at.
+  [ ! -L "$path" ] || die "$path is a symbolic link; refusing to change owner or mode through it. Replace it with a regular file."
   cur="$(stat -c '%a %U %G' "$path")"
   if [ "$cur" = "${mode#0} $owner $group" ]; then
     return 0

@@ -3,7 +3,7 @@
 #
 #   sudo /opt/dashboard/deploy/doctor.sh [--json]
 #
-# Loads /etc/dashboard/env (KEY=value lines only; nothing is sourced or evaluated), then runs
+# Loads /etc/dashboard/env (KEY=value lines only, for DASH_*, NODE_ENV and TZ; nothing is sourced or evaluated), then runs
 # `node apps/server/dist/cli.js doctor` as the dashboard user when started as root.
 # Exit code: 0 when no check is FAIL, 1 otherwise.
 set -euo pipefail
@@ -17,6 +17,8 @@ if [ -r "$ENV_FILE" ]; then
     if [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
       key="${BASH_REMATCH[1]}"
       val="${BASH_REMATCH[2]}"
+      # Only the app's own settings: an env file must not be able to set PATH, LD_PRELOAD, NODE_OPTIONS and the like.
+      case "$key" in DASH_* | NODE_ENV | TZ) ;; *) continue ;; esac
       # Strip one pair of surrounding quotes, as systemd does.
       if [[ $val =~ ^\"(.*)\"$ || $val =~ ^\'(.*)\'$ ]]; then val="${BASH_REMATCH[1]}"; fi
       export "$key=$val"
