@@ -111,6 +111,28 @@ const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
+/** Largest distance in days between two dates matching month, day of month and weekday, over one 400-year cycle. */
+function maxGapDays(months: number[], monthDays: number[], weekdays: string[]): number {
+  const wanted = new Set(weekdays.map((d) => WEEKDAYS.indexOf(d.slice(-2))));
+  const inMonths = new Set(months);
+  const CYCLE = 146_097; // days in 400 Gregorian years
+  let first = -1;
+  let last = -1;
+  let gap = 0;
+  const t = new Date(Date.UTC(2000, 0, 1));
+  for (let i = 0; i < CYCLE; i++, t.setUTCDate(t.getUTCDate() + 1)) {
+    const m = t.getUTCMonth() + 1;
+    if (!inMonths.has(m) || !wanted.has(t.getUTCDay())) continue;
+    const day = t.getUTCDate();
+    const length = new Date(Date.UTC(t.getUTCFullYear(), m, 0)).getUTCDate();
+    if (!monthDays.some((d) => (d > 0 ? d === day : length + d + 1 === day))) continue;
+    if (first < 0) first = i;
+    else gap = Math.max(gap, i - last);
+    last = i;
+  }
+  return first < 0 ? Number.POSITIVE_INFINITY : Math.max(gap, CYCLE - last + first);
+}
+
 /**
  * Refuses rules that RFC 5545 forbids, rules that can never produce an instance after DTSTART, and rules ical.js
  * cannot expand. Unpatched, ical.js 2 looped forever inside one `next()` for rules whose filters never match (an HOURLY
@@ -150,10 +172,15 @@ export function checkRule(rule: ICAL.Recur, dtstart: ICAL.Time): void {
   const byMonth = part('BYMONTH') as number[];
   const months = byMonth.length > 0 ? byMonth : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   if (monthDays.length > 0 && !months.some((m) => monthDays.some((d) => Math.abs(d) <= (DAYS_IN_MONTH[m - 1] ?? 0)))) throw new ResourceLimitError('bad RRULE: BYMONTH and BYMONTHDAY never match');
-  // BYMONTH, BYMONTHDAY and BYDAY together ("Monday 29 February") can leave decades between instances: longer than
+  // BYMONTH, BYMONTHDAY and BYDAY together can leave decades between instances ("Monday 29 February"): longer than
   // ical.js searches (its own YEARLY stop after 28 empty years, the patch's caps below YEARLY), so later instances
-  // would be lost without a word.
-  if (byMonth.length > 0 && monthDays.length > 0 && byday.length > 0) throw new ResourceLimitError('RRULE BYMONTH, BYMONTHDAY and BYDAY together are not supported');
+  // would be lost without a word. Dense ones are common in holiday feeds (US Election Day, Buß- und Bettag), so
+  // only a rule whose matching days lie further apart than ical.js searches (8 years for HOURLY, 27 otherwise)
+  // somewhere in the 400-year Gregorian cycle is refused.
+  if (byMonth.length > 0 && monthDays.length > 0 && byday.length > 0) {
+    const searchedYears = freq === 'HOURLY' ? 8 : 27;
+    if (ordinal.length > 0 || maxGapDays(byMonth, monthDays, byday) > searchedYears * 365) throw new ResourceLimitError('RRULE BYMONTH, BYMONTHDAY and BYDAY together leave years between instances');
+  }
   // A DAILY interval of whole weeks (HOURLY: 168 hours) only ever lands on DTSTART's weekday.
   const interval = Math.max(1, rule.interval || 1);
   const wholeWeeks = (freq === 'DAILY' && interval % 7 === 0) || (freq === 'HOURLY' && interval % 168 === 0);

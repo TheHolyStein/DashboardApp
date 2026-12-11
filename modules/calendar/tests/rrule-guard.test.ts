@@ -45,8 +45,15 @@ const NEVER = [
   'FREQ=MONTHLY;BYDAY=MO;BYSETPOS=6',
 ];
 // Decades between instances, beyond what ical.js searches: later instances would be lost silently.
-const SPARSE = ['FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO', 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO', 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO', 'FREQ=HOURLY;BYMONTH=1;BYMONTHDAY=26;BYDAY=TH,FR', 'FREQ=HOURLY;BYDAY=MO;BYMONTH=3;BYMONTHDAY=13'];
+const SPARSE = ['FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO', 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO', 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29;BYDAY=MO', 'FREQ=HOURLY;BYDAY=MO;BYMONTH=3;BYMONTHDAY=13'];
+// Sparse but within what ical.js searches: accepted (no instance needs to fall in the test window).
+const SPARSE_OK = ['FREQ=HOURLY;BYMONTH=1;BYMONTHDAY=26;BYDAY=TH,FR', 'FREQ=DAILY;BYMONTH=3;BYMONTHDAY=13;BYDAY=FR', 'FREQ=MONTHLY;BYMONTH=3;BYMONTHDAY=13;BYDAY=FR'];
 const FINE = [
+  // dense BYMONTH + BYMONTHDAY + BYDAY rules from holiday feeds (RFC 5545's US Election Day, Buß- und Bettag)
+  'FREQ=YEARLY;BYMONTH=11;BYDAY=TU;BYMONTHDAY=2,3,4,5,6,7,8',
+  'FREQ=YEARLY;BYMONTH=11;BYDAY=WE;BYMONTHDAY=16,17,18,19,20,21,22',
+  'FREQ=YEARLY;BYMONTH=6;BYDAY=SA;BYMONTHDAY=20,21,22,23,24,25,26',
+  'FREQ=YEARLY;BYMONTH=5;BYDAY=SU;BYMONTHDAY=8,9,10,11,12,13,14',
   'FREQ=WEEKLY;BYDAY=TU;UNTIL=20280101T000000Z',
   'FREQ=YEARLY;BYDAY=FR;BYMONTHDAY=13',
   'FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=29',
@@ -76,6 +83,10 @@ describe('rules ical.js cannot expand are refused when read', () => {
 
   it('an out-of-range value is refused as well (ical.js already fails to parse it)', () => {
     expect(() => readResource(cal(ve('x', 'FREQ=DAILY;BYHOUR=25')))).toThrow(/BYHOUR/);
+  });
+
+  it.each(SPARSE_OK)('accepts %s', (rule) => {
+    expect(() => readResource(cal(ve('x', rule)))).not.toThrow();
   });
 
   it.each(FINE)('accepts and expands %s', (rule) => {
