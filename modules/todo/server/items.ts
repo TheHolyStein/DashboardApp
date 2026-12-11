@@ -312,6 +312,7 @@ export function createItem(db: ModuleDb, input: NewItem, now: Date, timeZone: st
   const list = parent?.list ?? input.list;
   if (!LISTS.includes(list)) throw invalid('unknown list');
   const rotation = input.rotation ?? [];
+  if (parent && (input.repeatEvery != null || input.repeatUnit != null || rotation.length > 0)) throw invalid('sub-items cannot repeat');
   const repeat = checkRepeat(list, { every: input.repeatEvery ?? null, unit: input.repeatUnit ?? null, rotation });
   const assigneeId = input.assigneeId ?? repeat.rotation[0] ?? parent?.assigneeId ?? null;
   const idx = assigneeId === null ? 0 : Math.max(0, repeat.rotation.indexOf(assigneeId));
@@ -386,6 +387,9 @@ export function updateItem(
   const cur = atVersion(db, id, userId, version, now, timeZone);
   const isChild = cur.parentId !== null;
   const list = isChild ? cur.list : (patch.list ?? cur.list); // sub-items follow their parent's list and visibility
+  if (isChild && ((patch.repeatEvery ?? null) !== null || (patch.repeatUnit ?? null) !== null || (patch.rotation ?? []).length > 0)) {
+    throw invalid('sub-items cannot repeat');
+  }
   const repeat = checkRepeat(list, {
     every: patch.repeatEvery === undefined ? cur.repeatEvery : patch.repeatEvery,
     unit: patch.repeatUnit === undefined ? cur.repeatUnit : patch.repeatUnit,

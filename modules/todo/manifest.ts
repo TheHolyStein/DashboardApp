@@ -10,7 +10,7 @@ export type RepeatUnit = 'day' | 'week' | 'month';
 
 /** Per-instance settings. The `.meta()` blocks drive the generated settings form. */
 export const settings = z.object({
-  lists: z.array(TodoList).default([...LISTS]).meta({ label: 'Lists', help: 'Which lists this tile shows' }),
+  lists: z.array(TodoList).default(LISTS.filter((l) => l !== 'shopping')).meta({ label: 'Lists', help: 'Which lists this tile shows' }),
   show: z.enum(['mine', 'all']).default('mine').meta({ label: 'Show', help: 'Mine = not assigned to someone else' }),
   hideDone: z.boolean().default(true).meta({ label: 'Hide done items' }),
 });
@@ -98,7 +98,10 @@ export default defineManifest({
   settings,
   config: z.object({}),
   levels: ['view', 'edit'],
-  jobs: [{ name: 'rollover', intervalSec: 900, mode: 'always', per: 'module' }],
+  jobs: [
+    { name: 'rollover', intervalSec: 900, mode: 'always', per: 'module' },
+    { name: 'handover', intervalSec: 3600, mode: 'always', per: 'module' },
+  ],
   provides: ['dated.items'],
   publishes: ['todo.changed', 'todo.day.summary', 'basket.add.request', 'basket.remove.request', 'query.changed'],
   subscribes: ['todo.create.request', 'todo.remove.request', 'item.readLater'],

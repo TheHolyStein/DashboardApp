@@ -21,7 +21,7 @@ describe('optimistic concurrency', () => {
 
   it('two concurrent done calls: one wins, one 409', async () => {
     const { router } = await setup();
-    const item = await add(router, 'u1', { list: 'shopping', title: 'Milk' });
+    const item = await add(router, 'u1', { list: 'chores', title: 'Milk' });
     const call = (user: string) => router.call('POST', `/items/${item.id}/done`, { ...as(user), body: { version: item.version, done: true } });
     const results = await Promise.all([call('u1'), call('u2')]);
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);

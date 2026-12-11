@@ -163,35 +163,39 @@ interface ShoppingRow {
   note: string | null;
   owner_id: string;
   done: number;
+  deleted: number;
+}
+
+/** Soft-deletes every shopping row and returns the ids of the ones that were open (the rows the basket must receive). */
+export function startHandover(db: ModuleDb, now: Date): string[] {
+  return db.transaction(() => {
+    const ids = db
+      .all<{ id: string }>("SELECT id FROM m_todo_items WHERE list = 'shopping' AND deleted = 0 AND done = 0 ORDER BY created_at, id")
+      .map((r) => r.id);
+    db.run("UPDATE m_todo_items SET deleted = 1, version = version + 1, updated_at = ? WHERE list = 'shopping' AND deleted = 0", [now.toISOString()]);
+    return ids;
+  });
 }
 
 /**
- * One-time hand-over of the old shopping list: every open row becomes a basket request (`todo:<id>`), then all
- * shopping rows are soft-deleted. A plain-number qty stays a number; any other qty text moves into the note.
+ * `basket.add.request`s for the recorded hand-over ids (the rows stay in the table, soft-deleted). A plain-number qty
+ * stays a number; any other qty text moves into the note.
  */
-export function handOverShopping(db: ModuleDb, now: Date): { requests: Array<EventPayload<'basket.add.request'>>; removed: number } {
-  return db.transaction(() => {
-    const rows = db.all<ShoppingRow>(
-      "SELECT id, title, qty, note, owner_id, done FROM m_todo_items WHERE list = 'shopping' AND deleted = 0",
-    );
-    const requests = rows
-      .filter((r) => r.done === 0)
-      .map((r): EventPayload<'basket.add.request'> => {
-        const numeric = r.qty !== null && /^\d+(\.\d+)?$/.test(r.qty.trim());
-        const note = [numeric ? null : r.qty, r.note].filter((x): x is string => x !== null && x.trim() !== '').join(' · ');
-        return {
-          sourceKey: `todo:${r.id}`,
-          name: r.title,
-          qty: numeric && r.qty !== null ? Number(r.qty) : null,
-          unit: null,
-          note: note === '' ? null : note,
-          createdBy: r.owner_id,
-        };
-      });
-    const removed = db.run(
-      "UPDATE m_todo_items SET deleted = 1, version = version + 1, updated_at = ? WHERE list = 'shopping' AND deleted = 0",
-      [now.toISOString()],
-    ).changes;
-    return { requests, removed };
-  });
+export function handoverRequests(db: ModuleDb, ids: string[]): Array<EventPayload<'basket.add.request'>> {
+  const out: Array<EventPayload<'basket.add.request'>> = [];
+  for (const id of ids) {
+    const r = db.get<ShoppingRow>('SELECT id, title, qty, note, owner_id, done, deleted FROM m_todo_items WHERE id = ?', [id]);
+    if (!r) continue;
+    const numeric = r.qty !== null && /^\d+(\.\d+)?$/.test(r.qty.trim());
+    const note = [numeric ? null : r.qty, r.note].filter((x): x is string => x !== null && x.trim() !== '').join(' · ');
+    out.push({
+      sourceKey: `todo:${r.id}`,
+      name: r.title,
+      qty: numeric && r.qty !== null ? Number(r.qty) : null,
+      unit: null,
+      note: note === '' ? null : note,
+      createdBy: r.owner_id,
+    });
+  }
+  return out;
 }

@@ -66,4 +66,27 @@ describe('sub-items', () => {
     expect(item.bucket).toBe('today');
     expect((await listOf(router, 'u1', { list: 'day' })).items.map((i) => i.id)).toEqual([item.id]);
   });
+
+  it('sub-items cannot repeat, on create or by patch', async () => {
+    const { router } = await setup();
+    const parent = await add(router, 'u1', { list: 'chores', title: 'P' });
+    const bad = await router.call('POST', '/items', { ...as('u1'), body: { list: 'chores', title: 'C', parentId: parent.id, repeatEvery: 1, repeatUnit: 'week' } });
+    expect(bad.status).toBe(422);
+    const child = await add(router, 'u1', { title: 'C', parentId: parent.id });
+    const patched = await router.call('PATCH', `/items/${child.id}`, { ...as('u1'), body: { version: child.version, repeatEvery: 1, repeatUnit: 'day' } });
+    expect(patched.status).toBe(422);
+  });
+
+  it('POST /items refuses the shopping list', async () => {
+    const { router } = await setup();
+    const res = await router.call('POST', '/items', { ...as('u1'), body: { list: 'shopping', title: 'Milk' } });
+    expect(res.status).toBe(422);
+  });
+
+  it("toggle on another user's private item is not found", async () => {
+    const { router } = await setup();
+    const item = await add(router, 'u1', { title: 'Secret', visibility: 'private' });
+    const res = await router.call('POST', `/items/${item.id}/toggle`, as('u2'));
+    expect(res.status).toBe(404);
+  });
 });

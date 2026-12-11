@@ -22,7 +22,7 @@ import {
   type Patch,
 } from './items.js';
 import { migrations } from './migrations.js';
-import { applyCreateRequest, applyReadLater, applyRemoveRequest, handOverShopping, shoppingToBasket, type Applied } from './requests.js';
+import { applyCreateRequest, applyReadLater, applyRemoveRequest, handoverRequests, shoppingToBasket, startHandover, type Applied } from './requests.js';
 import { buildSnapshot, buildSummary, sortItems, type DaySummary } from './snapshot.js';
 
 const REV_KEY = 'rev';
@@ -30,6 +30,7 @@ const ORDER_PREFIX = 'order:';
 const PURGE_DONE_DAYS = 30;
 const MAX_ORDER = 500;
 const HANDOVER_KEY = 'handover.shopping.v1';
+const HANDOVER_DAYS = 30;
 
 const fields = {
   icon: z.string().max(32).nullish(),
@@ -233,18 +234,25 @@ function createServer() {
         summaries: new Map(),
         summaryDates: new Map(),
       };
-      // One time: the old shopping list moves to the basket module.
-      if ((await host.store.get<boolean>(HANDOVER_KEY)) !== true) {
-        const { requests, removed } = handOverShopping(host.store.db, host.now());
-        for (const req of requests) publish(host, 'basket.add.request', req);
-        if (removed > 0) await persistRev(host, bump());
-        await host.store.set(HANDOVER_KEY, true);
-      }
     },
 
     answer: { 'dated.items': answerDated },
 
     jobs: {
+      // Hourly, after every module is set up: hands the old shopping list to the basket. The first run records the open
+      // rows and hides them; for 30 days every run re-sends them (the basket upserts by source key), so a basket that
+      // was not ready at first loses nothing.
+      handover: async ({ host }) => {
+        const now = host.now();
+        let rec = await host.store.get<{ ids: string[]; startedAt: string }>(HANDOVER_KEY);
+        if (!rec) {
+          rec = { ids: startHandover(host.store.db, now), startedAt: now.toISOString() };
+          await host.store.set(HANDOVER_KEY, rec);
+          await persistRev(host, bump());
+        }
+        if (now.getTime() >= Date.parse(rec.startedAt) + HANDOVER_DAYS * 86_400_000) return;
+        for (const req of handoverRequests(host.store.db, rec.ids)) publish(host, 'basket.add.request', req);
+      },
       // Every 15 min: time moves buckets (tomorrow becomes today), so snapshots and day summaries are rebuilt even
       // when no data changed; old done items are dropped.
       rollover: async ({ host, signal }) => {
@@ -307,6 +315,7 @@ function createServer() {
 
       r.post('/items', { level: 'edit', body: NewBody }, async (req) => {
         const b = req.body;
+        if (b.list === 'shopping') throw new DashError('invalid', 'the shopping list moved to the basket');
         const zone = await zoneOf(host, req.user.id);
         const assigneeId = await resolveAssignee(host, b);
         await checkRotation(host, b.rotation);

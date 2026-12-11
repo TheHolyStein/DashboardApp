@@ -33,20 +33,20 @@ describe('items routes', () => {
     const { router } = await setup();
     const mine = await add(router, 'u1', { title: 'Handed over', assigneeId: 'u2' });
     expect((await router.call('PATCH', `/items/${mine.id}`, { ...as('u2'), body: { version: mine.version, note: 'on it' } })).status).toBe(200);
-    const shared = await add(router, 'u1', { list: 'shopping', title: 'Milk' });
+    const shared = await add(router, 'u1', { list: 'chores', title: 'Milk' });
     expect((await router.call('POST', `/items/${shared.id}/done`, { ...as('u3'), body: { version: shared.version, done: true } })).status).toBe(200);
   });
 
   it('clear-done removes only done items of that list visible to user', async () => {
     const { router } = await setup();
-    const a = await add(router, 'u1', { list: 'shopping', title: 'Done shared' });
-    const b = await add(router, 'u1', { list: 'shopping', title: 'Open shared' });
+    const a = await add(router, 'u1', { list: 'chores', title: 'Done shared' });
+    const b = await add(router, 'u1', { list: 'chores', title: 'Open shared' });
     const c = await add(router, 'u1', { list: 'week', title: 'Done other list' });
-    const d = await add(router, 'u2', { list: 'shopping', title: 'Done private to u2', visibility: 'private' });
+    const d = await add(router, 'u2', { list: 'chores', title: 'Done private to u2', visibility: 'private' });
     for (const [user, item] of [['u1', a], ['u1', c], ['u2', d]] as const) {
       await router.call('POST', `/items/${item.id}/done`, { ...as(user), body: { version: item.version, done: true } });
     }
-    const res = await router.call('POST', '/items/clear-done', { ...as('u1'), body: { list: 'shopping' } });
+    const res = await router.call('POST', '/items/clear-done', { ...as('u1'), body: { list: 'chores' } });
     expect(res.status).toBe(200);
     expect((res.body as ItemList).items.map((i) => i.title).sort()).toEqual(['Done other list', 'Open shared']);
     expect(b.id).toBeTruthy();
@@ -88,7 +88,7 @@ describe('items routes', () => {
 
   it('assigneeHandle resolves through the user list', async () => {
     const { router } = await setup();
-    const item = await add(router, 'u1', { title: 'Buy milk', assigneeHandle: 'eli', list: 'shopping' });
+    const item = await add(router, 'u1', { title: 'Buy milk', assigneeHandle: 'eli', list: 'chores' });
     expect(item.assigneeId).toBe('u2');
   });
 
@@ -107,11 +107,11 @@ describe('items routes', () => {
 
   it('GET filters by list and show', async () => {
     const { router } = await setup();
-    await add(router, 'u1', { list: 'shopping', title: 'Eggs' });
-    await add(router, 'u1', { list: 'shopping', title: 'For Eli', assigneeId: 'u2' });
+    await add(router, 'u1', { list: 'chores', title: 'Eggs' });
+    await add(router, 'u1', { list: 'chores', title: 'For Eli', assigneeId: 'u2' });
     await add(router, 'u1', { list: 'week', title: 'Week thing' });
-    expect((await listOf(router, 'u1', { list: 'shopping' })).items).toHaveLength(2);
-    expect((await listOf(router, 'u1', { list: 'shopping', show: 'mine' })).items.map((i) => i.title)).toEqual(['Eggs']);
+    expect((await listOf(router, 'u1', { list: 'chores' })).items).toHaveLength(2);
+    expect((await listOf(router, 'u1', { list: 'chores', show: 'mine' })).items.map((i) => i.title)).toEqual(['Eggs']);
     expect((await listOf(router, 'u1', { show: 'all' })).items).toHaveLength(3);
   });
 
@@ -140,17 +140,17 @@ describe('items routes', () => {
 describe('PUT /order', () => {
   it('stores the caller order per list and returns it with the list', async () => {
     const { host, router } = await setup();
-    const a = await add(router, 'u1', { list: 'shopping', title: 'A' });
-    const b = await add(router, 'u1', { list: 'shopping', title: 'B' });
+    const a = await add(router, 'u1', { list: 'chores', title: 'A' });
+    const b = await add(router, 'u1', { list: 'chores', title: 'B' });
     const before = await listOf(router, 'u1');
-    const res = await router.call('PUT', '/order', { ...as('u1'), body: { list: 'shopping', ids: [b.id, a.id] } });
+    const res = await router.call('PUT', '/order', { ...as('u1'), body: { list: 'chores', ids: [b.id, a.id] } });
     expect(res.status).toBe(200);
-    expect((res.body as ItemList).order).toEqual({ shopping: [b.id, a.id] });
+    expect((res.body as ItemList).order).toEqual({ chores: [b.id, a.id] });
     expect((res.body as ItemList).rev).toBeGreaterThan(before.rev); // the answer is newer than what the client holds
     expect((await listOf(router, 'u1')).rev).toBe((res.body as ItemList).rev);
     expect((await listOf(router, 'u2')).order).toEqual({});
-    expect(await host.store.get('order:u1:shopping')).toEqual([b.id, a.id]);
-    expect((await router.call('PUT', '/order', { ...as('u1', 'view'), body: { list: 'shopping', ids: [] } })).status).toBe(403);
+    expect(await host.store.get('order:u1:chores')).toEqual([b.id, a.id]);
+    expect((await router.call('PUT', '/order', { ...as('u1', 'view'), body: { list: 'chores', ids: [] } })).status).toBe(403);
   });
 
   it('drops ids the caller cannot see', async () => {
@@ -167,10 +167,10 @@ describe('snapshots, events and the day summary', () => {
   const I2 = '00000000-0000-7000-8000-0000000000a2';
 
   it('push one snapshot per instance with counts, items and the stamp', async () => {
-    const { host, router } = await setup([instance(I1, 'u1', { show: 'all' }), instance(I2, 'u2', { lists: ['shopping'], show: 'all' })]);
+    const { host, router } = await setup([instance(I1, 'u1', { show: 'all' }), instance(I2, 'u2', { lists: ['chores'], show: 'all' })]);
     await add(router, 'u1', { visibility: 'shared', list: 'deadline', title: 'Overdue', due: '2026-11-10T10:00:00Z' });
     await add(router, 'u1', { visibility: 'shared', list: 'week', title: 'This week', assigneeId: 'u2' });
-    await add(router, 'u1', { visibility: 'shared', list: 'shopping', title: 'Milk', icon: '🥛' });
+    await add(router, 'u1', { visibility: 'shared', list: 'chores', title: 'Milk', icon: '🥛' });
     const last = (id: string) => host.pushed.filter((p) => p.instanceId === id).at(-1)!.data as Snapshot;
     const s1 = last(I1);
     expect(s1.counts).toEqual({ overdue: 1, today: 0, week: 1, month: 0, later: 0, none: 1 });
@@ -201,9 +201,9 @@ describe('snapshots, events and the day summary', () => {
 
   it('show mine hides items assigned to somebody else; hideDone false keeps done items, last', async () => {
     const { host, router } = await setup([instance(I1, 'u1', { hideDone: false })]);
-    const a = await add(router, 'u1', { visibility: 'shared', list: 'shopping', title: 'A' });
-    await add(router, 'u1', { visibility: 'shared', list: 'shopping', title: 'B', assigneeId: 'u2' });
-    await add(router, 'u1', { visibility: 'shared', list: 'shopping', title: 'C', due: '2026-12-31' });
+    const a = await add(router, 'u1', { visibility: 'shared', list: 'chores', title: 'A' });
+    await add(router, 'u1', { visibility: 'shared', list: 'chores', title: 'B', assigneeId: 'u2' });
+    await add(router, 'u1', { visibility: 'shared', list: 'chores', title: 'C', due: '2026-12-31' });
     await router.call('POST', `/items/${a.id}/done`, { ...as('u1'), body: { version: a.version, done: true } });
     const snap = host.pushed.filter((p) => p.instanceId === I1).at(-1)!.data as Snapshot;
     expect(snap.items.map((i) => [i.title, i.done])).toEqual([['C', false], ['A', true]]);
@@ -252,7 +252,7 @@ describe('snapshots, events and the day summary', () => {
 
   it('rollover purges done items older than 30 days', async () => {
     const { host, router } = await setup();
-    const a = await add(router, 'u1', { list: 'shopping', title: 'Old done' });
+    const a = await add(router, 'u1', { list: 'chores', title: 'Old done' });
     await router.call('POST', `/items/${a.id}/done`, { ...as('u1'), body: { version: a.version, done: true } });
     host.advance(31 * 86_400_000);
     await server.jobs!['rollover']!({ host, instance: null, signal: new AbortController().signal });
