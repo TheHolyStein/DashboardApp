@@ -322,6 +322,31 @@ describe('live stream', () => {
     expect(ok.snapshots().length).toBe(0);
   });
 
+  it('no ping timer is left running when the replay already closed the connection', async () => {
+    const slow = createStream({
+      auth,
+      snapshots: snaps,
+      visibility: createVisibility(db, () => Object.keys(TEST_USERS)),
+      now: () => new Date(clock),
+      logger,
+      timers: {
+        setInterval: () => {
+          timers.handle = {};
+          return timers.handle;
+        },
+        clearInterval: () => {
+          timers.handle = undefined;
+        },
+      },
+      maxQueuedBytes: 100_000,
+    });
+    stream = slow;
+    slow.sendCore('a', { big: 'x'.repeat(150_000) }, ['alice']);
+    const c = connect('alice', { drain: false });
+    expect(c.out.destroyed).toBe(true);
+    expect(timers.handle).toBeUndefined();
+  });
+
   it('pings every 25 s and clears the timer when the last stream ends', async () => {
     const c = connect('alice');
     expect(timers.fn).toBeTypeOf('function');
@@ -414,6 +439,7 @@ describe('stream routes', () => {
     const bad = await post(app, ['i-a-weather'], { 'x-test-user': 'alice', 'x-csrf': 'nope' });
     expect(bad.statusCode).toBe(403);
     expect((await post(app, [], {})).statusCode).toBe(401);
+    expect((await post(app, Array.from({ length: 201 }, (_, i) => `x${i}`), {})).statusCode).toBe(401);
     expect(markViewed).not.toHaveBeenCalled();
   });
 
@@ -457,7 +483,7 @@ describe('stream routes', () => {
       new Promise<http.IncomingMessage>((resolve, reject) => {
         http.get({ host: '127.0.0.1', port, path: '/api/stream', agent: false, headers }, resolve).on('error', reject);
       });
-    
+
     const unauth = await get({});
     expect(unauth.statusCode).toBe(401);
     unauth.resume();

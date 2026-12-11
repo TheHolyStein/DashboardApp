@@ -223,6 +223,7 @@ export function createStream(deps: StreamDeps): StreamService {
       const ev: StreamEvent = { type: 'ping', at: deps.now().toISOString() };
       for (const conn of allConns()) write(conn, ev);
     }, PING_INTERVAL_MS);
+    stopTimerIfIdle(); // the replay above may already have closed this connection
   }
 
   function viewable(userId: UserId): InstanceId[] {
@@ -271,6 +272,15 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamRouteDeps
   app.post(
     '/api/stream/view',
     {
+      // Authenticate before schema validation: an anonymous caller gets 401, not a 422 about the body.
+      preValidation: (req, _reply, done) => {
+        try {
+          auth.requireUser(req);
+          done();
+        } catch (e) {
+          done(e as Error);
+        }
+      },
       schema: {
         body: {
           type: 'object',
