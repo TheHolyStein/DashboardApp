@@ -23,7 +23,7 @@ A modular, themeable, multi-user home dashboard for a headless Fujitsu Futro S70
 - **Performance budgets:** server RSS < 200 MB at rest; idle CPU < 2 %; shell JS < 150 KB gzip; each module client chunk < 60 KB gzip (charts excluded, shared); dashboard interactive < 2 s on a mid-range phone.
 - **Accessibility:** keyboard reachable; visible focus; text contrast ≥ 4.5:1 in every theme and mode; honors `prefers-reduced-motion`.
 - **Languages of UI:** English strings as keys' fallbacks; all user-visible text goes through `t(key, fallback)` so themes and a later German locale can replace it.
-- **Licences:** dependencies MIT/ISC/BSD/Apache-2.0/MPL-2.0 only (MPL-2.0 is needed for `ical.js`).
+- **Licences:** dependencies MIT/ISC/BSD/Apache-2.0/MPL-2.0/BlueOak-1.0.0 only (MPL-2.0 is needed for `ical.js`); exceptions only as recorded in `docs/security/licences.md`.
 
 ## Ownership
 
