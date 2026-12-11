@@ -7,8 +7,8 @@ function make() {
   const unsub = vi.fn();
   const stop = watchRevocations({
     stream: { on: (_t, fn) => ((handler = fn), unsub) },
-    session: { refresh: async () => void calls.push('session') },
-    pages: { reload: async () => void calls.push('pages') },
+    session: { refresh: () => Promise.resolve(void calls.push('session')) },
+    pages: { reload: () => Promise.resolve(void calls.push('pages')) },
   });
   return { emit: () => handler?.({ type: 'revoked', moduleId: 'todo' }), calls, stop, unsub };
 }

@@ -90,7 +90,7 @@ describe('offline banner', () => {
     try {
       const apply = vi.fn();
       render(Banners, { props: { status: 'live', update: { available: true, apply } } });
-      const btn = screen.getByRole('button', { name: 'Reload' }) as HTMLButtonElement;
+      const btn = screen.getByRole<HTMLButtonElement>('button', { name: 'Reload' });
       btn.click();
       await vi.advanceTimersByTimeAsync(0);
       expect(btn.disabled).toBe(true);
