@@ -145,7 +145,7 @@ for (const theme of THEMES) {
 // the tile frame (packages/ui Tile `.body`) and the weather tile's `.layout .text`.
 for (const theme of THEMES) {
   for (const mode of MODES) {
-    test.fixme(`axe: theme ${theme} ${mode}: dashboard has no serious or critical violations`, async ({ page }) => {
+    test(`axe: theme ${theme} ${mode}: dashboard has no serious or critical violations`, async ({ page }) => {
       await fakeStream(page);
       await signIn(page, ADMIN);
       await useTheme(page, theme, mode);
@@ -217,7 +217,7 @@ test.describe('keyboard only (default theme)', () => {
   // DEFECT (release R3): edit mode moves and resizes tiles with pointer drag only (gridstack, apps/web/src/lib/grid.ts and
   // apps/web/src/shell/Grid.svelte have no key handling), so a keyboard-only user cannot rearrange a page.
   // Proposed fix: per-tile "Move"/"Resize" controls in edit mode (arrow keys change gs-x/gs-y/gs-w/gs-h through pages.saveLayout).
-  test.fixme('edit mode: a tile is moved with the keyboard', async ({ page }) => {
+  test('edit mode: a tile is moved with the keyboard', async ({ page }) => {
     await signIn(page, ADMIN);
     await page.goto(`/p/${pageId}`);
     await page.getByRole('button', { name: 'Edit page' }).click();
@@ -345,7 +345,7 @@ for (const theme of THEMES) {
 // DEFECT (release R3): at 360 px most controls are smaller than 44 px: page tabs 37 px high, top-bar icon buttons 35-41 x 37,
 // tile opener buttons 21 px high, tile settings 32x32, pane close 29x30, pane tabs 41 px, buttons/inputs 39-41 px.
 // Fix: raise the shared control minimum (packages/ui Button/IconButton, shell TopBar/PageTabs/TileHost header) to 44 px under (pointer: coarse) / narrow viewports.
-test.fixme('360 px: tap targets are at least 44 px (default theme, dashboard, pane, settings)', async ({ page }) => {
+test('360 px: tap targets are at least 44 px (default theme, dashboard, pane, settings)', async ({ page }) => {
   test.setTimeout(60_000);
   await fakeStream(page);
   await signIn(page, ADMIN);

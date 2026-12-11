@@ -26,3 +26,20 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+/* Tap targets: every control is at least 44 x 44 px on touch screens and narrow viewports (`!important` so no
+   component or theme style can shrink one below it). */
+:root { --shell-tap-min: 44px; }
+@media (pointer: coarse), (max-width: 600px) {
+  button, [role='button'], [role='tab'], [role='menuitem'], summary, select,
+  input:not([type='checkbox'], [type='radio'], [type='hidden']), textarea {
+    min-height: var(--shell-tap-min) !important;
+  }
+  button, [role='button'], [role='tab'], [role='menuitem'], summary {
+    min-width: var(--shell-tap-min) !important;
+  }
+  input[type='checkbox'], input[type='radio'] {
+    /* The extra 0.1px absorbs sub-pixel rounding so the box measures at least 44 px. */
+    width: calc(var(--shell-tap-min) + 0.1px) !important; height: calc(var(--shell-tap-min) + 0.1px) !important; flex: none; margin: 0;
+  }
+  a[href] { display: inline-flex; align-items: center; min-height: var(--shell-tap-min) !important; }
+}

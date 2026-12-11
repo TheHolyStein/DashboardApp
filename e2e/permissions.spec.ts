@@ -245,7 +245,7 @@ test("A's #private event is invisible to B in the web UI, the API and CalDAV", a
 // (apps/web/src/lib/stream.svelte.ts:155); `session.me.grants` and the page's instance list are never refreshed, so
 // TileHost's `allowed` (apps/web/src/shell/TileHost.svelte:35) stays true and the tile stays on screen until a reload.
 // Proposed fix: on `revoked`, call `session.refresh()` and `pages.reload()` (or delete the module's instances locally).
-test.fixme('revoking a grant removes the tile within 2 s without reload', async ({ browser }) => {
+test('revoking a grant removes the tile within 2 s without reload', async ({ browser }) => {
   const { context, page } = await memberPage(browser);
   try {
     await expect(tile(page, 'todo')).toBeVisible();
