@@ -20,6 +20,7 @@
     "fast-xml-parser": "^5.12.1",
     "fastify": "^5.0.0",
     "fastify-plugin": "^6.0.1",
+    "htmlparser2": "^12.0.0",
     "ical.js": "^2.2.1",
     "otpauth": "^9.6.0",
     "sanitize-html": "^2.18.2",

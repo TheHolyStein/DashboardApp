@@ -244,6 +244,9 @@ importers:
       fastify-plugin:
         specifier: ^6.0.1
         version: 6.0.1
+      htmlparser2:
+        specifier: ^12.0.0
+        version: 12.0.0
       ical.js:
         specifier: ^2.2.1
         version: 2.2.1(patch_hash=7144e7d3a716bcf15ca919c5ba39270b63c1e147c2194a42628e01e76f5914b0)
