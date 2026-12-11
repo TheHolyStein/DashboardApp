@@ -283,13 +283,18 @@ export function createStocksServer(deps: StocksDeps = {}) {
         return { thresholds: thresholdsOf(host, req.user.id) };
       });
 
-      r.delete('/thresholds', { level: 'edit', query: ThresholdKey }, (req) => {
+      const removeThreshold = (userId: string, key: z.infer<typeof ThresholdKey>): undefined => {
         host.store.db.run('DELETE FROM m_stocks_thresholds WHERE user_id = ? AND symbol = ? AND direction = ?', [
-          req.user.id,
-          req.query.symbol,
-          req.query.direction,
+          userId,
+          key.symbol,
+          key.direction,
         ]);
         return undefined;
+      };
+      // The shell's module API refuses paths with '?', so the client removes through the body.
+      r.post('/thresholds/remove', { level: 'edit', body: ThresholdKey }, (req) => removeThreshold(req.user.id, req.body));
+      r.delete('/thresholds', { level: 'edit', query: ThresholdKey }, (req) => {
+        return removeThreshold(req.user.id, req.query);
       });
     },
   });

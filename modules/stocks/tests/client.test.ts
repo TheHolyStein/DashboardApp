@@ -42,8 +42,12 @@ const fakeApi = (calls: Call[] = []): ModuleApi => {
     calls.push({ method: 'DELETE', path });
     return Promise.resolve(undefined as never);
   };
+  const post = (path: string, body?: unknown): Promise<never> => {
+    calls.push({ method: 'POST', path, body });
+    return Promise.resolve(undefined as never);
+  };
   const no = (): Promise<never> => Promise.reject(new Error('unused'));
-  return { get, post: no, put, patch: no, delete: del } as ModuleApi;
+  return { get, post, put, patch: no, delete: del } as ModuleApi;
 };
 
 const settings: Settings = { symbols: ['AAPL', 'MSFT'], showSparkline: true };
@@ -149,6 +153,8 @@ describe('Detail', () => {
     el.querySelector<HTMLButtonElement>('li.alert button')?.click();
     await tick();
     await tick();
-    expect(calls.at(-1)).toEqual({ method: 'DELETE', path: '/thresholds?symbol=MSFT&direction=below' });
+    expect(calls.at(-1)).toEqual({ method: 'POST', path: '/thresholds/remove', body: { symbol: 'MSFT', direction: 'below' } });
+    // The shell refuses module API paths with '?' (apps/web/src/lib/api.ts checkModulePath).
+    expect(calls.every((c) => !c.path.includes('?'))).toBe(true);
   });
 });

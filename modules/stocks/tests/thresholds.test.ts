@@ -91,7 +91,9 @@ describe('thresholds', () => {
     expect(other.body).toEqual({ thresholds: [] });
     expect((await router.call('DELETE', '/thresholds?symbol=AAPL&direction=below', { level: 'edit', user: { id: 'u2' }, query: { symbol: 'AAPL', direction: 'below' } })).status).toBe(204);
     expect(((await router.call('GET', '/thresholds', { level: 'edit' })).body as { thresholds: unknown[] }).thresholds).toHaveLength(1);
-    await router.call('DELETE', '/thresholds', { level: 'edit', query: { symbol: 'AAPL', direction: 'below' } });
+    expect((await router.call('POST', '/thresholds/remove', { level: 'edit', user: { id: 'u2' }, body: { symbol: 'AAPL', direction: 'below' } })).status).toBe(204);
+    expect(((await router.call('GET', '/thresholds', { level: 'edit' })).body as { thresholds: unknown[] }).thresholds).toHaveLength(1);
+    expect((await router.call('POST', '/thresholds/remove', { level: 'edit', body: { symbol: 'AAPL', direction: 'below' } })).status).toBe(204);
     expect(((await router.call('GET', '/thresholds', { level: 'edit' })).body as { thresholds: unknown[] }).thresholds).toEqual([]);
   });
 });
