@@ -32,6 +32,7 @@ async function env(setup: (host: HostServices) => void | Promise<void>, teardown
     db,
     { logger: silentLogger, makeHost: () => ({}) as HostServices },
   );
+  const changedCalls = { n: 0 };
   const registered: Array<{ id: string; enabled: boolean }> = [];
   const errors: unknown[] = [];
   const setupCallsAtRegister: number[] = [];
@@ -51,6 +52,7 @@ async function env(setup: (host: HostServices) => void | Promise<void>, teardown
     now: () => new Date('2026-11-12T10:00:00.000Z'),
     logger: { ...silentLogger, error: (...a: unknown[]) => void errors.push(a) },
     audit: () => {},
+    onModulesChanged: () => void (changedCalls.n += 1),
   });
   const put = async (id: string, enabled: boolean) => {
     const res = await app!.inject({
@@ -61,7 +63,7 @@ async function env(setup: (host: HostServices) => void | Promise<void>, teardown
     });
     return { status: res.statusCode, json: res.json<any>() };
   };
-  return { db, modules, registered, setupCallsAtRegister, errors, setupOn, eager, put };
+  return { changedCalls, db, modules, registered, setupCallsAtRegister, errors, setupOn, eager, put };
 }
 
 describe('enabling a module that was disabled at startup', () => {
@@ -180,5 +182,16 @@ describe('enabling a module that was disabled at startup', () => {
     const list = await app!.inject({ method: 'GET', url: '/api/admin/modules', headers: { 'x-test-user': 'root' } });
     expect(list.json<any[]>().find((m: any) => m.id === 'late')).toMatchObject({ enabled: false, failed: true });
     expect((await e.put('late', true)).status).toBe(404); // failed modules are not addressable until a restart
+  });
+});
+
+describe('module change hook', () => {
+  it('runs after every enable and disable', async () => {
+    const e = await env(async () => {});
+    expect(e.changedCalls.n).toBe(0);
+    await e.put('early', false);
+    expect(e.changedCalls.n).toBe(1);
+    await e.put('early', true);
+    expect(e.changedCalls.n).toBe(2);
   });
 });

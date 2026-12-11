@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DashError, type HostServices, type UserId } from '@dash/contract';
+import { DashError, type HostServices, type RawResponse, type UserId } from '@dash/contract';
 import { defineServer } from '@dash/module-kit';
 import manifest from '../manifest.js';
 import {
@@ -16,10 +16,12 @@ import {
   type CalendarRow,
   type ShareLevel,
 } from './calendars.js';
+import { handleDav } from './caldav/router.js';
+import { CHORES_ID, CHORES_NAME, choresEnabled, recordSummary } from './chores.js';
 import { reconcile } from './derive.js';
 import { announce, createViews, fireReminders, publishViews, type Views } from './reminders.js';
 import { migrations } from './migrations.js';
-import { registerEventRoutes, type AfterWrite } from './routes-events.js';
+import { registerEventRoutes, type AfterWrite, type EventChange } from './routes-events.js';
 import {
   NewSubscription,
   createSubscription,
@@ -63,14 +65,86 @@ export function toCalendarDto(host: HostServices, row: CalendarRow, userId: User
 }
 
 function createServer() {
-  /** After a committed event write: publish, then re-derive and refresh snapshots (failures logged, not thrown). */
+  /** More changes than this are reconciled as a whole (one scan beats thousands of single-event diffs). */
+  const TARGETED_MAX = 200;
+  const targeted = (changes: EventChange[]): { calendarId: string; uid: string }[] | undefined =>
+    changes.length > 0 && changes.length <= TARGETED_MAX ? changes.map((c) => ({ calendarId: c.calendarId, uid: c.uid })) : undefined;
+
+  /**
+   * After a committed event write: publish, then re-derive the changed events and refresh snapshots (failures logged,
+   * not thrown). The web API awaits this so its own change is derived when it answers.
+   */
   const afterWrite: AfterWrite = async (host, changes) => {
     try {
       for (const c of changes) host.bus.publish('calendar.event.changed', c);
-      await refresh(host);
+      await refresh(host, targeted(changes));
     } catch (err) {
       host.log.error('calendar: refresh after a write failed', { err: String(err) });
     }
+  };
+
+  // CalDAV writes (a phone syncing a burst of events) only mark what changed; one reconcile covers the burst. It runs
+  // from a timer, so the reply is on its way first, after a quiet period (or at the latest after the max wait), and
+  // never more than one run is queued behind the running one.
+  const DEBOUNCE_MS = 500;
+  const MAX_WAIT_MS = 5000;
+  const dirty = new Map<string, EventChange>();
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
+  let flushing = false;
+  let latestHost: HostServices | null = null;
+  const clearTimers = (): void => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    if (maxWaitTimer) clearTimeout(maxWaitTimer);
+    debounceTimer = maxWaitTimer = null;
+  };
+  const flush = (): void => {
+    clearTimers();
+    const host = latestHost;
+    if (!host || flushing || dirty.size === 0) return; // a finished run starts the next one itself
+    const batch = [...dirty.values()];
+    const seen = generation;
+    dirty.clear();
+    flushing = true;
+    refresh(host, targeted(batch))
+      .then(() => clearStored(host, seen))
+      .catch((err: unknown) => host.log.error('calendar: refresh after a write failed', { err: String(err) }))
+      .finally(() => {
+        flushing = false;
+        if (dirty.size > 0) debounceTimer = setTimeout(flush, 0);
+      });
+  };
+  // The marks above live in memory; this key survives a restart, so a stop inside the window does not leave the
+  // derived items waiting for the next full derive job. `generation` tells a finished run whether newer marks arrived.
+  const PENDING_KEY = 'reconcilePending';
+  let generation = 0;
+  // The host whose store holds the marker right now (null: none), so a set is written once per pending period.
+  let pendingStored: HostServices | null = null;
+  const markStored = (host: HostServices): void => {
+    generation++;
+    if (pendingStored === host) return;
+    pendingStored = host;
+    host.store.set(PENDING_KEY, true).catch(() => {
+      if (pendingStored === host) pendingStored = null;
+    });
+  };
+  const clearStored = (host: HostServices, seen: number): void => {
+    if (seen !== generation) return;
+    if (pendingStored === host) pendingStored = null;
+    host.store.delete(PENDING_KEY).catch(() => undefined);
+  };
+  let startTimer: ReturnType<typeof setTimeout> | null = null;
+  const deferredAfterWrite: AfterWrite = (host, changes) => {
+    latestHost = host;
+    markStored(host);
+    for (const c of changes) {
+      host.bus.publish('calendar.event.changed', c);
+      dirty.set(`${c.calendarId}\u0000${c.uid}`, c);
+    }
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(flush, DEBOUNCE_MS);
+    maxWaitTimer ??= setTimeout(flush, MAX_WAIT_MS);
+    return Promise.resolve();
   };
   // Derive runs one at a time (the job and post-write hooks would otherwise diff against each other's half-done work).
   let chain: Promise<void> = Promise.resolve();
@@ -84,19 +158,40 @@ function createServer() {
     if (!views) throw new Error('calendar: setup has not run');
     return views;
   };
-  const refresh = (host: HostServices): Promise<void> =>
+  const refresh = (host: HostServices, only?: { calendarId: string; uid: string }[]): Promise<void> =>
     serial(async () => {
-      await reconcile(host, host.now());
+      await reconcile(host, host.now(), only ? { only } : {});
       await publishViews(host, viewsOf(), host.now());
     });
 
   return defineServer({
     manifest,
     migrations,
-    setup(host) {
+    async setup(host) {
       views = createViews(host);
+      // Writes that were marked but not yet reconciled when the server last stopped: one full run, right after start.
+      const pending = await host.store.get<boolean>(PENDING_KEY).catch((err: unknown) => {
+        // an unreadable marker must not stop the module; the next derive job reconciles anyway
+        host.log.error('calendar: could not read the pending-reconcile marker', { err: String(err) });
+        return undefined;
+      });
+      if (pending === true) {
+        pendingStored = host;
+        const seen = generation;
+        startTimer = setTimeout(() => {
+          startTimer = null;
+          refresh(host)
+            .then(() => clearStored(host, seen))
+            .catch((err: unknown) => host.log.error('calendar: refresh after start failed', { err: String(err) }));
+        }, 0);
+      }
     },
     teardown() {
+      clearTimers();
+      if (startTimer) clearTimeout(startTimer);
+      startTimer = null;
+      pendingStored = null;
+      dirty.clear();
       views = null;
     },
     onInstanceChange: async (kind, instance, host) => {
@@ -124,12 +219,19 @@ function createServer() {
         if (changes.length > 0) await afterWrite(host, changes);
       },
     },
+    on: {
+      'todo.day.summary': (payload, host) => {
+        recordSummary(host.store.db, host.now(), payload);
+        return Promise.resolve();
+      },
+    },
     routes(r, host) {
       const db = host.store.db;
-      // TODO(plan 08): CalDAV. The core mounts these prefixes (manifest.rootMounts) and authenticates with an app password.
-      const notImplemented = (): Promise<{ status: number }> => Promise.resolve({ status: 501 });
-      r.raw('/dav', notImplemented);
-      r.raw('/.well-known/caldav', notImplemented);
+      // CalDAV: the core mounts these prefixes (manifest.rootMounts) and authenticates with an app password.
+      const dav = (req: Parameters<Parameters<typeof r.raw>[1]>[0]): Promise<RawResponse> =>
+        handleDav({ method: req.method, path: req.path, headers: req.headers, rawBody: req.rawBody, user: req.user, level: req.level }, { host, afterWrite: deferredAfterWrite });
+      r.raw('/dav', dav);
+      r.raw('/.well-known/caldav', dav);
 
       registerEventRoutes(r, host, afterWrite);
 
@@ -149,9 +251,14 @@ function createServer() {
         return undefined;
       });
 
-      r.get('/calendars', { level: 'view' }, (req) => {
+      r.get('/calendars', { level: 'view' }, async (req) => {
         ensurePersonal(db, req.user.id, host.now());
-        return { calendars: visibleCalendars(db, req.user.id).map((c) => toCalendarDto(host, c, req.user.id)) };
+        const calendars = visibleCalendars(db, req.user.id).map((c) => toCalendarDto(host, c, req.user.id));
+        // Optional virtual calendar fed by todo.day.summary; read-only, own data only, never offered over CalDAV.
+        if (await choresEnabled(host)) {
+          calendars.push({ id: CHORES_ID, name: CHORES_NAME, color: '#10b981', kind: 'subscription', sourceUrl: null, ownerId: req.user.id, access: 'view', shares: null });
+        }
+        return { calendars };
       });
 
       r.post('/calendars', { level: 'edit', body: NewCalendar }, (req) => {

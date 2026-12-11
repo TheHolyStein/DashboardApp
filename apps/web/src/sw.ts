@@ -3,6 +3,7 @@
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
 import { StaleWhileRevalidate } from 'workbox-strategies';
+import { registerPushHandlers } from './sw-push.js';
 import { routeKind } from './sw-routing.js';
 
 // Minimal view of the worker scope (the app's tsconfig has the DOM lib, not the WebWorker lib).
@@ -37,3 +38,5 @@ registerRoute(
 scope.addEventListener('message', (e) => {
   if (typeof e.data === 'object' && e.data !== null && (e.data as { type?: unknown }).type === 'SKIP_WAITING') void scope.skipWaiting();
 });
+
+registerPushHandlers(self);

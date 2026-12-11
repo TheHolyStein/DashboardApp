@@ -3,7 +3,7 @@ import type { ModuleDb, UserId } from '@dash/contract';
 import { accessLevel, effectiveRight, visibleCalendars, type CalendarRow } from './calendars.js';
 import { displayTitle, eventMarkers } from './commands/parse.js';
 import type { StoredEvent } from './events-repo.js';
-import { expand, type ExpandInfo, type Occurrence } from './recurrence.js';
+import { expand, expandChunked, type ExpandInfo, type Occurrence } from './recurrence.js';
 
 export const OccurrenceDto = z.object({
   uid: z.string(),
@@ -152,10 +152,9 @@ export interface Seen {
  * Occurrences in `[from, to)` that `userId` may see, from the calendars visible to them (optionally narrowed to
  * `calendarIds`). `level` is the caller's module level; it caps `editable`.
  */
-export function occurrencesFor(
-  db: ModuleDb,
-  opts: { userId: UserId; level: 'view' | 'edit'; from: Date; to: Date; calendarIds?: string[]; users: UserLite[]; timeZone?: string; log?: { warn(msg: string, fields?: Record<string, unknown>): void } },
-): Seen[] {
+type OccurrenceOpts = { userId: UserId; level: 'view' | 'edit'; from: Date; to: Date; calendarIds?: string[]; users: UserLite[]; timeZone?: string; log?: { warn(msg: string, fields?: Record<string, unknown>): void } };
+
+function prepare(db: ModuleDb, opts: OccurrenceOpts) {
   let calendars: CalendarRow[] = visibleCalendars(db, opts.userId);
   if (opts.calendarIds && opts.calendarIds.length > 0) {
     const wanted = new Set(opts.calendarIds);
@@ -172,18 +171,33 @@ export function occurrencesFor(
       c.kind === 'local' && effectiveRight(opts.level, accessLevel(db, c.id, opts.userId)) === 'edit',
     ]),
   );
+  const info = opts.timeZone === undefined && opts.log === undefined ? undefined : expandInfo(opts);
+  return { rows, byId, meta, handles, editableOf, info };
+}
 
+function collect(p: ReturnType<typeof prepare>, occurrences: Occurrence[], userId: UserId): Seen[] {
   const out: Seen[] = [];
-  for (const o of expand(rows, opts.from, opts.to, undefined, opts.timeZone === undefined && opts.log === undefined ? undefined : expandInfo(opts))) {
-    const m = meta.get(`${o.calendarId}\u0000${o.uid}`);
-    const cal = byId.get(o.calendarId);
+  for (const o of occurrences) {
+    const m = p.meta.get(`${o.calendarId}\u0000${o.uid}`);
+    const cal = p.byId.get(o.calendarId);
     if (!m || !cal) continue;
-    if (isHiddenFrom(o, m.creatorId, opts.userId)) continue;
+    if (isHiddenFrom(o, m.creatorId, userId)) continue;
     out.push({
       occurrence: o,
       creatorId: m.creatorId,
-      dto: toOccurrenceDto(o, { etag: m.etag, color: cal.color, editable: editableOf.get(cal.id) ?? false, handles }),
+      dto: toOccurrenceDto(o, { etag: m.etag, color: cal.color, editable: p.editableOf.get(cal.id) ?? false, handles: p.handles }),
     });
   }
   return out;
+}
+
+export function occurrencesFor(db: ModuleDb, opts: OccurrenceOpts): Seen[] {
+  const p = prepare(db, opts);
+  return collect(p, expand(p.rows, opts.from, opts.to, undefined, p.info), opts.userId);
+}
+
+/** Same result as `occurrencesFor`, but hands the event loop back every few series (background refreshes of big calendars). */
+export async function occurrencesForAsync(db: ModuleDb, opts: OccurrenceOpts): Promise<Seen[]> {
+  const p = prepare(db, opts);
+  return collect(p, await expandChunked(p.rows, opts.from, opts.to, undefined, p.info), opts.userId);
 }

@@ -1,0 +1,36 @@
+diff --git a/dist/ical.js b/dist/ical.js
+index be2228f64159a784e9c4550cf121c3deb62d608d..4b80a450229ae8a3993dcefb368a9c04ef138d71 100644
+--- a/dist/ical.js
++++ b/dist/ical.js
+@@ -4365,7 +4365,8 @@ class RecurIterator {
+       // e.g. the first Monday of April so long as it falls on the 15th
+       // through the 21st. Detecting these is non-trivial, so ensure that we
+       // stop iterating at some point.
+-      const untilYear = this.rule.until ? this.rule.until.year : 20000;
++      // Patched (home dashboard): at most 200 years ahead, as in next() (up to year 20000 took minutes).
++      const untilYear = Math.min(this.rule.until ? this.rule.until.year : 20000, this.last.year + 200);
+       while (this.last.year <= untilYear) {
+         this.expand_year_days(this.last.year);
+         if (this.days.length > 0) {
+@@ -4487,8 +4488,21 @@ class RecurIterator {
+ 
+     let valid;
+     let invalid_count = 0;
++    // Patched (home dashboard): a rule whose filters never match (or stop matching before UNTIL) had no way out of
++    // this loop for SECONDLY to WEEKLY, and MONTHLY / YEARLY only left it when the period itself was empty, which
++    // froze the process. Past UNTIL nothing can match any more. After a frequency-dependent number of steps without
++    // a match (about 9 years of hours, 30 years of days, 100 years of weeks or months, 200 years) the rule is treated
++    // as finished: this also ends a valid rule whose next instance is further away than that (the calendar module
++    // refuses the rule shapes that can do so).
++    const patched_limit = { SECONDLY: 80000, MINUTELY: 80000, HOURLY: 80000, DAILY: 11000, WEEKLY: 5200, MONTHLY: 1200, YEARLY: 200 }[this.rule.freq] || 80000;
++    let patched_steps = 0;
+     do {
+       valid = 1;
++      if (++patched_steps > patched_limit ||
++          (this.rule.until && this.last.compare(this.rule.until) > 0)) {
++        this.completed = true;
++        return null;
++      }
+ 
+       switch (this.rule.freq) {
+       case "SECONDLY":

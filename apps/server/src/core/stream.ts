@@ -10,6 +10,8 @@ export const PING_INTERVAL_MS = 25_000;
 export const MAX_STREAMS_PER_USER = 6;
 export const MAX_QUEUED_BYTES = 1024 * 1024;
 export const MAX_VIEW_IDS = 200;
+/** A `POST /api/stream/view` older than this no longer counts as "the user is looking" (clients repeat it every 30 s). */
+export const VISIBLE_TTL_MS = 45_000;
 
 export interface StreamTimers {
   setInterval(fn: () => void, ms: number): unknown;
@@ -31,6 +33,10 @@ export interface StreamService extends Stream {
   /** Instances the user may currently see AND has a grant for (what `POST /api/stream/view` accepts). */
   viewable(userId: UserId): InstanceId[];
   now(): Date;
+  /** Records a view post of the user: `visible` false (an empty id list) ends the visible state at once. */
+  noteView(userId: UserId, visible: boolean): void;
+  /** True when the user has an open connection and a visible view post arrived within 45 s (used to skip Web Push). */
+  hasVisibleClient(userId: UserId): boolean;
   /** Closes every stream and clears all timers. */
   close(): void;
 }
@@ -62,6 +68,8 @@ export function createStream(deps: StreamDeps): StreamService {
   };
   const conns = new Map<UserId, Conn[]>();
   const core = new Map<string, CoreValue>();
+  /** Epoch ms of the user's last visible view post. */
+  const lastVisible = new Map<UserId, number>();
   let pingTimer: unknown;
 
   const allConns = (): Conn[] => [...conns.values()].flat();
@@ -79,6 +87,9 @@ export function createStream(deps: StreamDeps): StreamService {
     const list = (conns.get(c.userId) ?? []).filter((x) => x !== c);
     if (list.length > 0) conns.set(c.userId, list);
     else conns.delete(c.userId);
+    // Any close clears the mark: a hidden tab that stays open must not make the closed visible one count for 45 s.
+    // A client that is still visible reports again within 30 s.
+    lastVisible.delete(c.userId);
     if (abrupt) c.out.destroy();
     else c.out.end();
     stopTimerIfIdle();
@@ -221,6 +232,16 @@ export function createStream(deps: StreamDeps): StreamService {
       .map((i) => i.instanceId);
   }
 
+  function noteView(userId: UserId, visible: boolean): void {
+    if (visible) lastVisible.set(userId, deps.now().getTime());
+    else lastVisible.delete(userId);
+  }
+
+  function hasVisibleClient(userId: UserId): boolean {
+    const at = lastVisible.get(userId);
+    return at !== undefined && conns.has(userId) && deps.now().getTime() - at <= VISIBLE_TTL_MS;
+  }
+
   function close(): void {
     for (const c of allConns()) closeConn(c);
     if (pingTimer !== undefined) {
@@ -229,7 +250,7 @@ export function createStream(deps: StreamDeps): StreamService {
     }
   }
 
-  return { handle, sendSnapshot, sendToUser, sendCore, disconnectUser, viewable, now: deps.now, close };
+  return { handle, sendSnapshot, sendToUser, sendCore, disconnectUser, viewable, now: deps.now, noteView, hasVisibleClient, close };
 }
 
 export interface StreamRouteDeps {
@@ -267,6 +288,7 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamRouteDeps
       const asked = (req.body as { instanceIds: string[] }).instanceIds;
       const allowed = new Set(stream.viewable(user.id));
       const ids = [...new Set(asked.filter((id) => allowed.has(id)))];
+      stream.noteView(user.id, asked.length > 0);
       if (ids.length > 0) scheduler.markViewed(ids, stream.now());
       return reply.code(204).send();
     },

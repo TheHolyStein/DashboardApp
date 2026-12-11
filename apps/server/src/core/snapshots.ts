@@ -30,6 +30,8 @@ export interface SnapshotsDeps {
   logger: LoggerLike;
   /** Called after a snapshot was stored (main.ts wires it to `stream.sendSnapshot`). */
   onStored: (moduleId: ModuleId, instanceId: InstanceId | null, snap: StoredSnapshot) => void;
+  /** Since when the internet is down (ISO), or null while it is up. Default: always up. */
+  offlineSince?: () => string | null;
 }
 
 export interface Snapshots extends SnapshotsDep {
@@ -39,10 +41,12 @@ export interface Snapshots extends SnapshotsDep {
   forInstance(moduleId: ModuleId, instanceId: InstanceId): StoredSnapshot | undefined;
   /** Every stored row of a module. */
   ofModule(moduleId: ModuleId): StoredSnapshot[];
-  /** Wire format with `stale` computed against `now()`. */
+  /** Wire format with `stale` computed against `now()`; `offlineSince` while the internet is down (modules that need it). */
   toDto(snap: StoredSnapshot, instanceId: InstanceId): SnapshotDto;
   /** Flags the feeding job as failed (the snapshot becomes stale). No-op when nothing is stored. */
   markJobFailed(moduleId: ModuleId, instanceId: InstanceId | null): void;
+  /** Whether the module's tile depends on the internet (see `toDto`). */
+  needsInternet(moduleId: ModuleId): boolean;
 }
 
 interface Row {
@@ -116,10 +120,19 @@ export function createSnapshots(deps: SnapshotsDeps): Snapshots {
     return 2.5 * Math.min(...m.jobs.map((j) => j.intervalSec));
   }
 
+  /** A module with any outbound rule that is not a LAN device. The network module reports the outage itself: never marked. */
+  function needsInternet(moduleId: ModuleId): boolean {
+    if (moduleId === 'network') return false;
+    return deps.manifests(moduleId)?.outbound.some((r) => r.kind !== 'lanDevice') ?? false;
+  }
+
   function toDto(snap: StoredSnapshot, instanceId: InstanceId): SnapshotDto {
     const limit = staleThresholdSec(snap.moduleId);
     const ageSec = (deps.now().getTime() - Date.parse(snap.updatedAt)) / 1000;
     const stale = !snap.jobOk || (limit !== undefined && ageSec > limit);
+    const offlineSince = needsInternet(snap.moduleId) ? deps.offlineSince?.() ?? null : null;
+    // Waiting for the internet is not a failure: such a module shows "offline since" instead.
+    if (offlineSince !== null) return { instanceId, data: snap.data, updatedAt: snap.updatedAt, stale: true, offlineSince };
     return { instanceId, data: snap.data, updatedAt: snap.updatedAt, stale };
   }
 
@@ -129,6 +142,7 @@ export function createSnapshots(deps: SnapshotsDeps): Snapshots {
     forInstance: (moduleId, instanceId) => get(moduleId, instanceId) ?? get(moduleId, null),
     ofModule: (moduleId) => (selModule.all(moduleId) as Row[]).map(fromRow),
     toDto,
+    needsInternet,
     markJobFailed: (moduleId, instanceId) => void failJob.run(moduleId, instanceId),
   };
 }

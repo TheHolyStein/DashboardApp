@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- iOS Calendar, PROPFIND Depth 1 on the calendar home. Hand-written from the documented behaviour of the client; NOT a recording. -->
+<A:propfind xmlns:A="DAV:" xmlns:B="urn:ietf:params:xml:ns:caldav" xmlns:C="http://calendarserver.org/ns/" xmlns:D="http://apple.com/ns/ical/">
+  <A:prop>
+    <A:resourcetype/>
+    <A:owner/>
+    <A:displayname/>
+    <C:getctag/>
+    <D:calendar-color/>
+    <B:supported-calendar-component-set/>
+    <A:current-user-privilege-set/>
+    <A:sync-token/>
+    <A:supported-report-set/>
+  </A:prop>
+</A:propfind>

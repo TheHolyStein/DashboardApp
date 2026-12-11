@@ -9,6 +9,7 @@ import { apply, boardPresets, cachedNames, readBoard, readConfig, resolveTarget 
 type Board = Config['boards'][number];
 
 const FLASH_MS = 2000;
+const BEFORE_COLOR_KEY = 'beforeColor';
 const FLASH: Patch = { on: true, bri: 255, color: '#ffffff', fx: 0 };
 
 const ApplyBody = z
@@ -22,6 +23,8 @@ interface State {
   flashes: Map<string, { timer: ReturnType<typeof setTimeout>; restore: Patch }>;
   /** Boards whose restore failed twice: retried after the next good poll. */
   needsRestore: Map<string, Patch>;
+  /** Per board, the state from before the first colour request (kept until `restore: true`, so warn then crit then ok restores the original). */
+  beforeColor: Map<string, Patch>;
   /** The refresh running now, so concurrent callers share it. */
   inflight: Promise<Snapshot> | undefined;
 }
@@ -123,6 +126,13 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
     return result;
   };
 
+  /** Writes the remembered states (or removes the key when nothing is left). */
+  const saveBeforeColor = async (host: HostServices): Promise<void> => {
+    const map = need().beforeColor;
+    if (map.size === 0) await host.store.delete(BEFORE_COLOR_KEY);
+    else await host.store.set(BEFORE_COLOR_KEY, Object.fromEntries(map));
+  };
+
   const warnAdmins = async (host: HostServices, what: string, key: string): Promise<void> => {
     host.log.warn(`wled: ${what}`);
     const admins = (await host.users()).filter((u) => u.role === 'admin').map((u) => u.id);
@@ -149,8 +159,17 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
   return defineServer({
     manifest,
 
-    setup(host) {
-      state = { pusher: createSnapshotPusher(host), tracker: newTracker(), flashes: new Map(), needsRestore: new Map(), inflight: undefined };
+    async setup(host) {
+      // A colour request outlives the process: what the boards looked like before it is kept in the store.
+      const saved = (await host.store.get<Record<string, Patch>>(BEFORE_COLOR_KEY)) ?? {};
+      state = {
+        pusher: createSnapshotPusher(host),
+        tracker: newTracker(),
+        flashes: new Map(),
+        needsRestore: new Map(),
+        beforeColor: new Map(Object.entries(saved)),
+        inflight: undefined,
+      };
     },
 
     // Boards still showing a flash are put back (best effort, bounded) before the process goes.
@@ -177,6 +196,20 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
         const config = await readConfig(host);
         const boards = resolveTarget(config, req.target);
         if (!boards) return warnAdmins(host, `unknown target "${req.target}"`, `target.${req.target}`);
+        const s = need();
+        if (req.restore) {
+          // The state a colour request replaced; boards with nothing remembered are left alone.
+          await Promise.all(
+            boards.map(async (board) => {
+              const before = s.beforeColor.get(board.id);
+              if (!before) return;
+              s.beforeColor.delete(board.id);
+              await restoreBoard(host, board.id, before);
+            }),
+          );
+          await saveBeforeColor(host);
+          return;
+        }
         const base = patchOfRequest(config, req);
         if (typeof base === 'string') return warnAdmins(host, base, `request.${req.target}.${req.preset ?? req.color ?? ''}`);
 
@@ -192,9 +225,16 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
           return { ...base, fx };
         };
 
-        const s = need();
         await Promise.all(
           boards.map(async (board) => {
+            if (req.color !== undefined && !req.flash && !s.beforeColor.has(board.id)) {
+              // Read the board itself, not our last poll: this is what `restore` must put back.
+              const before = await readBoard(host, signal, board).catch(() => undefined);
+              if (before && !s.beforeColor.has(board.id)) {
+                s.beforeColor.set(board.id, { on: before.on, bri: before.bri, color: before.color, fx: before.fx });
+                await saveBeforeColor(host);
+              }
+            }
             if (req.flash) {
               if (s.flashes.has(board.id) || s.needsRestore.has(board.id)) return; // already flashing: keep the original state
               // What to restore must come from the board itself, not from a guess.

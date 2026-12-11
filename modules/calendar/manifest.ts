@@ -48,7 +48,7 @@ export default defineManifest({
     'pin.request',
     'countdown.request',
   ],
-  subscribes: ['todo.changed'],
+  subscribes: ['todo.changed', 'todo.day.summary'],
   outbound: [{ kind: 'publicUrl' }],
   rootMounts: [
     { prefix: '/dav', auth: 'appPassword' },

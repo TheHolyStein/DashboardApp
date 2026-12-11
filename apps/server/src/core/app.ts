@@ -4,6 +4,7 @@ import { CONTRACT_VERSION } from '@dash/contract';
 import type { AppConfig, AuthSeam, CoreSeam } from '../seams.js';
 import { registerAdminModuleRoutes } from './admin-modules.js';
 import { errorHandler } from './errors.js';
+import type { CoreFeature } from './features.js';
 import { registerInstanceRoutes, type CoreRouteDeps } from './instances.js';
 import type { LoadedModule, LoggerLike, Scheduler, Stream } from './modules/deps.js';
 import { registerNotificationRoutes, type NotificationsService } from './notifications.js';
@@ -28,6 +29,8 @@ export interface AppDeps {
   scheduler?: Pick<Scheduler, 'markViewed'>;
   /** When given, registers pages, instances, layout, notifications and admin-module routes (task A8). */
   pagesApi?: PagesApiDeps;
+  /** Core features (links, launcher, push); their routes are registered after the core routes. */
+  features?: CoreFeature[];
 }
 
 export interface PagesApiDeps {
@@ -36,6 +39,7 @@ export interface PagesApiDeps {
   snapshots?: Pick<Snapshots, 'forInstance'>;
   notifications: Pick<NotificationsService, 'api'>;
   audit: CoreSeam['audit'];
+  onModulesChanged?: () => void;
   now: () => Date;
   /** Defaults to the app's logger. */
   logger?: LoggerLike;
@@ -101,11 +105,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     registerPageRoutes(app, routeDeps);
     registerInstanceRoutes(app, routeDeps);
     registerNotificationRoutes(app, { auth: deps.auth, notifications: p.notifications });
-    registerAdminModuleRoutes(app, { ...routeDeps, scheduler: p.scheduler, audit: p.audit });
+    registerAdminModuleRoutes(app, { ...routeDeps, scheduler: p.scheduler, audit: p.audit, ...(p.onModulesChanged ? { onModulesChanged: p.onModulesChanged } : {}) });
   }
 
-  // EXTENSION POINT (later tasks): remaining core routes go here,
-  // after auth and module mounting and before static/SPA fallback.
+  for (const feature of deps.features ?? []) feature.routes?.(app);
 
   await registerStatic(app, deps.webDistDir ?? DEFAULT_WEB_DIST);
   return app;

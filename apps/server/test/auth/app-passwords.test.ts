@@ -81,7 +81,9 @@ describe('app passwords', () => {
     expect(e.auth.verifyAppPassword(basic('Alice', bare))).not.toBeNull();
     expect(e.auth.verifyAppPassword(basic('alice', bare.toLowerCase()))).not.toBeNull();
     expect(e.auth.verifyAppPassword(basic('Alice', password.toLowerCase()))).not.toBeNull();
-    expect(e.auth.verifyAppPassword(basic('Alice', `${bare.slice(0, 23)}A`))).toBeNull();
+    // one character changed (never to the one it already is, or the "wrong" password would be the right one)
+    const wrongLast = bare.at(-1) === 'A' ? 'B' : 'A';
+    expect(e.auth.verifyAppPassword(basic('Alice', `${bare.slice(0, -1)}${wrongLast}`))).toBeNull();
     expect(e.auth.verifyAppPassword(basic('Nobody', bare))).toBeNull();
     expect(e.auth.verifyAppPassword(basic('Alice', 'short'))).toBeNull();
     expect(e.auth.verifyAppPassword(undefined)).toBeNull();

@@ -233,3 +233,66 @@ describe('minors', () => {
   });
 });
 
+
+describe('restore (air-wled link)', () => {
+  const handler = server.on!['wled.apply.request']!;
+  const original = { on: true, bri: 128, seg: [{ id: 0, col: [[255, 136, 0]], fx: 2 }] };
+
+  it('restore puts back the state from before the first colour apply', async () => {
+    const { host } = await setup();
+    await handler({ target: 'desk', color: '#ffb000' }, host);
+    expect(posts(host)).toHaveLength(1);
+    expect(posts(host)[0]?.body).toEqual({ seg: [{ id: 0, col: [[255, 176, 0]] }] });
+    await handler({ target: 'desk', restore: true }, host);
+    expect(posts(host)[1]).toEqual({ url: 'http://192.168.1.40/json/state', body: original });
+  });
+
+  it('warn then crit then ok restores the state from before warn, once', async () => {
+    const { host } = await setup();
+    await handler({ target: 'desk', color: '#ffb000' }, host);
+    await handler({ target: 'desk', color: '#ff2000' }, host);
+    await handler({ target: 'desk', restore: true }, host);
+    expect(posts(host).map((p) => p.body).at(-1)).toEqual(original);
+    expect(posts(host)).toHaveLength(3);
+    await handler({ target: 'desk', restore: true }, host);
+    expect(posts(host)).toHaveLength(3); // nothing remembered any more
+  });
+
+  it('restore with nothing remembered does nothing; each board of a group keeps its own memory', async () => {
+    const { host } = await setup();
+    await handler({ target: 'living', restore: true }, host);
+    expect(posts(host)).toEqual([]);
+    await handler({ target: 'living', color: '#ff2000' }, host);
+    await handler({ target: 'living', restore: true }, host);
+    expect(posts(host).filter((p) => JSON.stringify(p.body) === JSON.stringify(original)).map((p) => p.url).sort()).toEqual([
+      'http://192.168.1.40/json/state',
+      'http://192.168.1.41/json/state',
+    ]);
+  });
+});
+
+describe('restore memory survives a restart', () => {
+  const handler = server.on!['wled.apply.request']!;
+  const original = { on: true, bri: 128, seg: [{ id: 0, col: [[255, 136, 0]], fx: 2 }] };
+
+  it('a restart between the colour and the restore still puts the lamp back, and the memory is dropped afterwards', async () => {
+    const { host } = await setup();
+    await handler({ target: 'desk', color: '#ff2000' }, host);
+    await server.setup!(host); // restart: in-memory state is gone, the store is not
+    await handler({ target: 'desk', restore: true }, host);
+    expect(posts(host).at(-1)).toEqual({ url: 'http://192.168.1.40/json/state', body: original });
+    expect(await host.store.get('beforeColor')).toBeUndefined();
+    await server.setup!(host);
+    await handler({ target: 'desk', restore: true }, host);
+    expect(posts(host)).toHaveLength(2); // nothing remembered any more
+  });
+
+  it('the first colour state wins across a restart too', async () => {
+    const { host } = await setup();
+    await handler({ target: 'desk', color: '#ffb000' }, host);
+    await server.setup!(host);
+    await handler({ target: 'desk', color: '#ff2000' }, host);
+    await handler({ target: 'desk', restore: true }, host);
+    expect(posts(host).at(-1)?.body).toEqual(original);
+  });
+});

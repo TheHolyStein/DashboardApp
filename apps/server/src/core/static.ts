@@ -14,7 +14,7 @@ export const DEFAULT_WEB_DIST: string = (() => {
   return candidates.find((c) => existsSync(c)) ?? (candidates[0] as string);
 })();
 
-const NO_SPA = ['/api', '/dav', '/.well-known'];
+const NO_SPA = ['/api', '/dav', '/.well-known', '/apps'];
 
 function excludedFromSpa(url: string): boolean {
   const path = url.split('?')[0] ?? url;

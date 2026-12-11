@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Thunderbird, PROPFIND on the principal. Hand-written from the documented behaviour of the client; NOT a recording. -->
+<propfind xmlns="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <prop>
+    <c:calendar-home-set/>
+    <principal-URL/>
+  </prop>
+</propfind>

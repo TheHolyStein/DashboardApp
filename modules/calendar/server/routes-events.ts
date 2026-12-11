@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { DashError, type HostServices, type ModuleDb, type ModuleRouter, type UserId } from '@dash/contract';
 import { newId } from '@dash/module-kit';
 import { accessLevel, effectiveRight, getCalendar } from './calendars.js';
+import { CHORES_ID, choreEvents, choresEnabled } from './chores.js';
 import {
   CreateBody,
   DeleteFields,
@@ -22,6 +23,7 @@ import {
   withOverride,
   withOverridesOf,
   type EventInput,
+  type ResourceEvent,
 } from './ical.js';
 
 export type ChangeKind = 'created' | 'updated' | 'deleted';
@@ -160,7 +162,13 @@ export function removeEvent(
     const rows = visibleRows(db, calendarId, uid, ctx.userId);
     const first = rows[0]!;
     if (body.etag.replace(/^W\//, '') !== first.etag) throw conflict(rows, calendarId);
-    const master = readResource(first.ics).events.find((e) => e.parsed.recurrenceId === '');
+    let master: ResourceEvent | undefined;
+    try {
+      master = readResource(first.ics).events.find((e) => e.parsed.recurrenceId === '');
+    } catch (err) {
+      // a row stored before a newer parse check refuses it can still be deleted as a whole
+      if (body.scope !== 'all') throw err;
+    }
     const recurring = master?.recurring ?? false;
     let scope: Scope = recurring ? body.scope : 'all';
     const key = recurring ? scopeKey(scope, body.occurrenceStart) : '';
@@ -194,7 +202,12 @@ export function registerEventRoutes(r: ModuleRouter, host: HostServices, afterWr
       log: host.log,
       ...(timeZone === undefined ? {} : { timeZone }),
     });
-    return { events: seen.map((s) => s.dto) };
+    const out = seen.map((s) => s.dto);
+    if ((ids.length === 0 || ids.includes(CHORES_ID)) && (await choresEnabled(host))) {
+      out.push(...choreEvents(db, req.user.id, new Date(req.query.from), new Date(req.query.to)));
+      out.sort((x, y) => (x.startUtc < y.startUtc ? -1 : x.startUtc > y.startUtc ? 1 : 0));
+    }
+    return { events: out };
   });
 
   r.post('/events', { level: 'edit', body: CreateBody }, async (req) => {

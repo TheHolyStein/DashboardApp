@@ -105,6 +105,19 @@ describe('admin users', () => {
     expect(e.db.prepare('SELECT 1 FROM users WHERE id = ?').get(admin.id)).toBeTruthy();
   });
 
+  it('disabling a user removes the push subscriptions with the sessions', async () => {
+    const { e, s } = await adminEnv();
+    const mia = await e.addUser('Mia');
+    const other = await e.addUser('Other');
+    const ins = e.db.prepare("INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, 'k', 'a', 't')");
+    ins.run('ps1', mia.id, 'https://fcm.googleapis.com/1');
+    ins.run('ps2', other.id, 'https://fcm.googleapis.com/2');
+    expect((await call(e, s, 'PATCH', `/api/admin/users/${mia.id}`, { name: 'Mia 2' })).statusCode).toBe(200);
+    expect(e.db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get()).toEqual({ n: 2 });
+    expect((await call(e, s, 'PATCH', `/api/admin/users/${mia.id}`, { disabled: true })).statusCode).toBe(200);
+    expect(e.db.prepare('SELECT id FROM push_subscriptions').all()).toEqual([{ id: 'ps2' }]);
+  });
+
   it('the last enabled admin cannot be demoted or disabled; with a second admin it can', async () => {
     const { e, admin, s } = await adminEnv();
     expect((await call(e, s, 'PATCH', `/api/admin/users/${admin.id}`, { role: 'member' })).statusCode).toBe(409);
@@ -124,12 +137,13 @@ describe('admin users', () => {
     e.auth.grants.setGrant({ id: 'x', name: 'x', handle: 'x', role: 'admin' }, { userId: mia.id, moduleId: 'notes', level: 'edit' });
     const ap = await call(e, miaS, 'POST', '/api/me/app-passwords', { label: 'phone' });
     expect(ap.statusCode).toBe(201);
+    e.db.prepare("INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES ('ps1', ?, 'https://fcm.googleapis.com/x', 'k', 'a', 't')").run(mia.id);
     const cb = vi.fn();
     e.auth.onGrantsChanged(cb);
     const res = await call(e, s, 'DELETE', `/api/admin/users/${mia.id}`);
     expect(res.statusCode).toBe(204);
     expect(cb).toHaveBeenCalledWith(mia.id, 'notes', 'none');
-    for (const t of ['sessions', 'grants', 'app_passwords', 'users']) {
+    for (const t of ['sessions', 'grants', 'app_passwords', 'push_subscriptions', 'users']) {
       expect(e.db.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${t === 'users' ? 'id' : 'user_id'} = ?`).get(mia.id)).toEqual({ n: 0 });
     }
     expect(e.auth.grants.listGrants()).toEqual([]);
@@ -141,6 +155,7 @@ describe('admin users', () => {
     const mia = await e.addUser('Mia');
     e.auth.grants.setGrant({ id: 'x', name: 'x', handle: 'x', role: 'admin' }, { userId: mia.id, moduleId: 'notes', level: 'edit' });
     e.db.exec("CREATE TRIGGER block_delete BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT, 'forced failure'); END");
+    e.db.prepare("INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) VALUES ('ps1', ?, 'https://fcm.googleapis.com/x', 'k', 'a', 't')").run(mia.id);
     const cb = vi.fn();
     e.auth.onGrantsChanged(cb);
     const res = await call(e, s, 'DELETE', `/api/admin/users/${mia.id}`);

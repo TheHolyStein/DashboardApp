@@ -1,0 +1,23 @@
+# /etc/dashboard/launcher.yaml - edited over SSH only; root:dashboard 0640.
+# Copy this file there, edit it, then re-run `sudo /opt/dashboard/deploy/install.sh`: the installer validates it,
+# creates the app users, writes one systemd unit, one Caddy snippet and one polkit rule per app, and removes what
+# belongs to apps you took out. An invalid file stops the install before any systemd unit, Caddy or firewall change (the build, backup and migrations of that run have already happened).
+#
+# SECURITY: an app is served on the dashboard's own origin (/apps/<id>/), so its JavaScript acts with the rights of
+# whoever opens it. Only add apps you trust. See docs/ops/launcher.md.
+apps: []
+#  - id: skills                 # ^[a-z][a-z0-9-]{1,31}$
+#    name: Skills App
+#    icon: launch
+#    workdir: /opt/skills-app   # TODO: fill in (absolute; the app may write only here)
+#    start: npm run start       # TODO: fill in; run via /bin/sh as the user below
+#    stop: ""                   # empty = SIGTERM to the unit
+#    port: 3000                 # must listen on 127.0.0.1; 1024-65535, unique, not 8787
+#    health: /                  # path polled on 127.0.0.1:<port>; any status below 500 counts as up
+#    startTimeoutSec: 90
+#    user: skills               # dedicated system user, created by the installer
+#    memoryMax: 1G
+#    cpuQuota: 150%
+#    minimalMode: true          # pause non-critical dashboard jobs while running
+#    stripPrefix: true          # proxy /apps/skills/* -> /* on the app
+#    allowedUsers: []           # empty = admins only; else user handles or names

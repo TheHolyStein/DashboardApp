@@ -20,7 +20,7 @@ journalctl -u dashboard.service -n 50
 | Health endpoint | `/api/health` on 127.0.0.1:8787 answers ok | FAIL. The service is up but not serving. Read the log; check `/etc/dashboard/env`. |
 | Disk space | more than 15 % free | FAIL. Free space as shown in "Disk space is low" below, or use a bigger disk. |
 | Database integrity | SQLite `integrity_check` says ok | FAIL. Restore the newest backup with the steps in "Restore the database only" below. |
-| Last backup | newest file ending in `.sqlite` in `/var/lib/dashboard/backups` (finished updates' `.done.sqlite` files count) is under 26 h old | WARN. "No backups yet" is normal on a new box. The installer only backs up before an update, so this turns WARN again a day after it. |
+| Last backup | newest finished backup in `/var/lib/dashboard/backups` is under 26 h old: a nightly `dash-<time>.tar.zst`, or an update's `.sqlite` / `.done.sqlite` file (temporary files never count) | WARN. "No backups yet" is normal on a new box until the first night. Otherwise see `backup-restore.md`: `systemctl list-timers dashboard-backup.timer` and `journalctl -u dashboard-backup.service -n 50`. |
 | Certificate | the HTTPS certificate is valid for more than 14 days | FAIL. `sudo systemctl restart caddy`, then `tailscale cert` problems: check that HTTPS Certificates is on in the admin console and that tailscaled is running. |
 | Background jobs | no job has failed 5 times in a row | WARN. The detail names module and job. Usually the outside service is down or a setting is wrong; fix the module's settings. |
 | Memory | service memory is under `MemoryHigh` (300 MB) | WARN. Restart the service. If it returns, note which module is busy. |
@@ -54,7 +54,7 @@ sudo apt-get clean
 
 ## Restore the database only
 
-The "Database integrity" check failed, or the data is damaged, and the code is fine. This puts a backup in place of the database. Everything written to the dashboard after that backup is lost. A code rollback is a different thing (see `update-and-rollback.md`).
+The "Database integrity" check failed, or the data is damaged, and the code is fine. The usual way is `restore.sh` with a nightly backup (see `backup-restore.md`); the steps below use a pre-update `.sqlite` backup by hand. This puts a backup in place of the database. Everything written to the dashboard after that backup is lost. A code rollback is a different thing (see `update-and-rollback.md`).
 
 1. Stop the service:
 

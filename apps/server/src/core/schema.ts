@@ -1,7 +1,7 @@
 // Core tables owned by track A (see seams.md). Tables owned by track B live in src/auth/schema.ts.
 // Conventions: timestamps are ISO-8601 UTC text (e.g. 2026-11-12T10:00:00.000Z, lexicographically sortable);
 // json columns are text holding JSON.stringify output; booleans are integer 0/1.
-import { blob, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 export const auditLog = sqliteTable(
   'audit_log',
@@ -151,4 +151,21 @@ export const httpCache = sqliteTable(
     etag: text('etag'),
   },
   (t) => [index('http_cache_expires_idx').on(t.expiresAt)],
+);
+
+// Web Push subscriptions, one per browser. Migration 0007_push_subscriptions.sql.
+export const pushSubscriptions = sqliteTable(
+  'push_subscriptions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull(),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    ua: text('ua'),
+    createdAt: text('created_at').notNull(),
+    lastOkAt: text('last_ok_at'),
+    failures: integer('failures').notNull().default(0),
+  },
+  (t) => [uniqueIndex('push_subscriptions_endpoint_idx').on(t.endpoint), index('push_subscriptions_user_idx').on(t.userId)],
 );

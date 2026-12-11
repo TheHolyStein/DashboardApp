@@ -1,0 +1,11 @@
+[Unit]
+Description=Home Dashboard nightly backup (03:30, up to 15 minutes later)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15min
+Persistent=true
+Unit=dashboard-backup.service
+
+[Install]
+WantedBy=timers.target

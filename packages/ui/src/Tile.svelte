@@ -10,6 +10,7 @@
     title,
     icon,
     stale = false,
+    offlineSince,
     updatedAt,
     now,
     onSettings,
@@ -20,6 +21,8 @@
     title: string;
     icon?: string | undefined;
     stale?: boolean | undefined;
+    /** While the internet is down: shown instead of the stale badge. */
+    offlineSince?: string | undefined;
     updatedAt?: string | null | undefined;
     now?: Date | undefined;
     onSettings?: (() => void) | undefined;
@@ -32,15 +35,16 @@
 
   const t = useT();
   const fallbackNow = new Date();
+  const offlineText = $derived(offlineSince ? t('tile.offlineSince', 'Offline since {time}', { time: formatRelative(offlineSince, now ?? fallbackNow, t) }) : '');
   const freshness = $derived(updatedAt ? formatRelative(updatedAt, now ?? fallbackNow, t) : '');
 </script>
 
 <article class="surface" data-part="tile" class:is-stale={stale}>
   <TileHeader {title} {icon} {onSettings} {onOpen} {actions} />
   <div class="body">{@render children?.()}</div>
-  {#if updatedAt || stale}
+  {#if updatedAt || stale || offlineSince}
     <footer class="foot">
-      {#if stale}<Stale />{/if}
+      {#if offlineSince}<Stale text={offlineText} />{:else if stale}<Stale />{/if}
       {#if updatedAt}<time class="fresh" datetime={updatedAt}>{freshness}</time>{/if}
     </footer>
   {/if}

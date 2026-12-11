@@ -14,10 +14,15 @@ import { createHttp, purgeExpiredCache } from './http/client.js';
 import { createInstanceReader, createModuleState } from './instances.js';
 import { createHost } from './modules/host.js';
 import { loadModules, teardownModules } from './modules/loader.js';
-import type { LoadedModule, LoggerLike, Scheduler } from './modules/deps.js';
+import type { HttpFactory, LoadedModule, LoggerLike, Scheduler } from './modules/deps.js';
 import { createNotifications, purgeOldNotifications, type NotificationsService } from './notifications.js';
 import { ensureStarterPage } from './pages.js';
 import { createScheduler } from './scheduler.js';
+import type { CoreFeature, FeatureDeps } from './features.js';
+import { createLauncherFeature } from './launcher/index.js';
+import { createLinksFeature } from './links/index.js';
+import { createOfflineState, type OfflineState } from './offline.js';
+import { createPushFeature } from './push/index.js';
 import { migrateConfigSecrets } from './config-secrets.js';
 import { createSecretsFactory, loadSecretKey } from './secrets.js';
 import { createSnapshots, type Snapshots } from './snapshots.js';
@@ -44,10 +49,12 @@ export interface Composed {
   snapshots: Snapshots;
   notifications: NotificationsService;
   /** Everything `buildApp` needs besides `config`, `db`, `webDistDir` and `logger`. */
-  appDeps: Pick<AppDeps, 'auth' | 'modules' | 'stream' | 'scheduler' | 'pagesApi'>;
+  appDeps: Pick<AppDeps, 'auth' | 'modules' | 'stream' | 'scheduler' | 'pagesApi' | 'features'>;
+  /** Starts the core features' timers; call once the server listens. */
+  startFeatures(): void;
   /** One housekeeping pass: every purge isolated in try/catch and logged. */
   housekeeping(): void;
-  /** Runs every module's `teardown`; call on shutdown before the database closes. */
+  /** Stops the core features, then runs every module's `teardown`; call on shutdown before the database closes. */
   teardown(): Promise<void>;
 }
 
@@ -89,6 +96,7 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
 
   // `stream` needs snapshots and auth, while snapshots and notifications need `stream` when they fire.
   let stream: StreamService;
+  let offlineRef: OfflineState | undefined;
   const bus = createBus({ manifests, logger });
   const snapshots = createSnapshots({
     db,
@@ -96,6 +104,7 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
     manifests,
     logger,
     onStored: (moduleId, instanceId, snap) => stream.sendSnapshot(moduleId, instanceId, snap),
+    offlineSince: () => offlineRef?.since() ?? null,
   });
   const notifications = createNotifications({
     db,
@@ -108,6 +117,8 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
   const state = createModuleState(db);
   const store = createStoreFactory({ db, dataDir: config.dataDir });
   const secrets = createSecretsFactory({ db, key: secretKey });
+  const http: HttpFactory = (id, manifest) =>
+    createHttp(id, manifest, { db, lookup: dns.lookup, lanDevices: (mid) => lanHostsOf(db, mid), now });
 
   const loaded = await loadModules(deps.registry ?? serverModules, db, {
     logger,
@@ -115,7 +126,7 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
       createHost(server.manifest.id, {
         manifest: server.manifest,
         db,
-        http: (id, manifest) => createHttp(id, manifest, { db, lookup: dns.lookup, lanDevices: (mid) => lanHostsOf(db, mid), now }),
+        http,
         store,
         bus,
         snapshots,
@@ -136,7 +147,11 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
 
     const visibility = createVisibility(db, () => auth.listUsers().map((u) => u.id));
     stream = createStream({ auth, snapshots, visibility, now, logger });
-    stream.sendCore('core:offline', { offline: false });
+    // The stream adds the `core:` prefix: clients see this as `core:offline`.
+    const publishOffline = (since: string | null): void => stream.sendCore('offline', { offline: since !== null, since });
+    const offline = createOfflineState(publishOffline);
+    offlineRef = offline;
+    publishOffline(null);
 
     // The scheduler flags a failed job's snapshot itself (job_ok = 0 → stale at send time).
     const scheduler = createScheduler({
@@ -147,6 +162,17 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
       logger,
     });
     for (const mod of modules) scheduler.register(mod);
+
+    const moduleListeners: Array<() => void> = [];
+    const featureDeps: FeatureDeps = {
+      config, db, now, logger, audit, auth, bus, stream, scheduler, snapshots, notifications, offline, modules, store, secrets, http,
+      onModulesChanged: (fn) => void moduleListeners.push(fn),
+    };
+    const features: CoreFeature[] = [
+      createLinksFeature(featureDeps),
+      createLauncherFeature(featureDeps),
+      createPushFeature(featureDeps),
+    ];
 
     const housekeeping = (): void => {
       const at = now();
@@ -178,10 +204,28 @@ export async function compose(deps: ComposeDeps): Promise<Composed> {
         modules,
         stream,
         scheduler,
-        pagesApi: { scheduler, stream, snapshots, notifications, audit, now, logger },
+        features,
+        pagesApi: {
+          scheduler, stream, snapshots, notifications, audit, now, logger,
+          onModulesChanged: () => {
+            for (const fn of moduleListeners) fn();
+          },
+        },
       },
       housekeeping,
-      teardown: () => teardownModules(modules, logger),
+      startFeatures: () => {
+        for (const f of features) f.start?.();
+      },
+      teardown: async () => {
+        for (const f of features) {
+          try {
+            await f.stop?.();
+          } catch (err) {
+            logger.error({ err: err instanceof Error ? err.message : String(err) }, 'feature stop failed');
+          }
+        }
+        await teardownModules(modules, logger);
+      },
     };
   } catch (err) {
     await teardownModules(loaded, logger);

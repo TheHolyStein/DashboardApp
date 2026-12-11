@@ -88,12 +88,103 @@ function invalid(message: string): DashError {
   return new DashError('invalid', message);
 }
 
-/** A per-resource limit (rule frequency, COUNT, component or date-list caps). A feed import skips such a resource; local writes reject it. */
+/** A per-resource limit (rule frequency, COUNT, a rule ical.js cannot expand, component or date-list caps). A feed import skips such a resource; local writes reject it. */
 export class ResourceLimitError extends DashError {
   readonly limit = true;
   constructor(message: string) {
     super('invalid', message);
   }
+}
+
+const BY_RANGES: Record<string, [number, number, boolean]> = {
+  // part: [lowest absolute value, highest absolute value, negative values allowed]
+  BYSECOND: [0, 60, false],
+  BYMINUTE: [0, 59, false],
+  BYHOUR: [0, 23, false],
+  BYMONTHDAY: [1, 31, true],
+  BYYEARDAY: [1, 366, true],
+  BYWEEKNO: [1, 53, true],
+  BYMONTH: [1, 12, false],
+  BYSETPOS: [1, 366, true],
+};
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+/** Largest distance in days between two dates matching month, day of month and weekday, over one 400-year cycle. */
+function maxGapDays(months: number[], monthDays: number[], weekdays: string[]): number {
+  const wanted = new Set(weekdays.map((d) => WEEKDAYS.indexOf(d.slice(-2))));
+  const inMonths = new Set(months);
+  const CYCLE = 146_097; // days in 400 Gregorian years
+  let first = -1;
+  let last = -1;
+  let gap = 0;
+  const t = new Date(Date.UTC(2000, 0, 1));
+  for (let i = 0; i < CYCLE; i++, t.setUTCDate(t.getUTCDate() + 1)) {
+    const m = t.getUTCMonth() + 1;
+    if (!inMonths.has(m) || !wanted.has(t.getUTCDay())) continue;
+    const day = t.getUTCDate();
+    const length = new Date(Date.UTC(t.getUTCFullYear(), m, 0)).getUTCDate();
+    if (!monthDays.some((d) => (d > 0 ? d === day : length + d + 1 === day))) continue;
+    if (first < 0) first = i;
+    else gap = Math.max(gap, i - last);
+    last = i;
+  }
+  return first < 0 ? Number.POSITIVE_INFINITY : Math.max(gap, CYCLE - last + first);
+}
+
+/**
+ * Refuses rules that RFC 5545 forbids, rules that can never produce an instance after DTSTART, and rules ical.js
+ * cannot expand. Unpatched, ical.js 2 looped forever inside one `next()` for rules whose filters never match (an HOURLY
+ * or DAILY rule with an impossible or negative BYMONTHDAY, BYWEEKNO outside YEARLY, a numbered BYDAY below MONTHLY, a
+ * whole-week DAILY interval whose BYDAY leaves out DTSTART's weekday, ...). patches/ical.js@2.2.1.patch now caps that
+ * loop; refusing such rules here keeps them out of storage instead of paying the cap on every read. BYYEARDAY outside
+ * YEARLY and out-of-range values make ical.js throw instead.
+ */
+export function checkRule(rule: ICAL.Recur, dtstart: ICAL.Time): void {
+  const freq = rule.freq;
+  const part = (name: string): unknown[] => rule.getComponent(name) as unknown[];
+  for (const [name, [lo, hi, negative]] of Object.entries(BY_RANGES)) {
+    for (const v of part(name)) {
+      const n = typeof v === 'number' ? v : Number.NaN;
+      if (!Number.isInteger(n) || Math.abs(n) < lo || Math.abs(n) > hi || (n < 0 && !negative)) throw new ResourceLimitError(`bad RRULE: ${name} value ${String(v)}`);
+    }
+  }
+  if (part('BYWEEKNO').length > 0 && freq !== 'YEARLY') throw new ResourceLimitError('bad RRULE: BYWEEKNO is only allowed with FREQ=YEARLY');
+  if (part('BYYEARDAY').length > 0 && freq !== 'YEARLY') throw new ResourceLimitError('RRULE BYYEARDAY is only supported with FREQ=YEARLY');
+  if (part('BYMONTHDAY').length > 0 && freq === 'WEEKLY') throw new ResourceLimitError('bad RRULE: BYMONTHDAY is not allowed with FREQ=WEEKLY');
+  const byday = part('BYDAY').map(String);
+  if (byday.some((d) => !/^[+-]?\d{0,2}(MO|TU|WE|TH|FR|SA|SU)$/.test(d))) throw new ResourceLimitError('bad RRULE: BYDAY');
+  const ordinal = byday.filter((d) => /\d/.test(d));
+  if (ordinal.length > 0) {
+    if (freq !== 'MONTHLY' && freq !== 'YEARLY') throw new ResourceLimitError('bad RRULE: a numbered BYDAY is only allowed with FREQ=MONTHLY or YEARLY');
+    const limit = freq === 'MONTHLY' || part('BYMONTH').length > 0 ? 5 : 53;
+    if (ordinal.some((d) => {
+      const n = Math.abs(Number.parseInt(d, 10));
+      return n === 0 || n > limit;
+    })) throw new ResourceLimitError('bad RRULE: BYDAY number out of range');
+    // ical.js can loop forever on a numbered BYDAY combined with BYSETPOS (two ways of saying "the n-th")
+    if (part('BYSETPOS').length > 0) throw new ResourceLimitError('RRULE BYSETPOS together with a numbered BYDAY is not supported');
+  }
+  if (freq === 'HOURLY' && dtstart.isDate) throw new ResourceLimitError('RRULE FREQ=HOURLY needs a start with a time of day');
+  const monthDays = part('BYMONTHDAY') as number[];
+  if ((freq === 'HOURLY' || freq === 'DAILY') && monthDays.some((d) => d < 0)) throw new ResourceLimitError('RRULE BYMONTHDAY below zero is only supported with FREQ=MONTHLY or YEARLY');
+  const byMonth = part('BYMONTH') as number[];
+  const months = byMonth.length > 0 ? byMonth : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  if (monthDays.length > 0 && !months.some((m) => monthDays.some((d) => Math.abs(d) <= (DAYS_IN_MONTH[m - 1] ?? 0)))) throw new ResourceLimitError('bad RRULE: BYMONTH and BYMONTHDAY never match');
+  // BYMONTH, BYMONTHDAY and BYDAY together can leave decades between instances ("Monday 29 February"): longer than
+  // ical.js searches (its own YEARLY stop after 28 empty years, the patch's caps below YEARLY), so later instances
+  // would be lost without a word. Dense ones are common in holiday feeds (US Election Day, Buß- und Bettag), so
+  // only a rule whose matching days lie further apart than ical.js searches (8 years for HOURLY, 27 otherwise)
+  // somewhere in the 400-year Gregorian cycle is refused.
+  if (byMonth.length > 0 && monthDays.length > 0 && byday.length > 0) {
+    const searchedYears = freq === 'HOURLY' ? 8 : 27;
+    if (ordinal.length > 0 || maxGapDays(byMonth, monthDays, byday) > searchedYears * 365) throw new ResourceLimitError('RRULE BYMONTH, BYMONTHDAY and BYDAY together leave years between instances');
+  }
+  // A DAILY interval of whole weeks (HOURLY: 168 hours) only ever lands on DTSTART's weekday.
+  const interval = Math.max(1, rule.interval || 1);
+  const wholeWeeks = (freq === 'DAILY' && interval % 7 === 0) || (freq === 'HOURLY' && interval % 168 === 0);
+  if (wholeWeeks && byday.length > 0 && !byday.includes(WEEKDAYS[dtstart.dayOfWeek() - 1] ?? '')) throw new ResourceLimitError('bad RRULE: the interval never reaches a BYDAY weekday');
 }
 
 export function wallString(wallMs: number, allDay: boolean): string {
@@ -153,8 +244,24 @@ function tzidsOf(root: ICAL.Component): Set<string> {
   return out;
 }
 
-function parseRoot(ics: string, toYear?: number): ICAL.Component {
-  if (typeof ics !== 'string' || ics.trim() === '') throw invalid('empty calendar data');
+const zoneTables = new Map<string, string>();
+const ZONE_TABLE_CACHE = 64;
+
+/** The VTIMEZONE text of an IANA zone for a span of years. Building it costs ~365 Intl lookups per year, and a calendar holds hundreds of events in the same few zones. */
+function zoneTable(iana: string, lo: number, hi: number): string {
+  const key = `${iana}|${lo}|${hi}`;
+  const hit = zoneTables.get(key);
+  if (hit !== undefined) return hit;
+  const text = intlVTimezone(iana, lo, hi, false);
+  if (zoneTables.size >= ZONE_TABLE_CACHE) zoneTables.delete(zoneTables.keys().next().value as string);
+  zoneTables.set(key, text);
+  return text;
+}
+
+function parseRoot(text: string, toYear?: number): ICAL.Component {
+  if (typeof text !== 'string' || text.trim() === '') throw invalid('empty calendar data');
+  // A UTF-8 byte order mark is not part of the calendar text; the caller keeps the bytes as sent.
+  const ics = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   if (ics.length > MAX_ICS_BYTES || Buffer.byteLength(ics, 'utf8') > MAX_ICS_BYTES) throw invalid('calendar data is too large');
   let root: ICAL.Component;
   try {
@@ -171,7 +278,7 @@ function parseRoot(ics: string, toYear?: number): ICAL.Component {
     // A Windows zone name the file does not define gets a table built from its IANA zone, kept under the file's own TZID.
     const iana = isIanaZone(tzid) ? tzid : windowsToIana(tzid);
     if (iana === undefined) throw invalid(`unknown time zone "${tzid}" and the file does not define it`);
-    const text = intlVTimezone(iana, lo, Math.max(hi, toYear ?? hi), false).replace(`TZID:${iana}`, `TZID:${tzid}`);
+    const text = zoneTable(iana, lo, Math.max(hi, toYear ?? hi)).replace(`TZID:${iana}`, `TZID:${tzid}`);
     root.addSubcomponent(parseComponent(text));
   }
   return root;
@@ -238,6 +345,19 @@ function readEvent(ve: ICAL.Component): ResourceEvent {
     if (!(rruleValue instanceof ICAL.Recur) || !rruleValue.freq) throw invalid('bad RRULE');
     // A rule that fires every minute or second gives no useful calendar and costs seconds to expand.
     if (rruleValue.freq === 'SECONDLY' || rruleValue.freq === 'MINUTELY') throw new ResourceLimitError('RRULE frequencies below hourly are not supported');
+    checkRule(rruleValue, dtstart);
+    // ical.js refuses some combinations only when it starts expanding (BYYEARDAY with BYMONTH, BYWEEKNO with
+    // BYMONTHDAY, ...): try the first instances now, so such a rule is refused here and not met by every range read.
+    try {
+      const it = new ICAL.RecurExpansion({ component: ve, dtstart });
+      it.next();
+      const second = it.next();
+      // An open-ended rule that never repeats within the search limit would pay that search on every read.
+      if (!second && rruleValue.count == null && rruleValue.until == null && !ve.hasProperty('rdate')) throw new ResourceLimitError('RRULE never repeats');
+    } catch (e) {
+      if (e instanceof ResourceLimitError) throw e;
+      throw new ResourceLimitError(`bad RRULE: ${e instanceof Error ? e.message : 'cannot be expanded'}`);
+    }
     if (rruleValue.count != null && rruleValue.count > MAX_RRULE_COUNT) throw new ResourceLimitError(`RRULE COUNT is limited to ${MAX_RRULE_COUNT}`);
     rrule = rruleValue.toString();
   }

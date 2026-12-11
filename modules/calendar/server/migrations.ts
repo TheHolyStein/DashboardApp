@@ -94,4 +94,22 @@ export const migrations: Migration[] = [
       );
       CREATE INDEX m_calendar_reminders_due ON m_calendar_reminders (fired, fire_at);`,
   },
+  {
+    id: 4,
+    // CalDAV sync. `shared_before`: whether other users could see the resource before this change (it existed and was
+    // not private); `creator_id`: who created it. A private event reaches nobody else, so a user's sync reports a
+    // vanished resource only when they could have had it. Rows from before this migration count as shared.
+    up: `ALTER TABLE m_calendar_changes ADD COLUMN shared_before INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE m_calendar_changes ADD COLUMN creator_id TEXT NOT NULL DEFAULT '';`,
+  },
+  {
+    id: 5,
+    // The latest todo.day.summary per user and date (chores only), for the optional virtual "Chores" calendar.
+    up: `CREATE TABLE m_calendar_chores (
+        user_id TEXT NOT NULL,
+        date TEXT NOT NULL,
+        items_json TEXT NOT NULL,
+        PRIMARY KEY (user_id, date)
+      );`,
+  },
 ];

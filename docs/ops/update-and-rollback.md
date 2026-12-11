@@ -39,9 +39,9 @@ Before it restarts the service with the new version, the installer saves, in `/v
 
 Rules worth knowing:
 
-- A first install has no earlier version and no backup. The "Last backup" line of `doctor.sh` shows WARN until the first update.
+- A first install has no earlier version and no backup. The "Last backup" line of `doctor.sh` shows WARN until the first nightly backup (03:30, see `backup-restore.md`).
 - Retrying a failed update re-uses the backup of the first attempt (the failed attempt may already have changed the live database, so a new backup would be worse). It does so for 24 hours. A backup older than that is kept but not used again, and a fresh one is taken.
-- When an install finishes successfully, the backup of the old version is kept but renamed: `...<timestamp>.done.sqlite` and `...<timestamp>.done.rev`. That marks the update as finished, so the next update from the same version takes a fresh backup. They still count for the "Last backup" line of `doctor.sh`.
+- When an install finishes successfully, the backup of the old version is kept but renamed: `...<timestamp>.done.sqlite` and `...<timestamp>.done.rev`. That marks the update as finished, so the next update from the same version takes a fresh backup. They still count for the "Last backup" line of `doctor.sh`, as do the nightly `dash-<time>.tar.zst` archives. The nightly backup never touches these files, and `restore.sh` is for the nightly archives only; the manual steps here stay the way to use a pre-update backup.
 - If the checkout is already the installed version, the build and the backup are skipped.
 
 It does not copy `/etc/dashboard/secret.key` (it never changes it) or your Tailscale setup. Keep your own copy of the key, see `troubleshooting.md`.

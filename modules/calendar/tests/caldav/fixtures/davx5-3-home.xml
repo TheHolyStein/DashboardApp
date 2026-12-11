@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- DAVx5, PROPFIND Depth 1 on the calendar home. Hand-written from the documented behaviour of the client; NOT a recording. -->
+<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav" xmlns:cs="http://calendarserver.org/ns/" xmlns:ic="http://apple.com/ns/ical/">
+  <d:prop>
+    <d:resourcetype/>
+    <d:displayname/>
+    <d:current-user-privilege-set/>
+    <ic:calendar-color/>
+    <c:supported-calendar-component-set/>
+    <cs:getctag/>
+    <d:sync-token/>
+    <c:calendar-description/>
+  </d:prop>
+</d:propfind>

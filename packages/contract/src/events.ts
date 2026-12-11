@@ -29,7 +29,9 @@ export const events = {
   'todo.remove.request':      z.object({ sourceKey: z.string() }),
   'todo.changed':             z.object({ itemId: z.string(), kind: z.enum(['created','updated','done','deleted']) }),
   'wled.apply.request':       z.object({ target: z.string(), preset: z.string().optional(), on: z.boolean().optional(),
-                                color: z.string().optional(), effect: z.string().optional(), flash: z.boolean().optional() }),
+                                color: z.string().optional(), effect: z.string().optional(), flash: z.boolean().optional(),
+                                /** Puts back the state from before the last colour apply of the `air-wled` link; nothing remembered = nothing happens. */
+                                restore: z.boolean().optional() }),
   'net.connectivity.changed': z.object({ online: z.boolean(), since: z.string() }),
   'net.device.unknown':       z.object({ mac: z.string(), ip: z.string(), vendor: z.string().nullable() }),
   'device.offline':           z.object({ kind: z.string(), id: z.string(), name: z.string() }),

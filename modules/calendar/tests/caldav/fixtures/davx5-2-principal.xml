@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- DAVx5, PROPFIND on the principal. Hand-written from the documented behaviour of the client; NOT a recording. -->
+<d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+  <d:prop>
+    <c:calendar-home-set/>
+    <d:displayname/>
+    <d:resourcetype/>
+  </d:prop>
+</d:propfind>

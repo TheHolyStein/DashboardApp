@@ -12,6 +12,8 @@ import { SETUP_TIMEOUT_MS, teardownModule, withTimeout } from './modules/loader.
 export interface AdminModuleDeps extends CoreRouteDeps {
   scheduler: Pick<Scheduler, 'syncInstances' | 'register'>;
   audit: CoreSeam['audit'];
+  /** Runs after a module was enabled or disabled (the links re-evaluate what they need). */
+  onModulesChanged?: () => void;
 }
 
 const EnabledBody = z.object({ enabled: z.boolean() });
@@ -205,6 +207,11 @@ export function registerAdminModuleRoutes(app: FastifyInstance, deps: AdminModul
       detail: { moduleId: mod.id },
       ip,
     });
+    try {
+      deps.onModulesChanged?.();
+    } catch (err) {
+      deps.logger.error({ err: err instanceof Error ? err.message : String(err) }, 'module change listener failed');
+    }
     return { id: mod.id, enabled };
   };
 

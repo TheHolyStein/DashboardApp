@@ -122,4 +122,18 @@ describe('stream store', () => {
     FakeEventSource.last.emit(ping());
     expect(env.posts).toEqual([{ path: '/stream/view', body: { instanceIds: ['a'] } }]);
   });
+
+  it('a page that turns hidden posts an empty id list once, and nothing while it stays hidden', () => {
+    const { s, env, doc } = makeStream();
+    s.connect();
+    FakeEventSource.last.emit(ping());
+    s.setVisible(['a']);
+    vi.advanceTimersByTime(250);
+    expect(env.posts).toHaveLength(1);
+    env.visible = false;
+    doc.fire('visibilitychange');
+    expect(env.posts[1]).toEqual({ path: '/stream/view', body: { instanceIds: [] } });
+    vi.advanceTimersByTime(120_000);
+    expect(env.posts).toHaveLength(2);
+  });
 });
