@@ -22,7 +22,7 @@ import {
   type Patch,
 } from './items.js';
 import { migrations } from './migrations.js';
-import { applyCreateRequest, applyReadLater, applyRemoveRequest, handoverRequests, shoppingToBasket, startHandover, type Applied } from './requests.js';
+import { applyCreateRequest, applyReadLater, applyRemoveRequest, handoverRequests, hideShopping, openShoppingIds, shoppingToBasket, type Applied } from './requests.js';
 import { buildSnapshot, buildSummary, sortItems, type DaySummary } from './snapshot.js';
 
 const REV_KEY = 'rev';
@@ -240,13 +240,20 @@ function createServer() {
 
     jobs: {
       // Hourly, after every module is set up: hands the old shopping list to the basket. The first run records the open
-      // rows and hides them; for 30 days every run re-sends them (the basket upserts by source key), so a basket that
+      // rows, then hides them (a crash in between is finished by the next run); for 30 days every run re-sends them (the basket upserts by source key), so a basket that
       // was not ready at first loses nothing.
       handover: async ({ host }) => {
         const now = host.now();
-        let rec = await host.store.get<{ ids: string[]; startedAt: string }>(HANDOVER_KEY);
+        let rec = await host.store.get<{ ids: string[]; startedAt: string; hidden?: boolean }>(HANDOVER_KEY);
         if (!rec) {
-          rec = { ids: startHandover(host.store.db, now), startedAt: now.toISOString() };
+          // Crash-safe order: the ids are recorded before anything is hidden, so a crash in between loses nothing
+          // (the next run sees the record and finishes hiding).
+          rec = { ids: openShoppingIds(host.store.db), startedAt: now.toISOString(), hidden: false };
+          await host.store.set(HANDOVER_KEY, rec);
+        }
+        if (rec.hidden === false) {
+          hideShopping(host.store.db, now);
+          rec = { ...rec, hidden: true };
           await host.store.set(HANDOVER_KEY, rec);
           await persistRev(host, bump());
         }

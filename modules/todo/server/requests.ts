@@ -166,15 +166,16 @@ interface ShoppingRow {
   deleted: number;
 }
 
-/** Soft-deletes every shopping row and returns the ids of the ones that were open (the rows the basket must receive). */
-export function startHandover(db: ModuleDb, now: Date): string[] {
-  return db.transaction(() => {
-    const ids = db
-      .all<{ id: string }>("SELECT id FROM m_todo_items WHERE list = 'shopping' AND deleted = 0 AND done = 0 ORDER BY created_at, id")
-      .map((r) => r.id);
-    db.run("UPDATE m_todo_items SET deleted = 1, version = version + 1, updated_at = ? WHERE list = 'shopping' AND deleted = 0", [now.toISOString()]);
-    return ids;
-  });
+/** The ids of the open shopping rows (the rows the basket must receive). Read-only: record them before hiding. */
+export function openShoppingIds(db: ModuleDb): string[] {
+  return db
+    .all<{ id: string }>("SELECT id FROM m_todo_items WHERE list = 'shopping' AND deleted = 0 AND done = 0 ORDER BY created_at, id")
+    .map((r) => r.id);
+}
+
+/** Soft-deletes every shopping row. Idempotent. */
+export function hideShopping(db: ModuleDb, now: Date): void {
+  db.run("UPDATE m_todo_items SET deleted = 1, version = version + 1, updated_at = ? WHERE list = 'shopping' AND deleted = 0", [now.toISOString()]);
 }
 
 /**

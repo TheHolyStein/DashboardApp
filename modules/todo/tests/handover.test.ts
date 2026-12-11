@@ -33,6 +33,23 @@ describe('shopping hand-over job', () => {
     expect(host.store.db.all("SELECT id FROM m_todo_items WHERE list = 'shopping'").length).toBe(3);
   });
 
+  it('a crash during the soft-delete leaves the ids recorded; the next run finishes hiding and re-publishes them', async () => {
+    const { host, a, b } = await seeded();
+    host.store.db.run("CREATE TRIGGER block_hide BEFORE UPDATE ON m_todo_items BEGIN SELECT RAISE(ABORT, 'crash'); END");
+    await expect(run(host)).rejects.toThrow();
+    expect(await host.store.get('handover.shopping.v1')).toMatchObject({ ids: expect.arrayContaining([a.id, b.id]) as string[] });
+    expect(adds(host)).toEqual([]);
+    host.store.db.run('DROP TRIGGER block_hide');
+    host.advance(3_600_000);
+    await run(host);
+    expect(adds(host).map((e) => (e.payload as { name: string }).name).sort()).toEqual(['Eggs', 'Milk']);
+    expect(host.store.db.all("SELECT id FROM m_todo_items WHERE list = 'shopping' AND deleted = 0")).toEqual([]);
+    const rec = await host.store.get('handover.shopping.v1');
+    host.advance(3_600_000);
+    await run(host);
+    expect(await host.store.get('handover.shopping.v1')).toEqual(rec); // recorded once, not again
+  });
+
   it('a second run re-publishes the same source keys and records nothing new', async () => {
     const { host } = await seeded();
     await run(host);
