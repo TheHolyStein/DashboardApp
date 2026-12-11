@@ -12,10 +12,13 @@
     "@dash/module-kit": "workspace:*",
     "@dash/ui": "workspace:*",
     "htmlparser2": "^12.0.0",
+    "sanitize-html": "^2.18.2",
+    "sharp": "^0.35.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@testing-library/svelte": "^5.4.2",
+    "@types/sanitize-html": "^2.16.2",
     "svelte": "^5.57.3",
     "vitest": "^5.1.0"
   }
