@@ -55,7 +55,7 @@ ensure_tailscale_cert_permission() {
 
 # render_template <src> <dest>: replaces ${NAME} for the named variables only. Everything
 # else, including Caddy's own {placeholders}, is left alone.
-RENDER_VARS=(TS_HOSTNAME TS_BIND_ADDR DASH_PORT)
+RENDER_VARS=(TS_HOSTNAME TS_BIND_ADDR DASH_PORT APPS_PORT)
 render_template() {
   local src="$1" dest="$2" content var val pat
   content="$(<"$src")"
@@ -75,7 +75,7 @@ install_caddy() {
   local target dist
   target="$(rp /etc/caddy/Caddyfile)"
   make_tmp
-  DASH_PORT="$DASH_PORT_VALUE" render_template "$DEPLOY_DIR/caddy/Caddyfile.tmpl" "$TMP_DIR/Caddyfile"
+  DASH_PORT="$DASH_PORT_VALUE" APPS_PORT="$APPS_PORT_VALUE" render_template "$DEPLOY_DIR/caddy/Caddyfile.tmpl" "$TMP_DIR/Caddyfile"
   run caddy validate --config "$TMP_DIR/Caddyfile" --adapter caddyfile
   # Keep the distribution's Caddyfile once, if it is not ours.
   dist="$target.orig"

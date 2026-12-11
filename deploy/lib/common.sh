@@ -13,6 +13,11 @@ APP_DIR_ABS=/opt/dashboard
 DATA_DIR_ABS=/var/lib/dashboard
 CONF_DIR_ABS=/etc/dashboard
 DASH_PORT_VALUE=8787
+# Second HTTPS port on the Tailscale address: launcher apps run on their own origin (docs/security/review-v1.md F-1).
+APPS_PORT_VALUE="${DASH_APPS_PORT:-8443}"
+case "$APPS_PORT_VALUE" in
+  '' | *[!0-9]*) printf 'ERROR: DASH_APPS_PORT must be a number (got "%s").\n' "$APPS_PORT_VALUE" >&2; exit 1 ;;
+esac
 
 # Set to 1 by any step that changed the system; steps decide on restarts with it.
 CHANGED=0

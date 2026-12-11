@@ -1,4 +1,4 @@
-// /api/launcher: list, start, stop and the access check Caddy's forward_auth asks before proxying /apps/<id>/*.
+// /api/launcher: list, start, stop and the access check Caddy's forward_auth asks before proxying /apps/<id>/* on the separate apps origin (appsPort, see docs/ops/launcher.md).
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AuthSeam } from '../../seams.js';
@@ -7,9 +7,10 @@ import type { Launcher } from './service.js';
 
 const IdParams = z.object({ id: z.string().max(64) });
 
-export function registerLauncherRoutes(app: FastifyInstance, deps: { auth: AuthSeam; launcher: Launcher }): void {
+export function registerLauncherRoutes(app: FastifyInstance, deps: { auth: AuthSeam; launcher: Launcher; appsPort?: number }): void {
   const { auth, launcher } = deps;
-  secured(app, auth, 'GET', '/api/launcher', (user) => ({ apps: launcher.list(user) }));
+  const appsPort = deps.appsPort ?? 8443;
+  secured(app, auth, 'GET', '/api/launcher', (user) => ({ apps: launcher.list(user), appsPort }));
   // 204 allowed, 401 no session, 403 not allowed, 404 unknown app (the status is what forward_auth passes on).
   secured(app, auth, 'GET', '/api/launcher/:id/access', (user, req) => {
     launcher.access(parseWith(IdParams, req.params, 'params').id, user);

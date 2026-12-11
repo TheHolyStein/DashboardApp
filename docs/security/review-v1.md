@@ -2,7 +2,7 @@
 
 Scope: whole repository at the commit this file is committed on. Method: static review (greps named in the plan, code reading of the HTTP gate, auth, host services and every module route file), `pnpm audit --prod`, `pnpm -r licenses list --prod`. No full test run, no device access. `apps/web/dist` existed and was grepped.
 
-Result at review time: **PASS 14, FAIL 4, DEVICE 3**; after fixes see the Resolution notes (F-2, F-3, F-5, F-7 fixed; F-6, F-8 accepted; F-4 owner decision; F-1 open) (21 rows after splitting the compound checklist lines). Findings: 1 important, 7 minor, 0 critical. Nothing found that lets an unauthenticated or lower-privileged user read another user's private data.
+Result at review time: **PASS 14, FAIL 4, DEVICE 3**; after fixes see the Resolution notes (F-2, F-3, F-5, F-7 fixed; F-6, F-8 accepted; F-4 owner decision; F-1 fixed) (21 rows after splitting the compound checklist lines). Findings: 1 important, 7 minor, 0 critical. Nothing found that lets an unauthenticated or lower-privileged user read another user's private data.
 
 ## Checklist
 
@@ -33,7 +33,8 @@ Result at review time: **PASS 14, FAIL 4, DEVICE 3**; after fixes see the Resolu
 ## Additional findings
 
 ### F-1 (important) Launcher apps share the dashboard origin and get no CSP
-- Status: OPEN, in progress: separate origin for launcher apps.
+- Status: FIXED. Launcher apps are served from a separate origin (same tailnet host, HTTPS port `DASH_APPS_PORT`, default 8443).
+- Evidence: `deploy/caddy/Caddyfile.tmpl` has a second site `${TS_HOSTNAME}:${APPS_PORT}` that alone imports `/etc/caddy/dashboard-apps/*.caddy` (forward_auth and dashboard-cookie stripping unchanged); the dashboard site only redirects `/apps/*` there and adds `frame-src` for it to its CSP. The apps site adds `nosniff`, `Referrer-Policy` and `frame-ancestors` (only when the app sets none). `ufw.sh` opens the port on `tailscale0` only (`deploy/test/caddy.bats`). The web UI builds the iframe and "Open without frame" URL from `appsPort` of `GET /api/launcher` (`apps/web/src/shell/launcher/state.svelte.ts`, test `apps/web/test/shell/launcher.test.ts`). Preconditions verified: session cookie is `HttpOnly; Secure; SameSite=Strict` (`auth/sessions.ts:99-105`), no CORS headers anywhere in `apps/server/src`, CSRF token required on state changes (row 7b). Cross-origin script can therefore neither read `/api/me` nor forge a state change. Needs device check: see report.
 - Where: `deploy/launcher/caddy-apps.tmpl:6-19`; `apps/server/src/core/app.ts:50` (CSP only applied by the Node app, not by Caddy).
 - Scenario: an admin configures a self-hosted app (any web app) at `/apps/<id>/`. The app's pages are same-origin with the dashboard and have no CSP. A stored XSS in that app (or a malicious app update) runs JS that calls `fetch('/api/me')` (cookie sent automatically, returns the CSRF token) then `POST /api/admin/users` or creates an app password. Stripping `dash_sid` from the proxied request protects the app from the cookie, not the dashboard from the app.
 - Fix: serve apps from a separate origin (own Tailscale hostname or port) so the session cookie (no `Domain`) never applies; at minimum add a Caddy `header` for the app snippets and document the trust boundary in `docs/ops/launcher.md`. Cheap interim: reject `/api/*` calls whose `Sec-Fetch-Site` is `same-origin` but `Referer` path starts with `/apps/` (defence in depth only).

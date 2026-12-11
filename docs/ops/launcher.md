@@ -1,10 +1,12 @@
 # App launcher
 
-The launcher starts and stops separately installed apps (for example the Skills App) from the dashboard, and shows them inside the dashboard under `/apps/<id>/`. Apps are configured over SSH in `/etc/dashboard/launcher.yaml`; nothing about them can be changed from the browser.
+The launcher starts and stops separately installed apps (for example the Skills App) from the dashboard, and shows them inside the dashboard (framed from the apps origin, path `/apps/<id>/`). Apps are configured over SSH in `/etc/dashboard/launcher.yaml`; nothing about them can be changed from the browser.
 
-## Read this first: an app shares the dashboard's origin
+## Read this first: apps run on their own origin
 
-An app is served at `https://<your-host>/apps/<id>/`, which is the same origin as the dashboard. Its JavaScript therefore runs with the rights of whoever opens it: it can call the dashboard's API as that user. The proxy keeps the dashboard's session cookie value and any `Authorization` header away from the app, and renames a `dash_sid` cookie that an app tries to set (also with spaces or tabs around the name, or in other letter case), but that does not stop script running in the page. **Only add apps you trust.**
+An app is served at `https://<your-host>:8443/apps/<id>/`: the same host name as the dashboard but another HTTPS port (`DASH_APPS_PORT`, default 8443; set it before running `install.sh` and `ufw.sh`, it is written to `/etc/dashboard/env`). A browser treats a different port as a different origin, so an app's JavaScript cannot read the dashboard's API (no CORS headers are sent), cannot read its `HttpOnly` session cookie, and cannot obtain the CSRF token. State changes also need that token. Old links to `https://<your-host>/apps/<id>/` are redirected to the apps origin.
+
+The session cookie is scoped to the host, not the port, so the browser still sends it to the apps origin and Caddy's `forward_auth` can check it there; the proxy then removes it (and any `Authorization` header) before the request reaches the app, and renames a `dash_sid` cookie that an app tries to set. Responses get `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and `frame-ancestors` limited to the dashboard, unless the app sets its own. The apps port is opened in the firewall on `tailscale0` only; people who reach the dashboard through an ACL need that port allowed too. Even so, an app is software on your server: **only add apps you trust.**
 
 Access is checked on every request: Caddy asks the dashboard (`/api/launcher/<id>/access`) before proxying. Without a session the answer is 401, for a user who may not use the app 403. Admins may use every app; for everyone else the app's `allowedUsers` list names the handles or names that may (empty means admins only).
 
@@ -62,7 +64,7 @@ The `start` and `stop` commands are written to `/usr/local/lib/dashboard-launche
 ## Requirements for an app
 
 - It listens on `127.0.0.1` (not `0.0.0.0`) on the configured port, and answers the `health` path with a status below 500 once ready.
-- It works under the path prefix `/apps/<id>/`. Either it supports a base path itself (set `stripPrefix: false` and make it serve under `/apps/<id>/`), or it serves from `/` and you leave `stripPrefix: true`; then its own absolute links (`/static/app.js`) would point at the dashboard, so use relative links or configure its base path. A request to `/apps/<id>` is redirected to `/apps/<id>/`.
+- It works under the path prefix `/apps/<id>/`. Either it supports a base path itself (set `stripPrefix: false` and make it serve under `/apps/<id>/`), or it serves from `/` and you leave `stripPrefix: true`; then its own absolute links (`/static/app.js`) would point at the wrong path, so use relative links or configure its base path (absolute links stay on the apps origin, not the dashboard). A request to `/apps/<id>` is redirected to `/apps/<id>/`.
 - It does not need to run as root and only writes below `workdir` (the unit uses `ProtectSystem=strict` and `ReadWritePaths=<workdir>`; `/tmp` is private to the app; home directories are inaccessible, or read-only when `workdir` is under `/home`).
 - It starts within `startTimeoutSec`; otherwise the launcher stops it and reports a failure.
 

@@ -19,6 +19,7 @@ setup() { make_env; }
   grep -qx 'NODE_ENV=production' "$ROOT/etc/dashboard/env"
   grep -qx 'DASH_PORT=8787' "$ROOT/etc/dashboard/env"
   grep -qx 'DASH_BASE_URL=https://futro.tail1234.ts.net' "$ROOT/etc/dashboard/env"
+  grep -qx 'DASH_APPS_PORT=8443' "$ROOT/etc/dashboard/env"
   [ -f "$ROOT/etc/systemd/system/dashboard.service" ]
   grep -q 'futro.tail1234.ts.net {' "$ROOT/etc/caddy/Caddyfile"
   # the first-admin step is skipped without a terminal and prints the command

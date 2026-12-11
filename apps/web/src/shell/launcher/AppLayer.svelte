@@ -2,10 +2,9 @@
   import { onMount } from 'svelte';
   import { t } from '../../lib/i18n.js';
 
-  let { id, name, onClose, returnFocus }: { id: string; name: string; onClose: () => void; returnFocus: () => HTMLElement | null } = $props();
+  let { src, name, onClose, returnFocus }: { src: string; name: string; onClose: () => void; returnFocus: () => HTMLElement | null } = $props();
 
   const uid = $props.id();
-  const src = $derived(`/apps/${id}/`);
   let dialog = $state<HTMLDialogElement | null>(null);
 
   // Same focus handling as Pane: a modal dialog traps focus; focus returns to the opener when it closes.

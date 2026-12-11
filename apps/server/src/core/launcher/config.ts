@@ -6,6 +6,12 @@ import { parse as parseYaml } from 'yaml';
 import { z } from 'zod';
 
 export const DASH_SERVER_PORT = 8787;
+/** Port of the separate launcher-apps origin (Caddy, same host name); the web UI builds app URLs from it (review F-1). */
+export function appsPortFrom(env: Record<string, string | undefined>): number {
+  const raw = env.DASH_APPS_PORT;
+  const n = raw !== undefined && /^\d{1,5}$/.test(raw) ? Number(raw) : 0;
+  return n >= 1024 && n <= 65535 && n !== DASH_SERVER_PORT ? n : 8443;
+}
 export const APP_ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
 export const APP_USER_RE = /^[a-z][a-z0-9-]{0,30}$/;
 const RESERVED_USERS = new Set(['root', 'dashboard', 'caddy']);

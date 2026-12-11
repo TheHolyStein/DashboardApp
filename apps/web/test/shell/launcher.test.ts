@@ -22,7 +22,7 @@ const app = (over: Dto = {}): Dto => ({
 
 function makeStore(initial: Dto[]) {
   const list = { apps: initial };
-  const get = vi.fn(() => Promise.resolve({ apps: list.apps }));
+  const get = vi.fn(() => Promise.resolve({ apps: list.apps, appsPort: 8443 }));
   const post = vi.fn(() => Promise.resolve(undefined));
   const store = createLauncherStore({ get, post, history, location, window });
   return { store, list, get, post };
@@ -66,8 +66,10 @@ describe('launcher menu', () => {
       expect(f).not.toBeNull();
       return f!;
     });
-    expect(frame.getAttribute('src')).toBe('/apps/skills/');
-    expect(screen.getByRole('link', { name: 'Open without frame' }).getAttribute('href')).toBe('/apps/skills/');
+    // launcher apps live on their own origin (same host, other port), never on the dashboard origin (review F-1)
+    const appUrl = `${location.protocol}//${location.hostname}:8443/apps/skills/`;
+    expect(frame.getAttribute('src')).toBe(appUrl);
+    expect(screen.getByRole('link', { name: 'Open without frame' }).getAttribute('href')).toBe(appUrl);
 
     // "Dashboard" closes the layer and leaves the page below alone
     const back = vi.spyOn(history, 'back');

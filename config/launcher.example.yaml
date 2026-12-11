@@ -3,8 +3,8 @@
 # creates the app users, writes one systemd unit, one Caddy snippet and one polkit rule per app, and removes what
 # belongs to apps you took out. An invalid file stops the install before any systemd unit, Caddy or firewall change (the build, backup and migrations of that run have already happened).
 #
-# SECURITY: an app is served on the dashboard's own origin (/apps/<id>/), so its JavaScript acts with the rights of
-# whoever opens it. Only add apps you trust. See docs/ops/launcher.md.
+# SECURITY: an app is served on its own origin (same host, port 8443, /apps/<id>/), separate from the dashboard's.
+# It is still software on your server; only add apps you trust. See docs/ops/launcher.md.
 apps: []
 #  - id: skills                 # ^[a-z][a-z0-9-]{1,31}$
 #    name: Skills App

@@ -47,6 +47,7 @@ ensure_env_file() {
     echo "DASH_CONFIG_DIR=$CONF_DIR_ABS"
     echo "DASH_PORT=$DASH_PORT_VALUE"
     echo "DASH_BASE_URL=https://$TS_HOSTNAME"
+    echo "DASH_APPS_PORT=$APPS_PORT_VALUE"
     echo "DASH_SECRET_KEY_FILE=$CONF_DIR_ABS/secret.key"
   } >"$tmp"
   chmod 0640 "$tmp"

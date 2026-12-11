@@ -299,11 +299,11 @@ gen_flags() {
   grep -q '^systemctl restart dashboard.service' "$CALLS"
 }
 
-@test "the Caddyfile has one handle_errors with the app branch before the dashboard branch" {
+@test "the Caddyfile has one handle_errors per site; the app message lives only on the apps origin" {
   f="$DEPLOY/caddy/Caddyfile.tmpl"
-  [ "$(grep -cE '^[[:space:]]*handle_errors \{' "$f")" -eq 1 ]
+  [ "$(grep -cE '^[[:space:]]*handle_errors \{' "$f")" -eq 2 ]
+  apps_site="$(grep -n '^\${TS_HOSTNAME}:\${APPS_PORT} {' "$f" | cut -d: -f1)"
   app="$(grep -n 'App unavailable' "$f" | head -1 | cut -d: -f1)"
   dash="$(grep -n 'Dashboard unavailable' "$f" | head -1 | cut -d: -f1)"
-  [ -n "$app" ] && [ -n "$dash" ] && [ "$app" -lt "$dash" ]
-  grep -qF "orig_uri.path}.startsWith('/apps/')" "$f"
+  [ -n "$apps_site" ] && [ "$dash" -lt "$apps_site" ] && [ "$app" -gt "$apps_site" ]
 }

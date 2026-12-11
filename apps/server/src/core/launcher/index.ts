@@ -2,7 +2,7 @@
 import { get } from 'node:http';
 import { join } from 'node:path';
 import type { CoreFeature, FeatureDeps } from '../features.js';
-import { loadLauncherConfig } from './config.js';
+import { appsPortFrom, loadLauncherConfig } from './config.js';
 import { registerLauncherRoutes } from './routes.js';
 import { createLauncher, createSystemctl } from './service.js';
 
@@ -42,7 +42,7 @@ export function createLauncherFeature(deps: FeatureDeps): CoreFeature {
 
   return {
     routes(app) {
-      registerLauncherRoutes(app, { auth: deps.auth, launcher });
+      registerLauncherRoutes(app, { auth: deps.auth, launcher, appsPort: appsPortFrom(process.env) });
     },
     start() {
       if (config.apps.length === 0) return;

@@ -31,7 +31,7 @@
   });
 
   // The full-screen layer is a separate chunk, fetched when an app is opened.
-  let Layer = $state.raw<Component<{ id: string; name: string; onClose: () => void; returnFocus: () => HTMLElement | null }> | null>(null);
+  let Layer = $state.raw<Component<{ id: string; src: string; name: string; onClose: () => void; returnFocus: () => HTMLElement | null }> | null>(null);
   const openApp = $derived(store.apps.find((a) => a.id === store.openId && a.state === 'running'));
   $effect(() => {
     if (!openApp || Layer) return;
@@ -155,7 +155,7 @@
 {/if}
 
 {#if openApp && Layer}
-  <Layer id={openApp.id} name={openApp.name} onClose={() => store.close()} returnFocus={() => button} />
+  <Layer id={openApp.id} src={store.appUrl(openApp.id)} name={openApp.name} onClose={() => store.close()} returnFocus={() => button} />
 {/if}
 
 <style>

@@ -10,7 +10,7 @@ render() {
   . "$DEPLOY/lib/common.sh"
   # shellcheck source=/dev/null
   . "$DEPLOY/lib/services.sh"
-  TS_HOSTNAME=futro.tail1234.ts.net TS_BIND_ADDR=100.64.1.2 DASH_PORT=8787 \
+  TS_HOSTNAME=futro.tail1234.ts.net TS_BIND_ADDR=100.64.1.2 DASH_PORT=8787 APPS_PORT=8443 \
     render_template "$DEPLOY/caddy/Caddyfile.tmpl" "$1"
 }
 
@@ -37,12 +37,25 @@ render() {
   grep -q 'import /etc/caddy/dashboard-apps/\*.caddy' "$f"
 }
 
+@test "launcher apps get their own origin (F-1): own site block, no apps import on the dashboard origin" {
+  render "$BATS_TEST_TMPDIR/Caddyfile"
+  f="$BATS_TEST_TMPDIR/Caddyfile"
+  grep -q '^futro.tail1234.ts.net:8443 {$' "$f"
+  # the apps import sits after the apps site address, never in the dashboard site
+  [ "$(grep -n 'import /etc/caddy/dashboard-apps' "$f" | cut -d: -f1)" -gt "$(grep -n '^futro.tail1234.ts.net:8443 {' "$f" | cut -d: -f1)" ]
+  grep -q 'redir /apps/\* https://futro.tail1234.ts.net:8443{uri}' "$f"
+  grep -q 'frame-src https://futro.tail1234.ts.net:8443' "$f"
+  grep -q '?X-Content-Type-Options "nosniff"' "$f"
+  grep -q '?Referrer-Policy' "$f"
+}
+
 @test "ufw.sh --dry-run prints exactly the expected rule list" {
   run --separate-stderr bash "$DEPLOY/ufw.sh" --dry-run --lan 192.168.1.37/24
   [ "$status" -eq 0 ]
   expected='ufw default deny incoming
 ufw default allow outgoing
 ufw allow in on tailscale0 to any port 443 proto tcp
+ufw allow in on tailscale0 to any port 8443 proto tcp
 ufw allow in on tailscale0 to any port 22 proto tcp
 ufw allow in from 192.168.1.0/24 to any port 22 proto tcp
 ufw allow out to 224.0.0.251 port 5353 proto udp
