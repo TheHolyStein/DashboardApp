@@ -120,13 +120,13 @@ describe('basket page', () => {
   test('a ticked row moves into the collapsed "In the basket (n)" section', async () => {
     const h = harness();
     h.api.post.mockImplementation((path: string): Promise<unknown> => {
-      if (path.startsWith('/needs/milk/toggle')) h.server.view = { ...h.server.view, rows: h.server.view.rows.map((r) => (r.key === 'milk' ? { ...r, done: true } : r)) };
+      if (path === '/needs/toggle') h.server.view = { ...h.server.view, rows: h.server.view.rows.map((r) => (r.key === 'milk' ? { ...r, done: true } : r)) };
       return Promise.resolve(undefined);
     });
     render(Page, { props: pageProps(h) });
     await loaded();
     await fireEvent.click(screen.getByRole('checkbox', { name: 'milk' }));
-    expect(h.api.post).toHaveBeenCalledWith('/needs/milk/toggle?tz=UTC', { done: true });
+    expect(h.api.post).toHaveBeenCalledWith('/needs/toggle', { key: 'milk', done: true, tz: 'UTC' });
     const fold = await screen.findByRole('button', { name: 'In the basket (1)' });
     expect(fold.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('checkbox', { name: 'milk' })).toBeNull();
@@ -134,11 +134,11 @@ describe('basket page', () => {
     expect((screen.getByRole<HTMLInputElement>('checkbox', { name: 'milk' })).checked).toBe(true);
   });
 
-  test('a merged row key with a pipe is sent URL-encoded', async () => {
+  test('a merged row key travels in the body, not the path', async () => {
     const h = harness(fixture);
     render(Page, { props: pageProps(h) });
     await fireEvent.click(await screen.findByRole('checkbox', { name: '250 g pasta sheets' }));
-    expect(h.api.post).toHaveBeenCalledWith(`/needs/${encodeURIComponent('pasta sheets|mass')}/toggle?tz=UTC`, { done: true });
+    expect(h.api.post).toHaveBeenCalledWith('/needs/toggle', { key: 'pasta sheets|mass', done: true, tz: 'UTC' });
   });
 
   test('AddItem posts /items on Enter and clears the field', async () => {
@@ -253,6 +253,25 @@ describe('basket page', () => {
     await loaded();
     expect(screen.queryByRole('textbox', { name: 'Add item' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New trip' })).toBeNull();
+  });
+});
+
+describe('api paths', () => {
+  test('no api path contains ? or an encoded separator', async () => {
+    const h = harness();
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'milk' }));
+    await fireEvent.click(screen.getByRole('checkbox', { name: 'Include Lasagne' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Next week' }));
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'Add item' });
+    await fireEvent.input(input, { target: { value: 'eggs' } });
+    await fireEvent.submit(input.closest('form')!);
+    await fireEvent.click(screen.getByRole('button', { name: /Remove milk/ }));
+    await waitFor(() => expect(h.api.delete).toHaveBeenCalled());
+    const paths = [...h.api.get.mock.calls, ...h.api.post.mock.calls, ...h.api.put.mock.calls, ...h.api.delete.mock.calls].map((c) => String(c[0]));
+    expect(paths.length).toBeGreaterThan(4);
+    for (const path of paths) expect(path).not.toMatch(/\?|%2f|%2e|%5c/i);
   });
 });
 

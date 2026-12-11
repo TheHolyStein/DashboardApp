@@ -30,6 +30,15 @@ describe('manual items', () => {
     expect(host.store.db.all('SELECT key FROM m_basket_state')).toHaveLength(1);
   });
 
+  it('POST /needs/toggle takes key and tz in the body', async () => {
+    const { router } = await setup([need({ key: 'p1:i1', name: 'onion', qty: 1 })]);
+    const row = (await view(router)).rows[0]!;
+    const res = await router.call('POST', '/needs/toggle', { ...as('u1'), body: { key: row.key, done: true, tz: 'Asia/Kolkata' } });
+    expect(res.status).toBe(204);
+    expect((await view(router)).rows[0]!.done).toBe(true);
+    expect((await router.call('POST', '/needs/toggle', { ...as('u1'), body: { key: 'nope', done: true } })).status).toBe(404);
+  });
+
   it('concurrent toggles leave one state row and the view shows it done', async () => {
     const { host, router } = await setup([need({ key: 'p1:i1', name: 'Salt' })]);
     const toggle = (u: string) => router.call('POST', '/needs/p1:i1/toggle', { ...as(u), body: { done: true } });

@@ -35,7 +35,8 @@ const PatchItem = z.object({
   unit: z.string().max(32).nullable().optional(),
   category: z.string().trim().min(1).max(32).optional(),
 });
-const DoneBody = z.object({ done: z.boolean() });
+const DoneBody = z.object({ done: z.boolean(), tz: z.string().max(64).optional() });
+const KeyDoneBody = DoneBody.extend({ key: z.string().min(1).max(300) });
 const OnBody = z.object({ on: z.boolean() });
 const TripBody = z.object({ preset: z.enum(PRESETS), from: z.string().optional(), to: z.string().optional() });
 
@@ -135,19 +136,24 @@ function createServer() {
       });
 
       // The key is a merged row's key or a single need's key; a tick on a row ticks every part (needs and manual items).
-      r.post('/needs/:key/toggle', { level: 'edit', body: DoneBody, query: Tz }, async (req) => {
+      const toggleNeed = async (userId: string, key: string, done: boolean, tz: string | undefined): Promise<undefined> => {
         const trip = getTrip(db, host.now());
-        const { needs } = await fetchNeeds(host, req.user.id, tripRange(trip, host.now(), await zoneOf(req.query.tz)));
-        const parts = partsOf(db, req.params['key']!, needs);
+        const { needs } = await fetchNeeds(host, userId, tripRange(trip, host.now(), await zoneOf(tz)));
+        const parts = partsOf(db, key, needs);
         if (!parts) throw new DashError('not_found', 'Row not found');
         const now = host.now();
         db.transaction(() => {
-          setNeedDone(db, parts.needKeys, req.body.done, req.user.id, now);
-          for (const id of parts.itemIds) setItemDone(db, id, req.body.done, req.user.id, now);
+          setNeedDone(db, parts.needKeys, done, userId, now);
+          for (const id of parts.itemIds) setItemDone(db, id, done, userId, now);
         });
         void pushSnapshot(host); // never blocks the answer (the query can take up to its 2 s timeout)
         return undefined;
-      });
+      };
+      // Body variant: the shell's api client rejects `?` and encoded `/`, `.`, `\` in paths, so the browser sends key and zone in the body.
+      r.post('/needs/toggle', { level: 'edit', body: KeyDoneBody }, (req) => toggleNeed(req.user.id, req.body.key, req.body.done, req.body.tz));
+      r.post('/needs/:key/toggle', { level: 'edit', body: DoneBody, query: Tz }, (req) =>
+        toggleNeed(req.user.id, req.params['key']!, req.body.done, req.body.tz ?? req.query.tz),
+      );
       r.post('/groups/:id/toggle', { level: 'edit', body: OnBody }, (req) => {
         setGroupOn(db, req.params['id']!, req.body.on);
         void pushSnapshot(host); // never blocks the answer (the query can take up to its 2 s timeout)

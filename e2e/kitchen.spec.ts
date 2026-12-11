@@ -107,11 +107,7 @@ for (const { label, size } of VIEWPORTS) {
       await expectNoProblems(problems);
     });
 
-    // FIXME(real bug, modules/basket): ticking a row never reaches the server. BasketStore.toggleRow posts to
-    // `/needs/<key>/toggle?tz=<zone>`; the shell's moduleApi rejects any path containing `?` (checkModulePath in
-    // apps/web/src/lib/api.ts), so no request is made, the optimistic tick is dropped by the refresh and an error
-    // shows. Expected: the row moves under "In the basket". Actual: it stays open. Unit tests mock the api and miss it.
-    test.fixme('ticking a basket row moves it to "In the basket"', async ({ page }) => {
+    test('ticking a basket row moves it to "In the basket"', async ({ page }) => {
       await signIn(page, ADMIN);
       await open(page, 'basket');
       await page.getByRole('checkbox', { name: new RegExp(milk) }).click();

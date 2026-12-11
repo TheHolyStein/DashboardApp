@@ -65,7 +65,7 @@ export class BasketStore {
 
   toggleRow(row: BasketRow, done: boolean): Promise<boolean> {
     return this.mutate(
-      () => this.api.post(`/needs/${encodeURIComponent(row.key)}/toggle?tz=${encodeURIComponent(this.timeZone)}`, { done }),
+      () => this.api.post('/needs/toggle', { key: row.key, done, tz: this.timeZone }),
       () => this.patchRow(row.key, { done }),
     );
   }
