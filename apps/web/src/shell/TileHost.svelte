@@ -138,7 +138,10 @@
         <svelte:boundary>
           <Body {...tileProps} />
           {#snippet failed(error, reset)}
-            {@render failure(reset, error)}
+            {@render failure(() => {
+              override = null; // a throwing theme override must not be rendered again: fall back to the module tile
+              reset();
+            }, error)}
           {/snippet}
         </svelte:boundary>
       {:else}

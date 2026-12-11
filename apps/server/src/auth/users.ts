@@ -156,10 +156,14 @@ export function listUsers(db: BetterSqlite3.Database): SessionUser[] {
 /** Disables the user and ends all their sessions. */
 export function disableUser(deps: UserDeps, userId: UserId): void {
   applyChange(deps, userId, () => {
-    const res = deps.db.prepare('UPDATE users SET disabled = 1 WHERE id = ?').run(userId);
-    if (res.changes === 0) throw new DashError('not_found', 'User not found');
+    deps.db
+      .transaction(() => {
+        const res = deps.db.prepare('UPDATE users SET disabled = 1 WHERE id = ?').run(userId);
+        if (res.changes === 0) throw new DashError('not_found', 'User not found');
+        deleteUserSessions(deps.db, userId);
+      })
+      .immediate();
   });
-  deleteUserSessions(deps.db, userId);
   deps.audit({ userId: null, action: 'user.disable', detail: { target: userId } });
 }
 

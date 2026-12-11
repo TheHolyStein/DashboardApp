@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const FORBIDDEN = ['vitest', 'better-sqlite3', 'svelte', '@testing-library/svelte', 'jsdom'];
-const FROM_RE = /(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
+const FROM_RE = /\b(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
 
 function collect(entry: string): Set<string> {
   const bare = new Set<string>();
@@ -24,6 +24,10 @@ function collect(entry: string): Set<string> {
 }
 
 describe('module-kit entry', () => {
+  it('guard regex also sees imports that do not start a line', () => {
+    const src = "const a = 1; import { x } from 'vitest'; export * from 'jsdom';";
+    expect([...src.matchAll(FROM_RE)].map((m) => m[1])).toEqual(['vitest', 'jsdom']);
+  });
   it('main entry loads no test helpers', () => {
     const bare = collect(resolve(import.meta.dirname, '../src/index.ts'));
     for (const name of FORBIDDEN) expect(bare, name).not.toContain(name);

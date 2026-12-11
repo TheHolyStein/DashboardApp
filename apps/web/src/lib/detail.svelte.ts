@@ -17,7 +17,8 @@ export function parseDetail(search: string): DetailState | null {
   const q = new URLSearchParams(search);
   const id = q.get('d');
   if (!id) return null;
-  const params: Record<string, string> = {};
+  // No prototype: a `dp.__proto__` / `dp.constructor` key cannot shadow or reach Object members.
+  const params = Object.create(null) as Record<string, string>;
   for (const [k, v] of q) if (k.startsWith(PARAM_PREFIX) && k.length > PARAM_PREFIX.length) params[k.slice(PARAM_PREFIX.length)] = v;
   return { id, params };
 }

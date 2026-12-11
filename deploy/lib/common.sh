@@ -13,6 +13,11 @@ APP_DIR_ABS=/opt/dashboard
 DATA_DIR_ABS=/var/lib/dashboard
 CONF_DIR_ABS=/etc/dashboard
 DASH_PORT_VALUE=8787
+# Second HTTPS port on the Tailscale address: launcher apps run on their own origin (docs/security/review-v1.md F-1).
+APPS_PORT_VALUE="${DASH_APPS_PORT:-8443}"
+case "$APPS_PORT_VALUE" in
+  '' | *[!0-9]*) printf 'ERROR: DASH_APPS_PORT must be a number (got "%s").\n' "$APPS_PORT_VALUE" >&2; exit 1 ;;
+esac
 
 # Set to 1 by any step that changed the system; steps decide on restarts with it.
 CHANGED=0
@@ -91,9 +96,11 @@ package_version() {
 # fix_owner_mode <path> <mode> <owner> <group> [<alt-mode> <alt-owner> <alt-group>]
 # Accepted states are the primary one and the optional alternative; a file already in an
 # accepted state is left alone (a tighter, valid state is never loosened). Anything else is
-# corrected to the primary state. The contents are never touched.
+# corrected to the primary state. The contents are never touched. A symbolic link is refused.
 fix_owner_mode() {
   local path="$1" mode="$2" owner="$3" group="$4" cur
+  # chown/chmod would follow a link and change whatever it points at.
+  [ ! -L "$path" ] || die "$path is a symbolic link; refusing to change owner or mode through it. Replace it with a regular file."
   cur="$(stat -c '%a %U %G' "$path")"
   if [ "$cur" = "${mode#0} $owner $group" ]; then
     return 0

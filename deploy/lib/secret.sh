@@ -4,6 +4,7 @@
 ensure_secret() {
   local key tmp size
   key="$(rp "$CONF_DIR_ABS/secret.key")"
+  [ ! -L "$key" ] || die "$key is a symbolic link; refusing to use it. Replace it with a regular file."
   if [ -e "$key" ]; then
     size="$(stat -c %s "$key")"
     [ "$size" -eq 32 ] || die "$key exists but is $size bytes, not 32. Not touching it; fix or remove it by hand."
@@ -46,6 +47,7 @@ ensure_env_file() {
     echo "DASH_CONFIG_DIR=$CONF_DIR_ABS"
     echo "DASH_PORT=$DASH_PORT_VALUE"
     echo "DASH_BASE_URL=https://$TS_HOSTNAME"
+    echo "DASH_APPS_PORT=$APPS_PORT_VALUE"
     echo "DASH_SECRET_KEY_FILE=$CONF_DIR_ABS/secret.key"
   } >"$tmp"
   chmod 0640 "$tmp"

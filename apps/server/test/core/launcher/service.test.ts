@@ -6,6 +6,7 @@ import { errorHandler } from '../../../src/core/errors.ts';
 import type { SessionUser } from '../../../src/seams.ts';
 import type { LauncherConfig, ServiceApp } from '../../../src/core/launcher/config.ts';
 import { createLauncher, createSystemctl, type Systemctl, type UnitState } from '../../../src/core/launcher/service.ts';
+import { appsPortFrom } from '../../../src/core/launcher/config.ts';
 import { registerLauncherRoutes } from '../../../src/core/launcher/routes.ts';
 import { testAuth } from '../helpers.ts';
 
@@ -354,7 +355,13 @@ describe('launcher routes', () => {
     const a = await server.inject({ url: '/api/launcher', headers: h('alice') });
     expect(a.json()).toMatchObject({ apps: [{ id: 'skills', state: 'stopped' }] });
     const b = await server.inject({ url: '/api/launcher', headers: h('bob') });
-    expect(b.json()).toEqual({ apps: [] });
+    expect(b.json()).toEqual({ apps: [], appsPort: 8443 });
+  });
+
+  it('appsPortFrom: default 8443, DASH_APPS_PORT when valid, never the dashboard ports', () => {
+    expect(appsPortFrom({})).toBe(8443);
+    expect(appsPortFrom({ DASH_APPS_PORT: '9443' })).toBe(9443);
+    for (const bad of ['0', '443', '8787', '70000', 'x', '1e3', '-1']) expect(appsPortFrom({ DASH_APPS_PORT: bad })).toBe(8443);
   });
 
   it('access: 401 without session, 204 allowed, 403 not allowed, 404 unknown', async () => {

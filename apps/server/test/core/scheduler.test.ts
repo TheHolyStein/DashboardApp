@@ -356,4 +356,97 @@ describe('scheduler', () => {
     await sched.stop();
     expect(signal?.aborted).toBe(true);
   });
+
+  it('failure backoff cap holds at the top of the jitter range', async () => {
+    const { sched } = setup({ random: () => 0.999999 });
+    sched.register(jobModule('m', [{ name: 'j', intervalSec: 3000, run: async () => { throw new Error('x'); } }]));
+    sched.start();
+    await sec(61);
+    const s = sched.status()[0]!;
+    expect(Date.parse(s.nextRunAt!) - Date.parse(s.lastRunAt!)).toBeLessThanOrEqual(3600 * 1000);
+    await sched.stop();
+  });
+
+  it('a job that settles after the hard timeout does not double-count or free a slot twice', async () => {
+    let release: () => void = () => {};
+    const slow = vi.fn(() => new Promise<void>((r) => { release = r; }));
+    const { sched } = setup({ random: () => 0 });
+    sched.register(jobModule('m', [{ name: 'j', intervalSec: 3600, timeoutSec: 10, run: slow }]));
+    sched.start();
+    await sec(16); // aborted at 10 s, hard timeout at 15 s
+    expect(sched.status()[0]!.failures).toBe(1);
+    release(); // late settle
+    await sec(0);
+    expect(sched.status()[0]!.failures).toBe(1);
+    expect(sched.status()[0]!.lastOkAt).toBeNull();
+    await sched.stop();
+  });
+
+  it('stop resolves after the grace period for a job that ignores its signal, and clears its timers', async () => {
+    const hang = vi.fn(() => new Promise<void>(() => {}));
+    const { sched } = setup({ random: () => 0 });
+    sched.register(jobModule('m', [{ name: 'j', intervalSec: 3600, timeoutSec: 600, run: hang }]));
+    sched.start();
+    await sec(1);
+    let done = false;
+    void sched.stop().then(() => { done = true; });
+    await sec(4);
+    expect(done).toBe(false);
+    await sec(2);
+    expect(done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stop also aborts a run whose entry was removed by re-register', async () => {
+    let signal: AbortSignal | undefined;
+    const job = { name: 'j', intervalSec: 3600, run: async (c: { signal: AbortSignal }) => {
+      signal = c.signal;
+      await new Promise((_, rej) => c.signal.addEventListener('abort', () => rej(new Error('a'))));
+    } };
+    const { sched } = setup({ random: () => 0 });
+    sched.register(jobModule('m', [job]));
+    sched.start();
+    await sec(1);
+    sched.register(jobModule('m', [{ ...job, run: async () => {} }]));
+    await sched.stop();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('start after stop schedules again', async () => {
+    const run = vi.fn(async () => {});
+    const { sched } = setup({ random: () => 0 });
+    sched.register(jobModule('m', [{ name: 'j', intervalSec: 60, run }]));
+    sched.start();
+    await sec(1);
+    await sched.stop();
+    const before = run.mock.calls.length;
+    sched.start();
+    await sec(70);
+    expect(run.mock.calls.length).toBeGreaterThan(before);
+    await sched.stop();
+  });
+
+  it('stop() releases runs that ignore abort so start() schedules them again and frees the slot', async () => {
+    let hang = true;
+    const run = vi.fn(async () => {
+      if (hang) await new Promise<void>(() => {}); // ignores the signal, never settles
+    });
+    const other = vi.fn(async () => {});
+    const { sched } = setup({ maxConcurrent: 1 });
+    sched.register(jobModule('m', [{ name: 'j', intervalSec: 10, run }]));
+    sched.register(jobModule('n', [{ name: 'k', intervalSec: 10, run: other }]));
+    sched.start();
+    await sec(30);
+    expect(run).toHaveBeenCalledTimes(1);
+    const before = other.mock.calls.length;
+    const stopping = sched.stop();
+    await sec(6); // past the abort grace
+    await stopping;
+    hang = false;
+    sched.start();
+    await sec(60);
+    expect(run.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(other.mock.calls.length).toBeGreaterThan(before); // the single slot was freed
+    await sched.stop();
+  });
 });

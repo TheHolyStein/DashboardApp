@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DashError, type HostServices } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { Patch, type Config, type Snapshot } from '../manifest.js';
+import manifest, { Patch, type BoardState, type Config, type Snapshot } from '../manifest.js';
 import { DEFAULT_NETSCAN_SOCKET, discover } from './netscan.js';
 import { buildSnapshot, newTracker, prune, recordFailure, recordSuccess, type Tracker } from './state.js';
 import { apply, boardPresets, cachedNames, readBoard, readConfig, resolveTarget } from './wled-api.js';
@@ -11,6 +11,9 @@ type Board = Config['boards'][number];
 const FLASH_MS = 2000;
 const BEFORE_COLOR_KEY = 'beforeColor';
 const FLASH: Patch = { on: true, bri: 255, color: '#ffffff', fx: 0 };
+
+/** The part of a reading that a patch can put back. */
+const patchOf = (state: BoardState): Patch => ({ on: state.on, bri: state.bri, color: state.color, fx: state.fx });
 
 const ApplyBody = z
   .object({ target: z.string().min(1).max(40), patch: Patch.optional(), presetId: z.string().min(1).max(40).optional() })
@@ -140,6 +143,27 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
     host.notify({ level: 'warn', title: `Lights: ${what}`, titleKey: 'm.wled.notify.request', vars: { label: what }, userIds: admins, dedupeKey: `wled.request.${key}` });
   };
 
+  /** Shows the flash on one board and schedules putting back what the board showed before it. */
+  const flashBoard = async (host: HostServices, signal: AbortSignal, board: Board): Promise<void> => {
+    const s = need();
+    if (s.flashes.has(board.id) || s.needsRestore.has(board.id)) return; // already flashing: keep the original state
+    // What to restore must come from the board itself, not from a guess.
+    const before = await readBoard(host, signal, board).catch(() => undefined);
+    if (!before) {
+      host.log.warn('wled: flash skipped, board did not answer', { board: board.id });
+      return;
+    }
+    if (s.flashes.has(board.id)) return; // another flash got in while we were reading
+    const result = await applyNow(host, board.id, FLASH, false);
+    if (!result.ok.includes(board.id)) return;
+    const restore = patchOf(before);
+    const timer = setTimeout(() => {
+      s.flashes.delete(board.id);
+      void restoreBoard(host, board.id, restore);
+    }, FLASH_MS);
+    s.flashes.set(board.id, { timer, restore });
+  };
+
   const patchOfRequest = (config: Config, req: { preset?: string | undefined; on?: boolean | undefined; color?: string | undefined }): Patch | string => {
     let patch: Patch = {};
     if (req.preset !== undefined) {
@@ -231,29 +255,11 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
               // Read the board itself, not our last poll: this is what `restore` must put back.
               const before = await readBoard(host, signal, board).catch(() => undefined);
               if (before && !s.beforeColor.has(board.id)) {
-                s.beforeColor.set(board.id, { on: before.on, bri: before.bri, color: before.color, fx: before.fx });
+                s.beforeColor.set(board.id, patchOf(before));
                 await saveBeforeColor(host);
               }
             }
-            if (req.flash) {
-              if (s.flashes.has(board.id) || s.needsRestore.has(board.id)) return; // already flashing: keep the original state
-              // What to restore must come from the board itself, not from a guess.
-              const before = await readBoard(host, signal, board).catch(() => undefined);
-              if (!before) {
-                host.log.warn('wled: flash skipped, board did not answer', { board: board.id });
-                return;
-              }
-              if (s.flashes.has(board.id)) return; // another flash got in while we were reading
-              const result = await applyNow(host, board.id, FLASH, false);
-              if (!result.ok.includes(board.id)) return;
-              const restore: Patch = { on: before.on, bri: before.bri, color: before.color, fx: before.fx };
-              const timer = setTimeout(() => {
-                s.flashes.delete(board.id);
-                void restoreBoard(host, board.id, restore);
-              }, FLASH_MS);
-              s.flashes.set(board.id, { timer, restore });
-              return;
-            }
+            if (req.flash) return flashBoard(host, signal, board);
             const patch = await patchFor(board);
             if (patch) await applyNow(host, board.id, patch);
           }),
@@ -278,10 +284,10 @@ export function createWledServer(opts: { netscanSocket?: string } = {}) {
         return buildSnapshot(s.tracker, config);
       });
 
-      // Dashboard scenes, for the detail view's buttons. The admin's own config; nothing secret in it.
       // Lets the settings dialog show admin-only helpers (the server still enforces the role on each route).
       r.get('/me', { level: 'view' }, (req) => ({ admin: req.user.role === 'admin' }));
 
+      // Dashboard scenes, for the detail view's buttons. The admin's own config; nothing secret in it.
       r.get('/presets', { level: 'view' }, async () => (await readConfig(host)).presets);
 
       r.post('/apply', { level: 'edit', body: ApplyBody }, async (req) => {

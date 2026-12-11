@@ -29,6 +29,9 @@ const circularDistance = (a: number, b: number): number => {
   return Math.min(d, 1 - d);
 };
 
+/** The tide point an instance shows, or null when tides are off or no point is set. */
+const tidePointOf = (settings: Settings): Settings['tidePoint'] => (settings.showTides ? settings.tidePoint : null);
+
 /** Moon values for a home location, or phase only (rise and set null) without one. */
 const baseOf = (at: Date, home: Config['home']): MoonBase =>
   home ? moonInfo(at, home.lat, home.lon) : { ...moonCore(at), rise: null, set: null };
@@ -57,10 +60,9 @@ function createServer() {
     host: HostServices,
     signal: AbortSignal,
     instance: ModuleInstance<unknown>,
-    settings: Settings,
+    point: Settings['tidePoint'],
   ): Promise<Series | null> => {
-    const point = settings.tidePoint;
-    if (!settings.showTides || !point) return null;
+    if (!point) return null;
     const parsed = storedTides.safeParse(await abortable(signal, host.store.get<unknown>(tideKey(instance.id))));
     if (!parsed.success || parsed.data.lat !== point.lat || parsed.data.lon !== point.lon) return null;
     return parsed.data.series;
@@ -73,13 +75,21 @@ function createServer() {
     instance: ModuleInstance<unknown>,
   ): Promise<Snapshot> => {
     const at = host.now();
-    const settings = settingsOf(instance);
-    const series = await seriesFor(host, signal, instance, settings);
-    const tide =
-      settings.showTides && settings.tidePoint
-        ? { place: settings.tidePoint.name, next: series ? nextExtremes(series, at) : [] }
-        : null;
+    const point = tidePointOf(settingsOf(instance));
+    const series = await seriesFor(host, signal, instance, point);
+    const tide = point ? { place: point.name, next: series ? nextExtremes(series, at) : [] } : null;
     return { ...baseOf(at, home), southern: (home?.lat ?? 0) < 0, tide };
+  };
+
+  /** Reads the home location and pushes one instance's snapshot. */
+  const pushSnapshot = async (
+    state: State,
+    host: HostServices,
+    signal: AbortSignal,
+    instance: ModuleInstance<unknown>,
+  ): Promise<void> => {
+    const { home } = await readConfig(host, signal);
+    state.pusher.push(instance.id, await snapshotFor(host, signal, home, instance));
   };
 
   return defineServer({
@@ -103,9 +113,7 @@ function createServer() {
         return;
       }
       // Show the new tile at once instead of at the next moon run.
-      const signal = new AbortController().signal;
-      const { home } = await readConfig(host, signal);
-      s.pusher.push(instance.id, await snapshotFor(host, signal, home, instance));
+      await pushSnapshot(s, host, new AbortController().signal, instance);
     },
 
     jobs: {
@@ -131,13 +139,11 @@ function createServer() {
       tides: async ({ host, instance, signal }) => {
         if (!instance) return;
         const s = need();
-        const settings = settingsOf(instance);
-        const point = settings.tidePoint;
-        if (!settings.showTides || !point) return;
+        const point = tidePointOf(settingsOf(instance));
+        if (!point) return;
         const series = await fetchTides(host, signal, point.lat, point.lon);
         await abortable(signal, host.store.set(tideKey(instance.id), { lat: point.lat, lon: point.lon, series }));
-        const { home } = await readConfig(host, signal);
-        s.pusher.push(instance.id, await snapshotFor(host, signal, home, instance));
+        await pushSnapshot(s, host, signal, instance);
       },
     },
 
@@ -149,9 +155,8 @@ function createServer() {
         const signal = new AbortController().signal;
         const at = host.now();
         const { home } = await readConfig(host, signal);
-        const settings = settingsOf(instance);
-        const series = await seriesFor(host, signal, instance, settings);
-        const point = settings.showTides ? settings.tidePoint : null;
+        const point = tidePointOf(settingsOf(instance));
+        const series = await seriesFor(host, signal, instance, point);
         return {
           moon: baseOf(at, home),
           month: monthPhases(at),

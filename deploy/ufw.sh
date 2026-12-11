@@ -17,6 +17,8 @@ DRY_RUN=0
 ASSUME_YES=0
 FORCE=0
 LAN="${DASH_LAN_SUBNET:-}"
+# Launcher apps origin (same value as install.sh: DASH_APPS_PORT, default 8443); tailscale0 only, like 443.
+APPS_PORT="${DASH_APPS_PORT:-8443}"
 
 # Tailscale's CGNAT range; SSH from there arrives on tailscale0, which is allowed.
 TAILNET_V4=100.64.0.0/10
@@ -50,6 +52,7 @@ done
 if [ -z "$LAN" ]; then
   LAN="$(detect_lan_subnet)" || fail "cannot detect the LAN subnet; pass --lan <cidr> (for example --lan 192.168.1.0/24)."
 fi
+[[ $APPS_PORT =~ ^[0-9]+$ ]] || fail "DASH_APPS_PORT must be a number: $APPS_PORT"
 valid_cidr "$LAN" || fail "not a valid IPv4 CIDR: $LAN"
 LAN="$(cidr_network "$LAN")"
 
@@ -59,6 +62,7 @@ print_rules() {
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow in on tailscale0 to any port 443 proto tcp
+ufw allow in on tailscale0 to any port $APPS_PORT proto tcp
 ufw allow in on tailscale0 to any port 22 proto tcp
 ufw allow in from $LAN to any port 22 proto tcp
 ufw allow out to 224.0.0.251 port 5353 proto udp

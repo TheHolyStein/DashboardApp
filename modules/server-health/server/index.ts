@@ -13,6 +13,8 @@ const MAX_POINTS = 600;
 const RAW = 0;
 const MINUTE = 1;
 const HOURLY = 2;
+/** Bucket width per tier, indexed by the res column. */
+const TIER_WIDTH = [1, MIN, HOUR];
 
 const DISK_WARN_PCT = 85;
 const TEMP_WARN_C = 80;
@@ -39,6 +41,13 @@ interface State {
 }
 
 const floorTo = (t: number, unit: number): number => Math.floor(t / unit) * unit;
+
+/** The coarsest tier that still holds data `age` ms old: raw for the last 24 h, minutes for 30 d, hours beyond. */
+function tierFor(age: number): number {
+  if (age <= DAY) return RAW;
+  if (age <= 30 * DAY) return MINUTE;
+  return HOURLY;
+}
 
 /** `overrides` replaces parts of the real machine (tests inject /proc, /sys and statfs); the data dir always comes from the host. */
 export function createServer(overrides: Partial<Sources> = {}) {
@@ -196,18 +205,15 @@ export function createServer(overrides: Partial<Sources> = {}) {
         if (from >= to) throw new DashError('invalid', '`from` must be before `to`');
         const db = host.store.db;
         const { series } = req.query;
-        const age = now - from;
-        const start = age <= DAY ? RAW : age <= 30 * DAY ? MINUTE : HOURLY;
-        const widthOf = [1, MIN, HOUR];
 
         const parts: string[] = [];
         const params: unknown[] = [];
         let lo = from;
-        for (let res = start; res >= RAW; res--) {
+        for (let res = tierFor(now - from); res >= RAW; res--) {
           parts.push('(res = ? AND t >= ? AND t <= ?)');
           params.push(res, lo, to);
           const last = db.get<{ t: number | null }>('SELECT MAX(t) AS t FROM m_server_health_samples WHERE series = ? AND res = ? AND t >= ? AND t <= ?', [series, res, lo, to]);
-          if (last?.t != null) lo = last.t + (widthOf[res] ?? 1);
+          if (last?.t != null) lo = last.t + (TIER_WIDTH[res] ?? 1);
         }
         // from/to are validated integers; they and the slice width are inlined so SQLite divides as integers.
         const width = Math.floor((to - from) / MAX_POINTS) + 1;

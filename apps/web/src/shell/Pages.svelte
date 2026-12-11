@@ -4,6 +4,7 @@
   import type { GridFactory, IntersectionCallback as IOCallback, IntersectionLike as IO, MediaQueryLike as MQ, MediaFactory, ObserverFactory, ModuleRegistry } from '../lib/grid.js';
   import { t } from '../lib/i18n.js';
   import { pages } from '../lib/pages.svelte.js';
+  import { PANEL_ID } from '../lib/ui-state.svelte.js';
   import { stream } from '../lib/stream.svelte.js';
   import Grid from './Grid.svelte';
   import MobileStack from './MobileStack.svelte';
@@ -78,7 +79,7 @@
     </div>
   {:else if pages.current}
     {#key pages.current.id}
-      <div class="page">
+      <div class="page" role="tabpanel" id={PANEL_ID} aria-labelledby="tab-{pages.current.id}">
         {#if pages.current.instances.length === 0}
           <p class="state">{t('pages.empty', 'This page is empty.')}</p>
         {:else if wide}

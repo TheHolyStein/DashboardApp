@@ -63,8 +63,11 @@ async function sizeOrZero(file: string): Promise<number> {
 export function createStoreFactory(deps: {
   db: BetterSqlite3.Database;
   dataDir: string;
+  /** Test seam: per-module blob quota in bytes (default 500 MB). */
+  maxModuleBlobBytes?: number;
 }): StoreFactory {
   const { db, dataDir } = deps;
+  const quota = deps.maxModuleBlobBytes ?? MAX_MODULE_BLOB_BYTES;
   const getStmt = db.prepare('SELECT value FROM kv WHERE module_id = ? AND key = ?');
   const setStmt = db.prepare(
     `INSERT INTO kv (module_id, key, value) VALUES (?, ?, ?)
@@ -160,10 +163,10 @@ export function createStoreFactory(deps: {
             await ensureDir();
             const file = fileFor(key);
             const freed = await sizeOrZero(file);
-            if ((await usedBytes()) - freed + data.byteLength > MAX_MODULE_BLOB_BYTES) {
+            if ((await usedBytes()) - freed + data.byteLength > quota) {
               throw new DashError(
                 'invalid',
-                `Module blob storage exceeds ${MAX_MODULE_BLOB_BYTES / (1024 * 1024)} MB`,
+                `Module blob storage exceeds ${quota / (1024 * 1024)} MB`,
               );
             }
             await writeAtomic(file, data);

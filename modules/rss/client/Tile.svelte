@@ -61,16 +61,14 @@
           <li class:read>
             {#if src}<img {src} alt="" width="48" height="48" loading="lazy" decoding="async" />{/if}
             <div class="text">
+              {#snippet headline()}
+                {#if !read}<span class="dot" aria-hidden="true"></span><span class="sr">{t('m.rss.unread', 'Unread')}</span>{/if}
+                <span data-user>{item.title}</span>
+              {/snippet}
               {#if isOwner}
-                <button type="button" class="headline" onclick={() => void open(item.id, item.read)}>
-                  {#if !read}<span class="dot" aria-hidden="true"></span><span class="sr">{t('m.rss.unread', 'Unread')}</span>{/if}
-                  <span data-user>{item.title}</span>
-                </button>
+                <button type="button" class="headline" onclick={() => void open(item.id, read)}>{@render headline()}</button>
               {:else}
-                <span class="headline plain">
-                  {#if !read}<span class="dot" aria-hidden="true"></span><span class="sr">{t('m.rss.unread', 'Unread')}</span>{/if}
-                  <span data-user>{item.title}</span>
-                </span>
+                <span class="headline plain">{@render headline()}</span>
               {/if}
               <span class="meta"><span data-user>{item.feedTitle}</span>{#if item.publishedAt} · {relativeTime(item.publishedAt, now, t)}{/if}</span>
               {#if roomy && item.summary}<span class="summary" data-user>{item.summary}</span>{/if}

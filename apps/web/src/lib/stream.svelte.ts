@@ -176,7 +176,8 @@ export function createStream(deps: StreamDeps) {
   }
 
   function reconnectNow(): void {
-    if (!active || status === 'live') return;
+    // A connecting attempt is already in flight (the watchdog covers a stuck one): do not restart it.
+    if (!active || status !== 'offline') return;
     open();
   }
 

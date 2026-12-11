@@ -158,6 +158,37 @@ describe('css cases scan svelte style blocks too', () => {
   });
 });
 
+describe('css url() hygiene beyond fonts', () => {
+  const style = (css: string) => (d: string) =>
+    appendFileSync(path.join(d, 'clock', 'Digital.svelte'), `\n<style>${css}</style>\n`);
+  const origin = 'css contains no @import and no url() to another origin';
+  test.each([
+    ['url() escaping the theme folder', '.x { background: url(../../secret.png); }'],
+    ['quoted url() escaping the theme folder', ".x { background: url('../../../x/y.png'); }"],
+    ['image-set() string escaping the theme folder', '.x { background: image-set("../../a.png" 1x); }'],
+    ['-webkit-image-set() remote string', '.x { background: -webkit-image-set("https://x.test/a.png" 1x); }'],
+    ['CSS-escaped url( to another origin', '.x { background: u\\72l(https://x.test/a.png); }'],
+    ['CSS-escaped @import', '\\@import "x.css";'],
+  ])('%s is rejected', async (_what, css) => {
+    expect(await messageOf(good, variant(style(css)), origin)).toContain('Digital.svelte');
+  });
+  test('a url() inside the theme folder passes', async () => {
+    expect(await messageOf(good, variant(style('.x { background: url(../tokens.css); }')), origin)).toBe('');
+  });
+});
+
+describe('reduced motion precision', () => {
+  const name = 'honours reduced motion';
+  test('animation: none and transition: 0s alone need no reduced-motion block', async () => {
+    const dir = variant((d) => writeFileSync(path.join(d, 'tokens.css'), '.a { animation: none; transition: 0s; }'));
+    expect(await messageOf(good, dir, name)).toBe('');
+  });
+  test('a real animation next to a none one still needs the block', async () => {
+    const dir = variant((d) => writeFileSync(path.join(d, 'tokens.css'), '.a { animation: none; } .b { animation: spin 1s; }'));
+    expect(await messageOf(good, dir, name)).toContain('tokens.css');
+  });
+});
+
 describe('scene probe settles before judging', () => {
   const name = 'each background renders in full, calm, static without throwing';
   test('a frame requested in a microtask after mount is seen at static', async () => {
@@ -212,6 +243,7 @@ describe('icons are parsed as svg', () => {
     ['two roots', wrap('<path d="M3 3"/>') + wrap('<path d="M3 3"/>'), ''],
     ['not svg', '<div>x</div>', 'svg'],
     ['prefixed element', wrap('<x:path xmlns:x="http://www.w3.org/1999/xhtml"/>'), 'x:path'],
+    ['xml:base', wrap('<use href="#a" xml:base="https://x.test/"/>'), 'xml:base'],
   ])('%s is rejected', async (_what, svg, expected) => {
     const theme = withIcon(svg);
     expect(await failedCases(theme, GOOD_DIR), svg).toEqual([name]);

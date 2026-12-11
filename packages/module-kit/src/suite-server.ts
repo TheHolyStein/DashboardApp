@@ -72,9 +72,10 @@ export function migrationTargets(sql: string): string[] {
   const patterns = [
     String.raw`\bCREATE\s+(?:TEMP(?:ORARY)?\s+)?(?:UNIQUE\s+)?(?:TABLE|INDEX|VIEW|TRIGGER|VIRTUAL\s+TABLE)\b(?:\s+IF\s+NOT\s+EXISTS\b)?` + id,
     String.raw`\bALTER\s+TABLE\b` + id,
+    String.raw`\bRENAME\s+TO\b` + id, // ALTER TABLE a RENAME TO b: b is a target too
     String.raw`\bDROP\s+(?:TABLE|INDEX|VIEW|TRIGGER)\b(?:\s+IF\s+EXISTS\b)?` + id,
     String.raw`\b(?:INSERT\s+(?:OR\s+\w+\s+)?|REPLACE\s+)INTO\b` + id,
-    String.raw`\bUPDATE\b(?:\s+OR\s+\w+\b)?` + id,
+    String.raw`\bUPDATE\b(?:\s+OF\b)?(?:\s+OR\s+\w+\b)?` + id,
     String.raw`\bDELETE\s+FROM\b` + id,
     String.raw`\bON\b` + id, // CREATE INDEX ... ON <table>, triggers
   ];
@@ -82,7 +83,7 @@ export function migrationTargets(sql: string): string[] {
   for (const p of patterns) {
     for (const m of clean.matchAll(new RegExp(p, 'gi'))) {
       const name = m[1];
-      if (name && !/^(CONFLICT|DELETE|UPDATE|CASCADE|SET|NULL|NO|RESTRICT)$/i.test(name)) out.push(name);
+      if (name && !/^(CONFLICT|DELETE|UPDATE|CASCADE|SET|NULL|NO|RESTRICT|ON)$/i.test(name)) out.push(name);
     }
   }
   return out;
@@ -207,6 +208,10 @@ export function serverContractCases(server: ModuleServer, opts: ServerSuiteOptio
       run: async () => {
         const { routes } = createMockRouter(server, await freshHost(server));
         const problems: string[] = [];
+        const known = new Set(routes.map(routeKey));
+        for (const entry of viewWrites) {
+          if (!known.has(entry)) problems.push(`viewWrites entry "${entry}" does not name a registered route`);
+        }
         for (const r of routes) {
           const level: unknown = r.level;
           if (level !== 'view' && level !== 'edit') problems.push(`${routeKey(r)} has no level`);
@@ -330,12 +335,21 @@ export function serverContractCases(server: ModuleServer, opts: ServerSuiteOptio
           return Promise.resolve(v);
         };
         opts.happyHttp?.(host);
+        const problems: string[] = [];
         for (const target of await jobTargets(server, host)) {
-          await settle(runJob(host, target, new AbortController().signal), 5000);
+          const result = await settle(runJob(host, target, new AbortController().signal), 5000);
+          // A job that crashes before it pushes would pass this case vacuously.
+          if (opts.happyHttp && result.kind !== 'ok') {
+            problems.push(`job "${target.name}" did not complete on happy path (${result.kind}), the secret check would be vacuous`);
+          }
         }
+        if (problems.length > 0) fail(problems.join('; '));
         const leaked = JSON.stringify([host.pushed, host.published, host.notified]) ?? '';
         if (leaked.includes(SENTINEL_PREFIX)) fail('a secret value appears in pushed data, published events or notifications');
         for (const s of issued) if (leaked.includes(s)) fail(`secret ${s} leaked`);
+        // Logs go to the journal: a secret there is as bad as one in a snapshot.
+        const logs = JSON.stringify(host.logged) ?? '';
+        if (logs.includes(SENTINEL_PREFIX)) fail('a secret value appears in host.log output');
       },
     },
     {

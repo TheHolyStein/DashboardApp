@@ -80,7 +80,10 @@ describe('Tile', () => {
     expect(el.querySelector('.lat')?.textContent).toBe('14.5ms');
     expect(el.querySelector('.rates')?.textContent).toContain('42.5 Mbit/s');
     expect(el.querySelector('svg[role="img"]')?.getAttribute('aria-label')).toBe('Latency, last 30 minutes');
-    expect(el.querySelector('.badge')?.textContent).toContain('1 unknown devices');
+    expect(el.querySelector('.badge')?.textContent).toContain('1 unknown device');
+    expect(el.querySelector('.badge')?.textContent).not.toContain('devices');
+    const many = render(client.Tile, tileProps({ data: { ...snapshot, devices: { ...snapshot.devices, unknown: 3 } } }));
+    expect(many.querySelector('.badge')?.textContent).toContain('3 unknown devices');
     const small = render(client.Tile, tileProps({ size: { w: 2, h: 1 } }));
     expect(small.querySelector('.lat')).not.toBeNull();
     expect(small.querySelector('.rates, .spark, .badge')).toBeNull();

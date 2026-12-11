@@ -18,6 +18,16 @@ describe('migrationTargets', () => {
   });
 });
 
+describe('migrationTargets: rename and triggers', () => {
+  test('RENAME TO names a target', () => {
+    expect(migrationTargets('ALTER TABLE m_x_a RENAME TO core_users')).toEqual(['m_x_a', 'core_users']);
+  });
+  test('a trigger AFTER UPDATE ON t reports only the table', () => {
+    const sql = 'CREATE TRIGGER m_x_trg AFTER UPDATE ON m_x_t BEGIN SELECT 1; END';
+    expect(migrationTargets(sql)).toEqual(['m_x_trg', 'm_x_t']);
+  });
+});
+
 describe('migrationTargets: hiding a statement', () => {
   test("'--' inside a string literal does not hide a later statement on the same line", () => {
     expect(migrationTargets("INSERT INTO m_x_t (a) VALUES ('--'); DELETE FROM core_users")).toEqual(['m_x_t', 'core_users']);

@@ -3,6 +3,8 @@
   import { notifications } from '../lib/notifications.svelte.js';
   import { offline } from '../lib/offline.svelte.js';
   import { pages } from '../lib/pages.svelte.js';
+  import { watchRevocations } from '../lib/revocation.js';
+  import { stream } from '../lib/stream.svelte.js';
   import { loadIntensityOverride } from '../lib/prefs.js';
   import { session } from '../lib/session.svelte.js';
   import { t } from '../lib/i18n.js';
@@ -34,6 +36,7 @@
   });
 
   onMount(() => {
+    const stopRevocations = watchRevocations({ stream, session, pages });
     setUserIntensityOverride(loadIntensityOverride());
     session.refresh().catch(() => {
       // Cannot reach the server: with a stored layout, show it (stale) and keep retrying quietly.
@@ -41,6 +44,7 @@
       failed = true;
       session.clear();
     });
+    return stopRevocations;
   });
 </script>
 

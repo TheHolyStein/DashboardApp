@@ -19,6 +19,7 @@ setup() { make_env; }
   grep -qx 'NODE_ENV=production' "$ROOT/etc/dashboard/env"
   grep -qx 'DASH_PORT=8787' "$ROOT/etc/dashboard/env"
   grep -qx 'DASH_BASE_URL=https://futro.tail1234.ts.net' "$ROOT/etc/dashboard/env"
+  grep -qx 'DASH_APPS_PORT=8443' "$ROOT/etc/dashboard/env"
   [ -f "$ROOT/etc/systemd/system/dashboard.service" ]
   grep -q 'futro.tail1234.ts.net {' "$ROOT/etc/caddy/Caddyfile"
   # the first-admin step is skipped without a terminal and prints the command
@@ -47,6 +48,19 @@ setup() { make_env; }
   run_install --yes --no-firewall --rebuild
   [ "$status" -eq 0 ]
   [ "$before" = "$(sha256sum "$ROOT/etc/dashboard/secret.key")" ]
+}
+
+@test "a symbolic link as secret.key or env is refused, its target left alone" {
+  run_install --yes --no-firewall
+  [ "$status" -eq 0 ]
+  printf 'x' >"$BATS_TEST_TMPDIR/target"
+  chmod 0666 "$BATS_TEST_TMPDIR/target"
+  rm -f "$ROOT/etc/dashboard/env"
+  ln -s "$BATS_TEST_TMPDIR/target" "$ROOT/etc/dashboard/env"
+  run_install --yes --no-firewall --rebuild
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"symbolic link"* ]]
+  [ "$(stat -c %a "$BATS_TEST_TMPDIR/target")" = 666 ]
 }
 
 @test "non-Debian exits 1 with message" {

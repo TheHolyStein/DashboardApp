@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BinaryResponse, DashError, type HostServices, type ModuleInstance } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { settings as settingsSchema, type FeedItem, type ItemsData, type Settings, type Stamp, type TileItem } from '../manifest.js';
+import manifest, { httpUrl, settings as settingsSchema, type FeedItem, type ItemsData, type Settings, type Stamp, type TileItem } from '../manifest.js';
 import { storeRemoteImage, imgKey, thumbKey } from './images.js';
 import { decodeFeedBytes, parseFeed, type ParsedItem } from './parse.js';
 
@@ -17,20 +17,7 @@ const REV_PREFIX = 'rev:';
 
 const ReadBody = z.object({ ids: z.array(z.string().regex(HASH)).min(1).max(200) });
 const LaterBody = z.object({ id: z.string().regex(HASH) });
-const TestBody = z.object({
-  url: z
-    .string()
-    .trim()
-    .max(500)
-    .refine((v) => {
-      try {
-        const u = new URL(v);
-        return u.protocol === 'http:' || u.protocol === 'https:';
-      } catch {
-        return false;
-      }
-    }, 'must be an http(s) URL'),
-});
+const TestBody = z.object({ url: httpUrl });
 const ImgQuery = z.object({ thumb: z.string().max(1).optional() });
 
 interface ItemRow {
@@ -51,6 +38,11 @@ const settingsOf = (instance: ModuleInstance): Settings => {
 };
 
 const placeholders = (n: number): string => Array.from({ length: n }, () => '?').join(',');
+
+function deleteInstanceData(host: HostServices, instanceId: string): void {
+  host.store.db.run('DELETE FROM m_rss_items WHERE instance_id = ?', [instanceId]);
+  host.store.db.run('DELETE FROM m_rss_feeds WHERE instance_id = ?', [instanceId]);
+}
 
 /** Fetches and parses one feed. Any failure is a `DashError('upstream')`. */
 async function loadFeed(host: HostServices, signal: AbortSignal, url: string): Promise<{ title: string; items: ParsedItem[] }> {
@@ -155,10 +147,9 @@ function createServer() {
 
   /** Drops what belongs to feeds that are no longer configured. */
   const dropOtherFeeds = (host: HostServices, instanceId: string, urls: string[]): void => {
-    const keep = placeholders(urls.length);
-    const tail = urls.length > 0 ? ` AND feed_url NOT IN (${keep})` : '';
-    host.store.db.run(`DELETE FROM m_rss_items WHERE instance_id = ?${tail}`, [instanceId, ...urls]);
-    host.store.db.run(`DELETE FROM m_rss_feeds WHERE instance_id = ?${urls.length > 0 ? ` AND url NOT IN (${keep})` : ''}`, [instanceId, ...urls]);
+    const notIn = (column: string): string => (urls.length > 0 ? ` AND ${column} NOT IN (${placeholders(urls.length)})` : '');
+    host.store.db.run(`DELETE FROM m_rss_items WHERE instance_id = ?${notIn('feed_url')}`, [instanceId, ...urls]);
+    host.store.db.run(`DELETE FROM m_rss_feeds WHERE instance_id = ?${notIn('url')}`, [instanceId, ...urls]);
   };
 
   const storeFeed = (host: HostServices, instanceId: string, url: string, title: string, items: ParsedItem[], nowIso: string): void => {
@@ -283,25 +274,20 @@ function createServer() {
         if (typeof rev === 'number') revs.set(key.slice(REV_PREFIX.length), rev);
       }
       // Data of tiles that were removed while this module was not running.
-      const live = (await host.instances()).map((i) => i.id);
+      const live = new Set((await host.instances()).map((i) => i.id));
       const known = host.store.db.all<{ instance_id: string }>('SELECT DISTINCT instance_id FROM m_rss_items UNION SELECT DISTINCT instance_id FROM m_rss_feeds');
       for (const { instance_id } of known) {
-        if (!live.includes(instance_id)) {
-          host.store.db.run('DELETE FROM m_rss_items WHERE instance_id = ?', [instance_id]);
-          host.store.db.run('DELETE FROM m_rss_feeds WHERE instance_id = ?', [instance_id]);
-        }
+        if (!live.has(instance_id)) deleteInstanceData(host, instance_id);
       }
     },
 
     onInstanceChange(kind, instance, host) {
       if (kind === 'removed') {
-        host.store.db.run('DELETE FROM m_rss_items WHERE instance_id = ?', [instance.id]);
-        host.store.db.run('DELETE FROM m_rss_feeds WHERE instance_id = ?', [instance.id]);
+        deleteInstanceData(host, instance.id);
         pusherOf().forget(instance.id);
         lastContent.delete(instance.id);
       } else if (kind === 'updated') {
-        const settings = settingsOf(instance);
-        dropOtherFeeds(host, instance.id, settings.feeds.map((f) => f.url));
+        dropOtherFeeds(host, instance.id, settingsOf(instance).feeds.map((f) => f.url));
         pushFor(host, instance);
       }
       return Promise.resolve();

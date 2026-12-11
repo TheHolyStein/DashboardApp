@@ -1,7 +1,7 @@
 // Moon phase, illumination, rise/set and the next full and new moon, computed locally with suncalc.
 // No network and no clock of its own: every function takes the instant it works for.
 import { getMoonIllumination, getMoonTimes } from 'suncalc';
-import type { MoonBase, PhaseName } from '../manifest.js';
+import type { DayPhase, MoonBase, PhaseName } from '../manifest.js';
 
 const HOUR_MS = 3_600_000;
 /** Look-ahead for the next principal phase: a synodic month is about 29.5 days. */
@@ -85,11 +85,11 @@ export function moonInfo(at: Date, lat: number, lon: number): MoonBase {
 }
 
 /** Days of the UTC month containing `at`, with the phase sampled at 12:00 UTC. */
-export function monthPhases(at: Date): Array<{ date: string; phase: number; illumination: number; name: PhaseName }> {
+export function monthPhases(at: Date): DayPhase[] {
   const y = at.getUTCFullYear();
   const m = at.getUTCMonth();
   const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-  const out: Array<{ date: string; phase: number; illumination: number; name: PhaseName }> = [];
+  const out: DayPhase[] = [];
   for (let d = 1; d <= days; d++) {
     const { phase, illumination } = phaseAt(new Date(Date.UTC(y, m, d, 12)));
     const date = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;

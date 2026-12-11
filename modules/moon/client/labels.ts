@@ -1,5 +1,5 @@
 import type { Translate } from '@dash/contract';
-import type { PhaseName } from '../manifest.js';
+import type { PhaseName, TideExtreme } from '../manifest.js';
 
 export const PHASE_FALLBACK: Record<PhaseName, string> = {
   new: 'New moon',
@@ -13,6 +13,9 @@ export const PHASE_FALLBACK: Record<PhaseName, string> = {
 };
 
 export const phaseLabel = (t: Translate, name: PhaseName): string => t(`m.moon.phase.${name}`, PHASE_FALLBACK[name]);
+
+export const tideKindLabel = (t: Translate, kind: TideExtreme['kind']): string =>
+  kind === 'high' ? t('m.moon.highTide', 'High tide') : t('m.moon.lowTide', 'Low tide');
 
 // Times and dates are shown in the user's own zone; numbers use the user's locale. Never the browser's defaults.
 export const formatTime = (iso: string, locale: string, timeZone: string): string =>

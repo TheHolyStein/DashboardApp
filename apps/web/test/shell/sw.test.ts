@@ -84,6 +84,24 @@ describe('offline banner', () => {
     render(Banners, { props: { status: 'live', update: { available: false, apply: () => {} } } });
     expect(screen.queryByText('Offline — showing last data')).toBeNull();
   });
+
+  it('Reload is disabled while applying and re-enabled after 10 s without a reload', async () => {
+    vi.useFakeTimers();
+    try {
+      const apply = vi.fn();
+      render(Banners, { props: { status: 'live', update: { available: true, apply } } });
+      const btn = screen.getByRole<HTMLButtonElement>('button', { name: 'Reload' });
+      btn.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(btn.disabled).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(btn.disabled).toBe(false);
+      btn.click();
+      expect(apply).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 function fakeWorker(state = 'installed'): WorkerLike & { posted: unknown[]; fire(): void } {

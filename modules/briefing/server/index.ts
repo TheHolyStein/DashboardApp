@@ -31,12 +31,15 @@ interface Runtime {
   queues: Map<string, Promise<unknown>>;
 }
 
+/** Changes one user's (pruned) state; gets the user's local date and the current instant. */
+type UserChange = (s: UserState, today: string, nowMs: number) => UserState;
+
 function createBriefingServer() {
   let rt: Runtime | undefined;
-  const need = (): Runtime => {
+  function need(): Runtime {
     if (!rt) throw new Error('briefing: setup has not run');
     return rt;
-  };
+  }
 
   /**
    * Runs `fn` after everything queued before it for the same key. Every read-modify-write of a user's state and
@@ -57,13 +60,18 @@ function createBriefingServer() {
     return run;
   }
 
-  const userKey = (id: UserId): string => USER_PREFIX + id;
+  function userKey(id: UserId): string {
+    return USER_PREFIX + id;
+  }
 
   async function loadOwn(host: HostServices, id: UserId): Promise<UserState> {
     const stored = await host.store.get<Partial<UserState>>(userKey(id));
     return { ...emptyState(), ...stored };
   }
-  const loadGlobal = async (host: HostServices): Promise<GlobalState> => (await host.store.get<GlobalState>(GLOBAL_KEY)) ?? {};
+
+  async function loadGlobal(host: HostServices): Promise<GlobalState> {
+    return (await host.store.get<GlobalState>(GLOBAL_KEY)) ?? {};
+  }
 
   /** The user's own time zone from their account; UTC when unknown. */
   async function tzOf(host: HostServices, id: UserId): Promise<string> {
@@ -71,7 +79,9 @@ function createBriefingServer() {
     return user?.timeZone || DEFAULT_TZ;
   }
 
-  const hasInstance = async (host: HostServices, id: UserId): Promise<boolean> => (await host.instances()).some((i) => i.ownerId === id);
+  async function hasInstance(host: HostServices, id: UserId): Promise<boolean> {
+    return (await host.instances()).some((i) => i.ownerId === id);
+  }
 
   async function persistRev(host: HostServices, id: UserId, rev: number): Promise<void> {
     try {
@@ -112,7 +122,7 @@ function createBriefingServer() {
   }
 
   /** Reads, prunes, changes and stores one user's state, then publishes it. `change` gets the user's local date. */
-  function updateUser(host: HostServices, id: UserId, change: (s: UserState, today: string, nowMs: number) => UserState): Promise<void> {
+  function updateUser(host: HostServices, id: UserId, change: UserChange): Promise<void> {
     return locked(id, async () => {
       if (!(await hasInstance(host, id))) return; // no briefing for this user: store nothing
       const now = host.now();
@@ -124,13 +134,9 @@ function createBriefingServer() {
   }
 
   /** Several users at once (events with `userIds`): each one is updated and published on its own. */
-  const updateUsers = async (
-    host: HostServices,
-    ids: UserId[],
-    change: (s: UserState, today: string, nowMs: number) => UserState,
-  ): Promise<void> => {
+  async function updateUsers(host: HostServices, ids: UserId[], change: UserChange): Promise<void> {
     for (const id of new Set(ids)) await updateUser(host, id, change);
-  };
+  }
 
   /** Changes the household state, then republishes every user's briefing. */
   async function updateGlobal(host: HostServices, change: (g: GlobalState) => GlobalState): Promise<void> {

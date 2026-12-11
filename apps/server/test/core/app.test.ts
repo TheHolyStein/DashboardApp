@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DashError } from '@dash/contract';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../../src/core/app.ts';
+import { buildApp, DEFAULT_LOGGER } from '../../src/core/app.ts';
 import { loadConfig } from '../../src/core/config.ts';
 import { openDb } from '../../src/core/db.ts';
 import { migrateCore } from '../../src/core/migrate.ts';
@@ -66,6 +66,8 @@ describe('app', () => {
     });
     expect(c.configDir).toBe(join('./.data', 'config'));
     expect(c.secretKeyFile).toBe(join('./.data/config', 'secret.key'));
+    expect(() => loadConfig({ NODE_ENV: 'production', DASH_PORT: '0' })).toThrow(/DASH_PORT=0/);
+    expect(loadConfig({ NODE_ENV: 'test', DASH_PORT: '0' }).port).toBe(0);
     expect(() => loadConfig({ DASH_PORT: 'abc', NODE_ENV: 'weird', DASH_HOST: '0.0.0.0' })).toThrow(
       /DASH_PORT[\s\S]*NODE_ENV[\s\S]*DASH_HOST/,
     );
@@ -170,5 +172,30 @@ describe('app', () => {
     expect((await app.inject({ url: '/' })).statusCode).toBe(404);
     expect((await app.inject({ url: '/p/x' })).statusCode).toBe(404);
     expect((await app.inject({ url: '/api/health' })).statusCode).toBe(200);
+  });
+});
+
+describe('log redaction (F-5)', () => {
+  it('Authorization, Cookie and request bodies never reach the log output', async () => {
+    const lines: string[] = [];
+    const stream = { write: (l: string) => void lines.push(l) };
+    const app = await buildApp({
+      config: loadConfig({ NODE_ENV: 'test' }),
+      db: (() => {
+        const d = openDb(':memory:');
+        migrateCore(d);
+        return d;
+      })(),
+      auth: stubAuth(),
+      modules: [],
+      webDistDir: webDist(),
+      logger: { ...DEFAULT_LOGGER, stream },
+    });
+    apps.push(app);
+    const headers = { authorization: 'Bearer S3CR3T-auth', cookie: 'dash_sid=S3CR3T-cookie', 'content-type': 'application/json' };
+    await app.inject({ method: 'POST', url: '/api/nope', headers, payload: { password: 'S3CR3T-body' } });
+    await app.inject({ method: 'GET', url: '/api/me', headers });
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.join('')).not.toContain('S3CR3T-');
   });
 });

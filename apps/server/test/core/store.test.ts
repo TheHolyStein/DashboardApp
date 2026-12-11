@@ -114,14 +114,23 @@ describe('host.store', () => {
   });
 
   it('replacing a blob frees its old size against the module quota', async () => {
-    const f = createStoreFactory({ db, dataDir: dir });
+    const f = createStoreFactory({ db, dataDir: dir, maxModuleBlobBytes: 5 * 1024 });
     const s = f('mod-a');
-    const mb10 = bytes(10 * 1024 * 1024);
-    for (let i = 0; i < 50; i++) await s.blob.put(`b${i}`, mb10, 'application/octet-stream');
+    const kb1 = bytes(1024);
+    for (let i = 0; i < 5; i++) await s.blob.put(`b${i}`, kb1, 'application/octet-stream');
     await invalid(s.blob.put('extra', bytes(1), 'application/octet-stream'));
-    await s.blob.put('b0', mb10, 'application/octet-stream'); // replace: old size is freed
+    await s.blob.put('b0', kb1, 'application/octet-stream'); // replace: old size is freed
     await s.blob.delete('b1');
     await s.blob.put('extra', bytes(1), 'application/octet-stream');
-    await f('mod-b').blob.put('x', mb10, 'text/plain'); // own quota
-  }, 60_000);
+    await f('mod-b').blob.put('x', kb1, 'text/plain'); // own quota
+  });
+
+  it('concurrent puts of one module respect the quota', async () => {
+    const s = createStoreFactory({ db, dataDir: dir, maxModuleBlobBytes: 3 * 1024 })('mod-a');
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, (_, i) => s.blob.put(`c${i}`, bytes(1024), 'text/plain')),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(3);
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(3);
+  });
 });

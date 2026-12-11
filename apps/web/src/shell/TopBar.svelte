@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Icon } from '@dash/ui';
   import { tick, type Snippet } from 'svelte';
   import { t } from '../lib/i18n.js';
   import { nextMode, savePrefs, type ModePolicy } from '../lib/prefs.js';
@@ -26,8 +27,10 @@
     system: () => t('mode.system', 'System'),
     sun: () => t('mode.sun', 'Sun'),
   };
-  const GLYPH: Record<ModePolicy, string> = { day: '☀', night: '☾', system: '◐', sun: '🌅' };
+  // Theme icon per policy; 'system' has no icon key and keeps a plain text glyph.
+  const MODE_ICON: Record<ModePolicy, string | null> = { day: 'day', night: 'night', system: null, sun: 'clock' };
   let modeError = $state(false);
+  let signOutError = $state(false);
 
   async function cycle(): Promise<void> {
     const before = policy;
@@ -51,10 +54,19 @@
     if (returnFocus) void tick().then(() => menuButton?.focus());
   }
   function onMenuKey(e: KeyboardEvent): void {
+    // Forward Tab from the last item leaves the menu to the browser (relatedTarget is null then, so focusout cannot tell).
+    if (menuOpen && e.key === 'Tab' && !e.shiftKey && menuRoot) {
+      const items = menuRoot.querySelectorAll('#user-menu button');
+      if (e.target === items[items.length - 1]) closeMenu();
+    }
     if (menuOpen && e.key === 'Escape') {
       e.stopPropagation();
       closeMenu(true);
     }
+  }
+  function onMenuFocusOut(e: FocusEvent): void {
+    // Tabbing out of the menu closes it (relatedTarget is null when the window loses focus: leave it open).
+    if (menuOpen && menuRoot && e.relatedTarget instanceof Node && !menuRoot.contains(e.relatedTarget)) closeMenu();
   }
   function onDocClick(e: MouseEvent): void {
     if (menuOpen && menuRoot && e.target instanceof Node && !menuRoot.contains(e.target)) closeMenu();
@@ -65,7 +77,11 @@
   }
   function signOut(): void {
     closeMenu();
-    void session.logout();
+    signOutError = false;
+    // A failed request leaves the session signed in (the server one may still be valid): tell the user, no unhandled rejection.
+    session.logout().catch(() => {
+      signOutError = true;
+    });
   }
 </script>
 
@@ -82,12 +98,13 @@
       aria-label={t('topbar.mode', 'Colour mode: {mode}. Switch to {next}', { mode: LABEL[policy](), next: LABEL[nextMode(policy)]() })}
       onclick={() => void cycle()}
     >
-      <span aria-hidden="true">{GLYPH[policy]}</span>
+      {#if MODE_ICON[policy]}<Icon name={MODE_ICON[policy]} />{:else}<span aria-hidden="true">◐</span>{/if}
     </button>
+    {#if signOutError}<span role="alert" class="err">{t('topbar.signOutFailed', 'Could not sign out. Try again.')}</span>{/if}
     {#if modeError}<span role="alert" class="err">{t('topbar.modeFailed', 'Could not save the colour mode.')}</span>{/if}
     <Launcher />
     <Notifications />
-    <div class="user" bind:this={menuRoot} onkeydown={onMenuKey} role="presentation">
+    <div class="user" bind:this={menuRoot} onkeydown={onMenuKey} onfocusout={onMenuFocusOut} role="presentation">
       <button
         bind:this={menuButton}
         type="button"
@@ -98,7 +115,7 @@
         aria-label={t('topbar.user', 'Account menu for {name}', { name: session.me?.name ?? '' })}
         onclick={() => (menuOpen = !menuOpen)}
       >
-        <span aria-hidden="true">👤</span><span class="name">{session.me?.name}</span>
+        <Icon name="user" /><span class="name">{session.me?.name}</span>
       </button>
       {#if menuOpen}
         <ul id="user-menu" class="menu">

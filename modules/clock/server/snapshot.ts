@@ -5,7 +5,8 @@ import { listTimers, toWire } from './timers.js';
 
 export interface NextEvent { title: string; start: string }
 
-export const nextKey = (userId: UserId): string => `next:${userId}`;
+export const NEXT_PREFIX = 'next:';
+export const nextKey = (userId: UserId): string => NEXT_PREFIX + userId;
 
 /** The boot epoch and an owner's current revision, as one stamp. */
 export type Stamp = (owner: UserId) => { epoch: string; rev: number };

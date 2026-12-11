@@ -156,7 +156,14 @@ export function createProbes(config: AppConfig, env: NodeJS.ProcessEnv): DoctorP
 export async function doctorMain(args: string[], env: NodeJS.ProcessEnv): Promise<number> {
   const json = args.includes('--json');
   if (args.some((a) => a !== '--json')) throw new Error('Usage: cli doctor [--json]');
-  const report = await runDoctor(createProbes(loadConfig(env), env), { now: new Date() });
+  let config: AppConfig;
+  try {
+    config = loadConfig(env);
+  } catch (err) {
+    console.error(`doctor: cannot run, the configuration is invalid.\n${err instanceof Error ? err.message : String(err)}`);
+    return 1;
+  }
+  const report = await runDoctor(createProbes(config, env), { now: new Date() });
   const color = process.stdout.isTTY && env['NO_COLOR'] === undefined;
   console.log(json ? JSON.stringify(report, null, 2) : formatDoctorReport(report, { color }));
   return report.exitCode;

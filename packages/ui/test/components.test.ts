@@ -249,3 +249,24 @@ describe('theme hooks', () => {
     }
   });
 });
+
+describe('scrollFocus', () => {
+  it('makes an overflowing box a labelled, focusable region and undoes it when it fits', async () => {
+    const { scrollFocus } = await import('../src/scroll-focus.js');
+    const el = document.createElement('div');
+    let overflow = true;
+    Object.defineProperty(el, 'scrollHeight', { get: () => (overflow ? 100 : 40) });
+    Object.defineProperty(el, 'clientHeight', { get: () => 40 });
+    const action = scrollFocus(el, 'Things');
+    expect(el.tabIndex).toBe(0);
+    expect(el.getAttribute('role')).toBe('region');
+    expect(el.getAttribute('aria-label')).toBe('Things');
+    action.update('Other');
+    expect(el.getAttribute('aria-label')).toBe('Other');
+    overflow = false;
+    action.update('Other');
+    expect(el.hasAttribute('tabindex')).toBe(false);
+    expect(el.hasAttribute('role')).toBe(false);
+    action.destroy();
+  });
+});

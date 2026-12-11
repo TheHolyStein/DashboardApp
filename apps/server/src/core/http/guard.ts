@@ -26,7 +26,7 @@ function parseV4(s: string): number[] | null {
   if (parts.length !== 4) return null;
   const out: number[] = [];
   for (const p of parts) {
-    if (!/^\d{1,3}$/.test(p)) return null;
+    if (!/^(0|[1-9]\d{0,2})$/.test(p)) return null; // no leading zeros: ambiguous octal/decimal
     const n = Number(p);
     if (n > 255) return null;
     out.push(n);
@@ -97,6 +97,9 @@ export function classifyAddress(ip: string): AddressClass {
   if ((g0 & 0xfe00) === 0xfc00) return 'private';
   if ((g0 & 0xff00) === 0xff00) return 'reserved';
   if (g0 === 0x2001 && g[1] === 0x0db8) return 'reserved';
+  // 2001::/23 IETF protocol assignments (Teredo 2001::/32, benchmarking 2001:2::/48, ORCHID 2001:10::/28, ...)
+  if (g0 === 0x2001 && g[1]! < 0x200) return 'reserved';
+  if (g0 === 0x100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return 'reserved'; // 100::/64 discard-only
   return 'public';
 }
 

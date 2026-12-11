@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { formatDoctorReport, runDoctor, type DoctorProbes, type DoctorReport } from '../../src/core/doctor.ts';
 
 const NOW = new Date('2026-11-14T12:00:00.000Z');
@@ -153,5 +153,21 @@ describe('formatDoctorReport', () => {
       'service', 'health', 'disk', 'database', 'backup', 'certificate', 'jobs', 'memory', 'tailscale', 'firewall', 'updates',
     ]);
     for (const c of parsed.checks) expect(Object.keys(c).sort()).toEqual(['detail', 'id', 'label', 'status']);
+  });
+});
+
+describe('doctorMain with invalid configuration', () => {
+  it('prints a clear message and exits 1 instead of throwing', async () => {
+    const { doctorMain } = await import('../../src/core/doctor-probes.ts');
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((m: unknown) => void errors.push(String(m)));
+    try {
+      const code = await doctorMain([], { DASH_PORT: 'abc' });
+      expect(code).toBe(1);
+      expect(errors.join('\n')).toMatch(/doctor: cannot run, the configuration is invalid/);
+      expect(errors.join('\n')).toMatch(/DASH_PORT must be an integer/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

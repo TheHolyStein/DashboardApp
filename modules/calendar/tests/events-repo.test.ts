@@ -123,6 +123,16 @@ describe('events repo', () => {
     deleteEvent(db, cal.id, 'simple-1@fixture', { ifMatch: etagOf(fixture('simple')), now: NOW });
   });
 
+  it('If-Match accepts an etag the proxy compressed (Caddy encode appends -gzip / -zstd inside the quotes)', async () => {
+    const { db, cal } = await setup();
+    const first = upsertEvent(db, cal.id, fixture('simple'), { creatorId: 'u1', now: NOW });
+    const edited = fixture('simple').replace('Dentist', 'Doctor');
+    const gz = first.etag.replace(/"$/, '-gzip"');
+    expect(upsertEvent(db, cal.id, edited, { ifMatch: gz, creatorId: 'u1', now: NOW }).created).toBe(false);
+    const zs = etagOf(edited).replace(/"$/, '-zstd"');
+    deleteEvent(db, cal.id, 'simple-1@fixture', { ifMatch: zs, now: NOW });
+  });
+
   it('deleting a calendar removes its events and change log', async () => {
     const { db, cal } = await setup();
     upsertEvent(db, cal.id, fixture('simple'), { creatorId: 'u1', now: NOW });

@@ -4,6 +4,7 @@ import { abortable } from '@dash/module-kit';
 
 /** One cache lifetime for every Open-Meteo request, so instances sharing a location share one upstream call. */
 export const TTL_SEC = 1500;
+const GEOCODE_TTL_SEC = 3600;
 const TIMEOUT_MS = 15_000;
 
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
@@ -60,6 +61,7 @@ export function geocodeUrl(name: string): string {
 const num = z.number();
 const series = z.array(z.number().nullable());
 const optSeries = series.optional();
+const optNum = z.number().nullable().optional();
 
 const forecastSchema = z.object({
   utc_offset_seconds: num,
@@ -93,12 +95,12 @@ export type Forecast = z.infer<typeof forecastSchema>;
 const airSchema = z.object({
   utc_offset_seconds: num,
   current: z.object({
-    european_aqi: z.number().nullable().optional(),
-    pm10: z.number().nullable().optional(),
-    pm2_5: z.number().nullable().optional(),
-    nitrogen_dioxide: z.number().nullable().optional(),
-    ozone: z.number().nullable().optional(),
-    sulphur_dioxide: z.number().nullable().optional(),
+    european_aqi: optNum,
+    pm10: optNum,
+    pm2_5: optNum,
+    nitrogen_dioxide: optNum,
+    ozone: optNum,
+    sulphur_dioxide: optNum,
   }),
   hourly: z.object({
     time: z.array(num),
@@ -163,7 +165,7 @@ export async function fetchAir(host: HostServices, signal: AbortSignal, lat: num
 }
 
 export async function fetchGeocode(host: HostServices, signal: AbortSignal, name: string): Promise<GeoPlace[]> {
-  const body = parse(geocodeSchema, await get(host, signal, geocodeUrl(name), 3600), 'geocoding');
+  const body = parse(geocodeSchema, await get(host, signal, geocodeUrl(name), GEOCODE_TTL_SEC), 'geocoding');
   return (body.results ?? []).slice(0, 5).map((r) => ({
     name: r.name,
     lat: r.latitude,

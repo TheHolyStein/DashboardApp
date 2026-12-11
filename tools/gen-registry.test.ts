@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -18,6 +18,11 @@ afterEach(() => {
 function pkg(kind: 'modules' | 'themes', dir: string, name: string, extra: object = {}): void {
   mkdirSync(path.join(root, kind, dir), { recursive: true });
   writeFileSync(path.join(root, kind, dir, 'package.json'), JSON.stringify({ name, ...extra }));
+  const files = kind === 'modules' ? ['manifest.ts', 'server/index.ts', 'client/index.ts'] : ['theme.ts'];
+  for (const f of files) {
+    mkdirSync(path.dirname(path.join(root, kind, dir, f)), { recursive: true });
+    writeFileSync(path.join(root, kind, dir, f), '');
+  }
 }
 const read = (rel: string): string => readFileSync(path.join(root, rel), 'utf8');
 
@@ -36,7 +41,7 @@ test('registries list modules and themes and skip _ folders', () => {
   pkg('modules', 'aaa', '@dash/module-aaa');
   pkg('modules', 'bbb', '@dash/module-bbb');
   pkg('modules', '_draft', '@dash/module-draft');
-  pkg('themes', 'x', '@dash/theme-x', { dash: { name: 'The X' } });
+  pkg('themes', 'xxx', '@dash/theme-xxx', { dash: { name: 'The X' } });
   pkg('themes', 'plain', '@dash/theme-plain');
   expect(generate(root)).toMatchObject({ exitCode: 0 });
 
@@ -51,7 +56,7 @@ test('registries list modules and themes and skip _ folders', () => {
   expect(web).not.toContain('draft');
 
   const themes = read('apps/web/src/generated/themes.ts');
-  expect(themes).toContain('themes/x/theme.js');
+  expect(themes).toContain('themes/xxx/theme.js');
   expect(themes).toContain('"The X"');
   expect(themes).toContain('meta: { id: "plain", name: "plain" }');
 });
@@ -65,8 +70,8 @@ test('duplicate module ids exit 1', () => {
 });
 
 test('duplicate theme ids exit 1', () => {
-  pkg('themes', 'a', '@dash/theme-x');
-  pkg('themes', 'b', '@dash/theme-x');
+  pkg('themes', 'aa', '@dash/theme-x');
+  pkg('themes', 'bb', '@dash/theme-x');
   const res = generate(root);
   expect(res.exitCode).toBe(1);
   expect(res.messages.join('\n')).toContain('duplicate theme id');
@@ -79,10 +84,41 @@ test('folder name must equal the id', () => {
   expect(res.messages.join('\n')).toContain('folder name must equal the id');
 });
 
+test('a folder whose name is not a valid id exits 1', () => {
+  pkg('modules', 'Bad_Dir', '@dash/module-Bad_Dir');
+  const res = generate(root);
+  expect(res.exitCode).toBe(1);
+  expect(res.messages.join('\n')).toContain('folder name must match');
+});
+
+test('a module or theme missing its entry files exits 1', () => {
+  pkg('modules', 'aaa', '@dash/module-aaa');
+  rmSync(path.join(root, 'modules/aaa/client'), { recursive: true });
+  pkg('themes', 'xxx', '@dash/theme-xxx');
+  rmSync(path.join(root, 'themes/xxx/theme.ts'));
+  const res = generate(root);
+  expect(res.exitCode).toBe(1);
+  expect(res.messages).toEqual(['modules/aaa: missing client/index.ts', 'themes/xxx: missing theme.ts']);
+});
+
+test('a failed generate removes the half-created scaffold', () => {
+  pkg('modules', 'broken', '@dash/module-other');
+  const res = newModule(root, 'my-foo');
+  expect(res.exitCode).toBe(1);
+  expect(existsSync(path.join(root, 'modules/my-foo'))).toBe(false);
+});
+
+test('the theme template ships a real webp as plain.webp', () => {
+  const head = readFileSync(path.resolve(import.meta.dirname, 'templates/theme/background/plain.webp'));
+  expect(head.subarray(0, 4).toString('latin1')).toBe('RIFF');
+  expect(head.subarray(8, 12).toString('latin1')).toBe('WEBP');
+});
+
 test('new-module rejects invalid ids and writes nothing', () => {
   for (const bad of ['Foo!', 'a', '1abc', '']) {
     const res = newModule(root, bad);
     expect(res.exitCode, bad).toBe(1);
+    expect(existsSync(path.join(root, 'modules'))).toBe(false);
   }
   expect(newModule(root, 'Foo!').messages.join()).toContain('invalid module id');
 });

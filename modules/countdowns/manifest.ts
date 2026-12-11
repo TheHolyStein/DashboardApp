@@ -13,6 +13,18 @@ export type Settings = z.infer<typeof settings>;
 
 export type ItemKind = 'countdown' | 'birthday';
 
+/** Whether the `show` setting lists items of this kind. */
+export function showsKind(show: Settings['show'], kind: string): boolean {
+  switch (show) {
+    case 'all':
+      return true;
+    case 'birthdays':
+      return kind === 'birthday';
+    case 'countdowns':
+      return kind === 'countdown';
+  }
+}
+
 /** What the tile needs: the next items of the instance owner, with days left and (birthdays) the age turned. */
 export type Snapshot = {
   /** Boot id of the server and the module-wide revision (raised on every change): the client keeps the newer one. */

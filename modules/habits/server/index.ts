@@ -148,8 +148,13 @@ function createServer() {
     for (const { inst, snap } of built) if (live.has(inst.id)) s.pusher.push(inst.id, snap);
   };
 
-  /** After a write: persist the revision and refresh snapshots. A failed refresh is logged, never thrown into the request. */
-  const finish = async (host: HostServices, rev: number): Promise<void> => {
+  /**
+   * Call synchronously right after a write: raises the revision, reads the caller's list at it, then persists the
+   * revision and refreshes snapshots. A failed refresh is logged, never thrown into the request.
+   */
+  const afterWrite = async (host: HostServices, userId: string, zone: string): Promise<HabitList> => {
+    const rev = bump();
+    const list = listOf(host, userId, zone);
     const saved = persistRev(host, rev); // started before any await, so writes stay in revision order
     try {
       await pushAll(host);
@@ -157,6 +162,7 @@ function createServer() {
       host.log.error('habits: refreshing snapshots failed', { err: String(err) });
     }
     await saved;
+    return list;
   };
 
   return defineServer({
@@ -218,10 +224,7 @@ function createServer() {
           b.icon,
           b.daysMask,
         ]);
-        const rev = bump();
-        const list = listOf(host, req.user.id, zone); // after the write and the revision bump
-        await finish(host, rev);
-        return list;
+        return afterWrite(host, req.user.id, zone);
       });
 
       r.patch('/habits/:id', { level: 'edit', body: PatchHabit }, async (req) => {
@@ -234,10 +237,7 @@ function createServer() {
           'UPDATE m_habits_habits SET title = COALESCE(?, title), icon = COALESCE(?, icon), days_mask = COALESCE(?, days_mask), archived = COALESCE(?, archived) WHERE id = ?',
           [b.title ?? null, b.icon ?? null, b.daysMask ?? null, b.archived === undefined ? null : Number(b.archived), id],
         );
-        const rev = bump();
-        const list = listOf(host, req.user.id, zone);
-        await finish(host, rev);
-        return list;
+        return afterWrite(host, req.user.id, zone);
       });
 
       r.put('/habits/:id/check', { level: 'edit', body: CheckBody }, async (req) => {
@@ -253,10 +253,7 @@ function createServer() {
         if (habit.archived === 1) throw new DashError('invalid', 'an archived habit cannot be checked');
         if (done) db.run('INSERT OR IGNORE INTO m_habits_checks (habit_id, date) VALUES (?, ?)', [id, date]);
         else db.run('DELETE FROM m_habits_checks WHERE habit_id = ? AND date = ?', [id, date]);
-        const rev = bump();
-        const list = listOf(host, req.user.id, zone);
-        await finish(host, rev);
-        return list;
+        return afterWrite(host, req.user.id, zone);
       });
     },
   });

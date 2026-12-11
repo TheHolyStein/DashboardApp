@@ -10,6 +10,7 @@ import TileHost from '../../src/shell/TileHost.svelte';
 import { http, HttpResponse } from 'msw';
 import { server } from '../setup.js';
 import { control } from '../fixtures/control.js';
+import ThrowTile from '../fixtures/ThrowTile.svelte';
 import OverrideTile from '../fixtures/OverrideTile.svelte';
 import { client, fakeRegistry } from '../fixtures/registry.js';
 import GoodTile from '../fixtures/GoodTile.svelte';
@@ -82,6 +83,22 @@ describe('TileHost', () => {
       expect(screen.getByText('This module failed.')).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
       expect(await screen.findByTestId('good')).toBeTruthy();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('retry after a throwing theme override falls back to the module tile', async () => {
+    const { modules } = fakeRegistry();
+    control.throwTile = true;
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      renderHost(good, modules, { tileFor: () => Promise.resolve(ThrowTile as never) });
+      await screen.findByRole('alert');
+      control.throwTile = false; // the override would now render, the module tile is the expected fallback
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByTestId('good')).toBeTruthy();
+      expect(screen.queryByTestId('recovered')).toBeNull();
     } finally {
       spy.mockRestore();
     }

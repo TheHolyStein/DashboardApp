@@ -4,6 +4,7 @@
   import type { TileProps } from '@dash/contract';
   import { Icon } from '@dash/ui';
   import type { Settings, Snapshot } from '../manifest.js';
+  import { stateLabel } from './stateLabel.js';
 
   let { data, size, t, locale, stale }: TileProps<Snapshot, Settings> = $props();
 
@@ -12,8 +13,6 @@
   const downCount = $derived(targets.filter((x) => x.up === false).length);
   const roomy = $derived(size.h >= 2);
   const number = $derived(new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }));
-  const state = (up: boolean | null): string =>
-    up === true ? t('m.pings.up', 'Up') : up === false ? t('m.pings.down', 'Down') : t('m.pings.checking', 'Checking');
 </script>
 
 <div class="pings" class:stale>
@@ -32,7 +31,7 @@
           <li class:down={target.up === false}>
             <Icon name={target.icon} size={16} />
             <span class="name" data-user>{target.name}</span>
-            <span class="state">{state(target.up)}</span>
+            <span class="state">{stateLabel(t, target.up)}</span>
             {#if target.ms !== null}<span class="muted" data-value>{number.format(target.ms)} ms</span>{/if}
           </li>
         {/each}

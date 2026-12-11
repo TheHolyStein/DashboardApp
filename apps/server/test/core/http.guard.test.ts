@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { classifyAddress } from '../../src/core/http/guard.ts';
+import { classifyAddress, parseLanEntry } from '../../src/core/http/guard.ts';
 import { decideRedirect } from '../../src/core/http/redirect.ts';
 import { makeHttp, startServer, type TestServer } from './http-env.ts';
 
@@ -61,6 +61,27 @@ describe('host.http guard', () => {
       ['::ffff:8.8.8.8', 'public'], ['::127.0.0.1', 'loopback'], ['2606:4700::1111', 'public'], ['garbage', 'reserved'],
     ];
     for (const [ip, cls] of cases) expect(classifyAddress(ip), ip).toBe(cls);
+  });
+
+  it('classifyAddress treats leading-zero IPv4 and IPv6 special ranges as non-public', () => {
+    for (const ip of ['010.0.0.1', '8.08.8.8', '01.2.3.4']) expect(classifyAddress(ip), ip).toBe('reserved');
+    for (const ip of ['2001::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2', '100::1', '2001:10::1', '2001:2::1', '2001:1ff::1']) {
+      expect(classifyAddress(ip), ip).toBe('reserved');
+    }
+    expect(classifyAddress('2001:4860:4860::8888')).toBe('public');
+    expect(classifyAddress('2001:200::1')).toBe('public');
+  });
+
+  it('falls back to the next resolved address when the first refuses the connection', async () => {
+    srv = await startServer((_q, res) => res.end('{"ok":true}'));
+    const live = srv.port;
+    const e = makeHttp({
+      outbound: [{ kind: 'publicUrl' }],
+      dns: { 'multi.example': ['93.184.216.34', '93.184.216.35'] },
+      portFor: (a) => (a === '93.184.216.34' ? 1 : live),
+    });
+    const r = await e.http.fetch<{ ok: boolean }>('http://multi.example/x', { rule: 'publicUrl' });
+    expect(r.data).toEqual({ ok: true });
   });
 
   it('publicUrl whose DNS returns public then private (rebinding) → forbidden', async () => {
@@ -150,6 +171,52 @@ describe('host.http guard', () => {
     });
     expect((await e.http.fetch('http://nas.lan:8123/', { rule: 'lanDevice' })).data).toEqual({ a: 1 });
     await expect(e.http.fetch('http://lo.lan/', { rule: 'lanDevice' })).rejects.toMatchObject(forbidden);
+  });
+
+  describe('trailing-dot hostnames (F-3)', () => {
+    it('publicUrl: numeric hosts with a trailing dot are still classified', async () => {
+      const e = makeHttp({ outbound: [{ kind: 'publicUrl' }] });
+      for (const u of ['http://127.0.0.1./x', 'http://10.0.0.1./x', 'http://169.254.169.254./x']) {
+        await expect(e.http.fetch(u, { rule: 'publicUrl' }), u).rejects.toMatchObject(forbidden);
+      }
+    });
+
+    it('publicUrl: dotted names resolving to loopback or mixed answers are refused', async () => {
+      const e = makeHttp({
+        outbound: [{ kind: 'publicUrl' }],
+        dns: { 'localhost.': ['127.0.0.1'], 'evil.example.': ['93.184.216.34', '10.0.0.1'] },
+      });
+      await expect(e.http.fetch('http://localhost./x', { rule: 'publicUrl' })).rejects.toMatchObject(forbidden);
+      await expect(e.http.fetch('http://evil.example./x', { rule: 'publicUrl' })).rejects.toMatchObject(forbidden);
+    });
+
+    it('publicUrl: DNS answers that are mapped/NAT64 private addresses are refused', async () => {
+      const e = makeHttp({
+        outbound: [{ kind: 'publicUrl' }],
+        dns: { 'mapped.example': ['::ffff:10.0.0.1'], 'nat64.example': ['64:ff9b::a00:1'] },
+      });
+      await expect(e.http.fetch('http://mapped.example/', { rule: 'publicUrl' })).rejects.toMatchObject(forbidden);
+      await expect(e.http.fetch('http://nat64.example/', { rule: 'publicUrl' })).rejects.toMatchObject(forbidden);
+    });
+
+    it('host rule: exact match only, no dot normalisation (intended)', async () => {
+      const e = makeHttp({ outbound: [{ kind: 'host', host: 'api.example' }], dns: { 'api.example.': ['93.184.216.34'] } });
+      await expect(e.http.fetch('https://api.example./x')).rejects.toMatchObject(forbidden);
+    });
+
+    it('lanDevice: numeric trailing dot normalises, name with trailing dot is refused, [::1]. is invalid', async () => {
+      srv = await startServer((_q, res) => res.end('{"a":1}'));
+      const num = makeHttp({ outbound: [{ kind: 'lanDevice' }], lan: ['192.168.1.5'], port: srv.port });
+      expect((await num.http.fetch('http://192.168.1.5./', { rule: 'lanDevice' })).data).toEqual({ a: 1 });
+      const named = makeHttp({ outbound: [{ kind: 'lanDevice' }], dns: { 'nas.local.': ['192.168.1.5'] }, lan: ['nas.local'] });
+      await expect(named.http.fetch('http://nas.local./', { rule: 'lanDevice' })).rejects.toMatchObject(forbidden);
+      const v6 = makeHttp({ outbound: [{ kind: 'lanDevice' }], lan: ['[::1]'] });
+      await expect(v6.http.fetch('http://[::1]./', { rule: 'lanDevice' })).rejects.toMatchObject({ code: 'invalid' });
+    });
+
+    it('parseLanEntry keeps the trailing dot so it never equals the bare name', () => {
+      expect(parseLanEntry('nas.local.').host).not.toBe(parseLanEntry('nas.local').host);
+    });
   });
 
   it('publicUrl on port 22 → forbidden', async () => {

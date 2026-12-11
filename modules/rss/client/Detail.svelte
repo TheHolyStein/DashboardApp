@@ -39,7 +39,7 @@
   });
 
   const fromSnapshot = $derived<Entry[]>(
-    data && !data.needsSetup ? data.items.map((i) => ({ ...i, link: null, read: i.read })) : [],
+    data && !data.needsSetup ? data.items.map((i) => ({ ...i, link: null })) : [],
   );
   const entries = $derived(loaded ? loaded.items : fromSnapshot);
   const brokenFeeds = $derived((loaded?.feeds ?? []).filter((f) => f.error));

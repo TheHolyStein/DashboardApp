@@ -20,7 +20,11 @@ test('valid theme has no problems', () => expect(validateTheme(validTheme())).to
 test('no backgrounds gives one problem', () =>
   expect(validateTheme({ ...validTheme(), backgrounds: [] })).toHaveLength(1));
 test('tokens.css not first gives one problem', () =>
-  expect(validateTheme({ ...validTheme(), css: ['theme.css', 'tokens.css'] })).toHaveLength(1));
+  expect(validateTheme({ ...validTheme(), css: ['theme.css', 'tokens.css'] })).toEqual(['css[0] must be tokens.css']));
+test('mytokens.css is not tokens.css', () =>
+  expect(validateTheme({ ...validTheme(), css: ['mytokens.css'] })).toEqual(['css[0] must be tokens.css']));
+test('nested path ending in tokens.css is accepted', () =>
+  expect(validateTheme({ ...validTheme(), css: ['css/tokens.css'] })).toEqual([]));
 test('5 chart series gives one problem', () =>
   expect(validateTheme({ ...validTheme(), chart: { day: palette(5), night: palette(6) } })).toHaveLength(1));
 test('pane 900 ms gives one problem', () =>

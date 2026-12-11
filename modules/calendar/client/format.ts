@@ -156,9 +156,11 @@ export function movedTimes(o: OccLike, deltaMin: number, resizeMin = 0): { start
   return { start: wallOf(s, o.timeZone), end: wallOf(Math.max(e, s + 15 * 60_000), o.timeZone) };
 }
 
+/** A wall clock or date read as UTC (dates at midnight). */
+const wallMs = (wall: string): number => Date.parse(`${wall.length === 10 ? `${wall}T00:00:00` : wall.slice(0, 19)}Z`);
+
 /** Minutes between two wall clocks (`b − a`). */
-export const wallDiffMin = (a: string, b: string): number =>
-  Math.round((Date.parse(`${b.length === 10 ? `${b}T00:00:00` : b.slice(0, 19)}Z`) - Date.parse(`${a.length === 10 ? `${a}T00:00:00` : a.slice(0, 19)}Z`)) / 60_000);
+export const wallDiffMin = (a: string, b: string): number => Math.round((wallMs(b) - wallMs(a)) / 60_000);
 
 /** A wall clock or date moved by whole minutes, keeping its form. */
 export const shiftAny = (wall: string, minutes: number): string =>

@@ -36,7 +36,7 @@ export function validateTheme(m: ThemeManifest): string[] {
   if (!ID_RE.test(m.id)) problems.push(`id "${m.id}" does not match ${ID_RE}`);
   if (!SEMVER_RE.test(m.version)) problems.push(`version "${m.version}" is not semver`);
 
-  if (!m.css[0]?.endsWith('tokens.css')) problems.push('css[0] must be tokens.css');
+  if (m.css[0]?.split('/').pop() !== 'tokens.css') problems.push('css[0] must be tokens.css');
 
   if (m.backgrounds.length < 1) problems.push('theme needs at least one background');
   for (const bg of m.backgrounds) {

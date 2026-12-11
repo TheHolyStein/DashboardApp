@@ -96,7 +96,8 @@ function alertsOf(state: UserState, nowMs: number): AlertView[] {
     seen.add(key);
     return true;
   });
-  unique.sort((a, b) => (a.level === b.level ? 0 : a.level === 'critical' ? -1 : 1) || b.at - a.at);
+  const rank = (a: Alert): number => (a.level === 'critical' ? 0 : 1);
+  unique.sort((a, b) => rank(a) - rank(b) || b.at - a.at);
   return unique.slice(0, MAX_ALERTS).map((a) => {
     const view: AlertView = { level: a.level, title: a.title };
     if (a.kind) view.kind = a.kind;
@@ -111,16 +112,15 @@ function agendaOf(state: UserState, date: string): AgendaEvent[] {
 }
 
 function nextEvent(state: UserState, today: string, nowMs: number): Briefing['next'] {
+  const candidates: Array<{ title: string; start: string }> = agendaOf(state, today).filter((e) => !e.allDay);
+  if (state.upcoming) candidates.push(state.upcoming);
   let best: { title: string; start: string; ms: number } | null = null;
-  const consider = (title: string, start: string): void => {
+  for (const { title, start } of candidates) {
     const ms = Date.parse(start);
-    if (Number.isNaN(ms) || ms <= nowMs) return;
+    if (Number.isNaN(ms) || ms <= nowMs) continue;
     if (!best || ms < best.ms) best = { title, start, ms };
-  };
-  for (const e of agendaOf(state, today)) if (!e.allDay) consider(e.title, e.start);
-  if (state.upcoming) consider(state.upcoming.title, state.upcoming.start);
-  const found = best as { title: string; start: string; ms: number } | null;
-  return found ? { title: found.title, start: found.start, minutesUntil: Math.ceil((found.ms - nowMs) / 60_000) } : null;
+  }
+  return best ? { title: best.title, start: best.start, minutesUntil: Math.ceil((best.ms - nowMs) / 60_000) } : null;
 }
 
 const todosOf = (state: UserState, today: string): Briefing['todos'] =>

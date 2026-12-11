@@ -47,7 +47,7 @@ export interface LauncherStoreDeps {
   get: (path: string) => Promise<unknown>;
   post: (path: string) => Promise<unknown>;
   history: Pick<History, 'pushState' | 'replaceState'>;
-  location: Pick<Location, 'pathname' | 'search' | 'hash'>;
+  location: Pick<Location, 'pathname' | 'search' | 'hash' | 'protocol' | 'hostname'>;
   window: { addEventListener(type: 'popstate', fn: () => void): void };
 }
 
@@ -59,6 +59,7 @@ export function createLauncherStore(deps: LauncherStoreDeps) {
     return v !== null && ID_RE.test(v) ? v : null;
   };
   let apps = $state<LauncherApp[]>([]);
+  let appsPort = $state(8443);
   let loaded = $state(false);
   let openId = $state<string | null>(read());
   const actionError = $state<Record<string, 'start' | 'stop'>>({});
@@ -79,8 +80,13 @@ export function createLauncherStore(deps: LauncherStoreDeps) {
   async function refresh(): Promise<void> {
     const mine = ++seq;
     try {
-      const next = parseApps(await deps.get('/launcher'));
-      if (mine === seq) apps = next;
+      const json = await deps.get('/launcher');
+      const next = parseApps(json);
+      const port = (json as { appsPort?: unknown } | null)?.appsPort;
+      if (mine === seq) {
+        apps = next;
+        if (typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536) appsPort = port;
+      }
     } catch {
       if (mine === seq) apps = []; // no session, or the launcher is unavailable: show nothing
     }
@@ -100,6 +106,10 @@ export function createLauncherStore(deps: LauncherStoreDeps) {
   return {
     get apps(): LauncherApp[] {
       return apps;
+    },
+    /** URL of an app on the separate apps origin (same host, own port): its scripts must not share the dashboard origin. */
+    appUrl(id: string): string {
+      return `${deps.location.protocol}//${deps.location.hostname}:${appsPort}/apps/${id}/`;
     },
     get loaded(): boolean {
       return loaded;

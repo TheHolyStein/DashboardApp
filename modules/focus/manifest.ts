@@ -13,6 +13,11 @@ export type Settings = z.infer<typeof settings>;
 
 export type Phase = 'idle' | 'work' | 'break';
 
+/** Minutes of the break after `round` completed work rounds: long when `round` is a positive multiple of `longEvery`. */
+export function breakMinutes(round: number, s: Settings): number {
+  return round > 0 && round % s.longEvery === 0 ? s.longBreakMin : s.breakMin;
+}
+
 /**
  * What the server pushes to each placed instance of the owner. `rev` is the owner's revision (rises with every
  * change to their timer); `epoch` names the server boot. Clients keep the newest data by the rule in `client/timer.ts` (`accept`).

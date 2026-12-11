@@ -25,6 +25,20 @@ export function clampLayout(layout: Layout, tile: TileLimits): Layout {
   return { x: clamp(layout.x, 0, GRID_COLUMNS - w), y: Math.max(0, layout.y), w, h };
 }
 
+export type NudgeKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
+export const NUDGE_KEYS: readonly string[] = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+export const isNudgeKey = (k: string): k is NudgeKey => NUDGE_KEYS.includes(k);
+
+/** Keyboard move (one cell) or, with `resize`, resize (one cell) of a tile; the result stays within the limits and the grid. */
+export function nudgeLayout(layout: Layout, key: NudgeKey, resize: boolean, tile: TileLimits): Layout {
+  const dx = key === 'ArrowLeft' ? -1 : key === 'ArrowRight' ? 1 : 0;
+  const dy = key === 'ArrowUp' ? -1 : key === 'ArrowDown' ? 1 : 0;
+  return clampLayout(
+    resize ? { ...layout, w: Math.min(layout.w + dx, Math.max(tile.min.w, GRID_COLUMNS - layout.x)), h: layout.h + dy } : { ...layout, x: layout.x + dx, y: layout.y + dy },
+    tile,
+  );
+}
+
 export function sortForMobile<T extends Pick<Instance, 'id' | 'layout' | 'mobileOrder'>>(instances: readonly T[]): T[] {
   return [...instances].sort(
     (a, b) =>
@@ -116,6 +130,18 @@ export function createGridController(
   });
   grid.setStatic(true);
   return {
+    /** Keyboard move/resize: updates the grid like a drag would and reports through the same `onLayout` path. */
+    nudge(id: string, key: NudgeKey, resize: boolean): Layout | null {
+      const k = known.get(id);
+      if (!k) return null;
+      const limits = { min: { w: k.item.minW, h: k.item.minH }, max: { w: k.item.maxW, h: k.item.maxH } };
+      const next = nudgeLayout({ x: k.item.x, y: k.item.y, w: k.item.w, h: k.item.h }, key, resize, limits);
+      if (next.x === k.item.x && next.y === k.item.y && next.w === k.item.w && next.h === k.item.h) return next;
+      k.item = { ...k.item, ...next };
+      grid.update(k.el, k.item);
+      onLayout([{ id, layout: next }]);
+      return next;
+    },
     setEditable(on: boolean): void {
       grid.setStatic(!on);
     },

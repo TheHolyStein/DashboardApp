@@ -34,6 +34,16 @@ describe('stream reconnect', () => {
     expect(count()).toBe(2);
   });
 
+  it('visibility and online events do not restart a connecting attempt', () => {
+    const { s, doc, win, env } = makeStream();
+    s.connect();
+    expect(s.status).toBe('connecting');
+    env.visible = true;
+    doc.fire('visibilitychange');
+    win.fire('online');
+    expect(count()).toBe(1);
+  });
+
   it('online event cancels a pending backoff and reconnects at once', () => {
     const { s, win } = makeStream();
     s.connect();

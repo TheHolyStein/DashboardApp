@@ -28,6 +28,8 @@ export interface MockHost extends HostServices {
   pushed: Array<{ instanceId: InstanceId | null; data: unknown }>;
   published: Array<{ name: EventName; payload: unknown }>;
   notified: Notification[];
+  /** Every `host.log.*` call, so suites can assert no secret reaches the journal. */
+  logged: Array<{ level: 'debug' | 'info' | 'warn' | 'error'; msg: string; fields?: object }>;
   requests: Array<{ url: string; opts?: HttpOptions }>;
   respond(match: string | RegExp, response: MockResponse | Error | 'hang'): void;
   /** Rejects every hanging fetch with DashError('upstream', 'aborted'). Call it when aborting a job's signal. */
@@ -92,6 +94,7 @@ export function createMockHost(manifest: ModuleManifest, opts: { now?: Date; dat
     pushed: [],
     published: [],
     notified: [],
+    logged: [],
     requests: [],
     http: {
       fetch<T = unknown>(url: string, o?: HttpOptions): Promise<HttpResult<T>> {
@@ -171,7 +174,12 @@ export function createMockHost(manifest: ModuleManifest, opts: { now?: Date; dat
     config: <C>() => Promise.resolve(config as C),
     instances: <S>() => Promise.resolve(instances as Array<ModuleInstance<S>>),
     users: () => Promise.resolve(users),
-    log: { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined },
+    log: {
+      debug: (msg, fields) => void host.logged.push({ level: 'debug', msg, ...(fields ? { fields } : {}) }),
+      info: (msg, fields) => void host.logged.push({ level: 'info', msg, ...(fields ? { fields } : {}) }),
+      warn: (msg, fields) => void host.logged.push({ level: 'warn', msg, ...(fields ? { fields } : {}) }),
+      error: (msg, fields) => void host.logged.push({ level: 'error', msg, ...(fields ? { fields } : {}) }),
+    },
     now: () => new Date(nowMs),
     respond: (match, response) => {
       rules.push({ match, response });

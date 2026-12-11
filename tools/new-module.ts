@@ -1,5 +1,5 @@
 // Scaffolds modules/<id> from tools/templates/module. Run: pnpm new:module <id>
-import { cpSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, rmSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generate, ID_RE, REPO_ROOT, type GenResult } from './gen-registry.ts';
@@ -38,7 +38,10 @@ export function scaffold(rootDir: string, kind: 'module' | 'theme', id: string):
   cpSync(path.join(REPO_ROOT, 'tools/templates', kind), target, { recursive: true });
   fillPlaceholders(target, id, titleFromId(id));
   const gen = generate(rootDir);
-  if (gen.exitCode !== 0) return gen;
+  if (gen.exitCode !== 0) {
+    rmSync(target, { recursive: true, force: true }); // do not leave a half-created folder behind
+    return gen;
+  }
   return {
     exitCode: 0,
     messages: [`created ${kind}s/${id}`, ...gen.messages, 'next: run `pnpm install` to link the new package, then edit it'],

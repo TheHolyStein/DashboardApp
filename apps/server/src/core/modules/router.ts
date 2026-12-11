@@ -15,6 +15,7 @@ import type { LoadedModule } from './deps.js';
 import { requireCsrf } from '../csrf.js';
 import { canSeePage } from '../visibility.js';
 import { ROOT_MOUNT_ALLOW } from './loader.js';
+import { clientIp } from '../../auth/ratelimit.js';
 
 type RawHandler = Parameters<ModuleRouter['raw']>[1];
 
@@ -161,7 +162,7 @@ export function mountModule(app: FastifyInstance, mod: LoadedModule, auth: AuthS
       const handler = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
         let user: SessionUser;
         if (mount.auth === 'appPassword') {
-          const u = auth.verifyAppPassword(request.headers.authorization);
+          const u = auth.verifyAppPassword(request.headers.authorization, clientIp(request));
           if (u === null) {
             reply.header('WWW-Authenticate', 'Basic realm="dashboard", charset="UTF-8"');
             throw new DashError('unauthenticated', 'Authentication required');
@@ -220,6 +221,10 @@ export function mountModule(app: FastifyInstance, mod: LoadedModule, auth: AuthS
     resolveLevel(auth, user, mod);
     throw new DashError('not_found', 'Not found');
   };
-  app.route({ method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], url: `${base}/*`, handler: unknown });
-  app.route({ method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], url: base, handler: unknown });
+  // A module may have registered the same path itself (e.g. `/*`): its route, behind its own gate, wins, so skip those methods.
+  for (const url of [`${base}/*`, base]) {
+    for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+      if (!app.hasRoute({ method, url })) app.route({ method, url, handler: unknown });
+    }
+  }
 }

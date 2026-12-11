@@ -6,7 +6,7 @@
   import type { DetailProps } from '@dash/contract';
   import { Button, Empty } from '@dash/ui';
   import type { AgendaEvent, DayDetail, Settings, Snapshot } from '../manifest.js';
-  import { alertKey, alertText, formatClock, formatDay, hintText, listName } from './format.js';
+  import { alertKey, alertText, formatClock, formatDay, greetingText, hintText, levelText, listName } from './format.js';
 
   let { data, isOwner, api, t, locale, timeZone, close }: DetailProps<Snapshot, Settings> = $props();
 
@@ -34,8 +34,6 @@
       );
     });
   });
-
-  const greetings = { morning: 'Good morning', day: 'Hello', evening: 'Good evening', night: 'Good night' } as const;
 
   // Todos and alerts come from the agenda answer when there is one, else from the snapshot.
   const todos = $derived(day?.todos ?? data?.todos ?? { due: [], overdue: 0 });
@@ -66,7 +64,7 @@
 
   {#if data}
     <header>
-      <h3>{t(`m.briefing.greeting.${data.greeting}`, greetings[data.greeting])}</h3>
+      <h3>{greetingText(data.greeting, t)}</h3>
       <p class="muted" data-value>{formatDay(data.date, locale)}</p>
     </header>
     {#if hint}<p class="hint">{hint}</p>{/if}
@@ -78,7 +76,7 @@
       <ul class="rows">
         {#each alerts as alert (alertKey(alert))}
           <li class={alert.level}>
-            <span class="level">{alert.level === 'critical' ? t('m.briefing.critical', 'Critical') : t('m.briefing.warning', 'Warning')}</span>
+            <span class="level">{levelText(alert.level, t)}</span>
             <span data-user>{alertText(alert, t)}</span>
           </li>
         {/each}

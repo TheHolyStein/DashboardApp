@@ -89,6 +89,10 @@ interface Hop {
   family: 4 | 6;
 }
 
+/** Errors raised before the socket ever connected: the request (and its body) was never sent, so a retry is safe. */
+const CONNECT_PHASE = new WeakSet<object>();
+const CONNECT_CODES = new Set(['ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'ETIMEDOUT', 'EADDRNOTAVAIL']);
+
 function requestOnce(hop: Hop, deps: HttpDeps, st: State): Promise<http.IncomingMessage> {
   return new Promise((resolve, reject) => {
     if (st.ctrl.signal.aborted) {
@@ -118,7 +122,16 @@ function requestOnce(hop: Hop, deps: HttpDeps, st: State): Promise<http.Incoming
     const req = (isHttps ? https : http).request(options, resolve);
     st.req = req;
     st.ctrl.signal.addEventListener('abort', () => req.destroy(), { once: true });
-    req.on('error', (e) => reject(upstream(errMessage(e))));
+    let connected = false;
+    req.on('socket', (sock) => {
+      if (!sock.connecting) connected = true;
+      else sock.once('connect', () => (connected = true));
+    });
+    req.on('error', (e) => {
+      const err = upstream(errMessage(e));
+      if (!connected && CONNECT_CODES.has((e as NodeJS.ErrnoException).code ?? '')) CONNECT_PHASE.add(err);
+      reject(err);
+    });
     req.end(hop.body === undefined ? undefined : Buffer.from(hop.body));
   });
 }
@@ -219,12 +232,21 @@ export function createHttp(moduleId: ModuleId, manifest: ModuleManifest, deps: H
       const addrs = await resolveAll(deps.lookup, urlHostname(url));
       assertLive(st);
       checkAddresses(rule, addrs.map((a) => a.address));
-      const chosen = addrs[0]!;
-      const res = await requestOnce(
-        { url, method: hopMethod, headers, body, address: chosen.address, family: chosen.family },
-        deps,
-        st,
-      );
+      // Every address passed the guard; try them in order and fall back only on connection-level failure.
+      let res: http.IncomingMessage | undefined;
+      for (let i = 0; res === undefined; i++) {
+        const chosen = addrs[i]!;
+        try {
+          res = await requestOnce(
+            { url, method: hopMethod, headers, body, address: chosen.address, family: chosen.family },
+            deps,
+            st,
+          );
+        } catch (e) {
+          assertLive(st);
+          if (i + 1 >= addrs.length || !CONNECT_PHASE.has(e as object)) throw e;
+        }
+      }
       assertLive(st);
       const status = res.statusCode ?? 0;
       const location = res.headers.location;

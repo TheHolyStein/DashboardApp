@@ -3,7 +3,7 @@
   // Nothing here changes stored data, so there are no edit controls.
   import type { DetailProps } from '@dash/contract';
   import { Button, Chart } from '@dash/ui';
-  import type { History, SeriesName, Snapshot } from '../manifest.js';
+  import { SERIES, type History, type SeriesName, type Snapshot } from '../manifest.js';
   import { formatDateTime, formatNumber, formatPct, formatTemp, formatUptime } from './format.js';
 
   let { data, api, t, locale, timeZone, updatedAt }: DetailProps<Snapshot> = $props();
@@ -22,7 +22,16 @@
     disk: t('m.server-health.disk', 'Disk'),
   });
   const units: Record<SeriesName, string> = { cpu: ' %', mem: ' %', temp: ' °C', disk: ' %' };
-  const order: SeriesName[] = ['cpu', 'mem', 'temp', 'disk'];
+  const current = $derived<Record<SeriesName, string> | null>(
+    data
+      ? {
+          cpu: data.cpuPct === null ? '-' : formatPct(data.cpuPct, locale),
+          mem: formatPct(data.memPct, locale),
+          temp: formatTemp(data.tempC, locale),
+          disk: formatPct(data.diskPct, locale),
+        }
+      : null,
+  );
 
   let range = $state<(typeof RANGES)[number]['id']>('24h');
   let history = $state.raw<Partial<Record<SeriesName, History>>>({});
@@ -35,7 +44,7 @@
     const end = updatedAt ? Date.parse(updatedAt) : NaN;
     const query = Number.isFinite(end) ? { from: end - ms, to: end } : {};
     let live = true;
-    Promise.all(order.map((series) => api.get<History>('/history', { series, ...query }))).then(
+    Promise.all(SERIES.map((series) => api.get<History>('/history', { series, ...query }))).then(
       (all) => {
         if (!live) return;
         history = Object.fromEntries(all.map((h) => [h.series, h]));
@@ -78,11 +87,10 @@
   </div>
   {#if failed}<p role="alert">{t('m.server-health.loadFailed', 'Could not load the history.')}</p>{/if}
 
-  {#each order as series (series)}
+  {#each SERIES as series (series)}
     {@const h = history[series]}
-    {@const now = data ? { cpu: data.cpuPct === null ? '-' : formatPct(data.cpuPct, locale), mem: formatPct(data.memPct, locale), temp: formatTemp(data.tempC, locale), disk: formatPct(data.diskPct, locale) }[series] : ''}
     <section aria-labelledby={`sh-${series}`}>
-      <h4 id={`sh-${series}`}>{names[series]} <span data-value>{now}</span></h4>
+      <h4 id={`sh-${series}`}>{names[series]} <span data-value>{current?.[series] ?? ''}</span></h4>
       {#if h}
         <Chart
           kind="line"

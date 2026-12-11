@@ -45,11 +45,10 @@ class Session {
 
   async logout(): Promise<void> {
     await dropPushDevice();
-    try {
-      await api.post('/auth/logout');
-    } finally {
-      this.setMe(null);
-    }
+    // On failure the server session may still be valid: stay signed in locally and let the caller report it.
+    // (A 401 already clears the session through the api layer.)
+    await api.post('/auth/logout');
+    this.setMe(null);
   }
 
   /** Drop the session locally without a request (also used by the api layer on 401, and by tests). */

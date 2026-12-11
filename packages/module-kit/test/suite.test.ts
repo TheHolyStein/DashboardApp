@@ -34,7 +34,13 @@ describe('server contract suite: bad sample', () => {
     expect(serverContractCases(goodServer, { moduleDir: goodDir }).map((c) => c.name)).toEqual(CASE_NAMES);
   });
 
-  test('fails exactly the migration, route and upstream cases', async () => {
+  test('a viewWrites entry that names no route is reported', async () => {
+    const cases = serverContractCases(goodServer, { moduleDir: goodDir, viewWrites: ['POST /read', 'POST /nope'] });
+    const c = cases.find((x) => x.name === 'every route declares a level');
+    await expect(c?.run()).rejects.toThrow('viewWrites entry "POST /nope" does not name a registered route');
+  });
+
+  test('fails exactly the migration, route, upstream and crashing-job cases', async () => {
     const cases = serverContractCases(badServer, {
       moduleDir: badDir,
       happyHttp: (h) => h.respond('api.example.test', { data: { value: 1 } }),
@@ -53,6 +59,7 @@ describe('server contract suite: bad sample', () => {
       'view level cannot call edit routes',
       'job survives bad upstream',
       'job publishes only declared events',
+      'snapshots contain no secrets',
       'job honors abort signal',
     ]);
   });

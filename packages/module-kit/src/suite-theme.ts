@@ -53,6 +53,24 @@ function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, ' ');
 }
 
+/** Resolves CSS escapes (`\75 rl(`, `\@import`) so the scans below see what the browser sees. */
+function decodeCssEscapes(css: string): string {
+  return css.replace(/\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([^\n]))/gi, (_m, hex: string | undefined, ch: string | undefined) => {
+    if (hex === undefined) return ch ?? '';
+    const cp = parseInt(hex, 16);
+    return cp > 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\ufffd';
+  });
+}
+
+/** Every url(...) argument and every quoted string inside image-set(...), trimmed. */
+function cssUrls(css: string): string[] {
+  const urls = [...css.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gis)].map((m) => (m[2] ?? '').trim());
+  for (const set of css.matchAll(/image-set\(([^)]*)\)/gis)) {
+    for (const s of (set[1] ?? '').matchAll(/(['"])(.*?)\1/gs)) urls.push((s[2] ?? '').trim());
+  }
+  return urls;
+}
+
 function readCss(themeDir: string, file: string): string {
   return stripComments(readFileSync(path.join(themeDir, file), 'utf8'));
 }
@@ -345,6 +363,7 @@ function iconProblems(svg: string): string[] {
       const an = attr.name.toLowerCase();
       const value = attr.value.trim();
       if (an.startsWith('on')) problems.push(`<${label}> has the event attribute ${attr.name}`);
+      else if (an === 'xml:base') problems.push(`<${label}> has xml:base, which changes how references resolve`);
       else if (an === 'style') problems.push(`<${label}> has a style attribute; use presentation attributes`);
       else if (an === 'href' || an.endsWith(':href')) {
         if (!/^#\S+$/.test(value)) problems.push(`<${label}> ${attr.name}="${value}" is not a #fragment`);
@@ -359,7 +378,7 @@ function iconProblems(svg: string): string[] {
   }
   if (problems.length > 0) return problems;
   // Defence in depth: what the browser's HTML parser makes of the original and of the re-serialised icon.
-  return [...htmlCrossCheck(svg.trim()), ...htmlCrossCheck(new XMLSerializer().serializeToString(root))];
+  return [...new Set([...htmlCrossCheck(svg.trim()), ...htmlCrossCheck(new XMLSerializer().serializeToString(root))])];
 }
 
 /** Parses markup with the HTML parser (as the shell's `{@html}` does) and reports unexpected elements or on* attributes. */
@@ -627,13 +646,16 @@ export function themeContractCases(theme: ThemeManifest, opts: ThemeSuiteOptions
       run: () => {
         const problems: string[] = [];
         for (const { file, text } of readAllSheets()) {
-          if (/@import\b/i.test(text)) problems.push(`${file}: @import is not allowed; list the file in manifest.css instead`);
-          for (const m of text.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gis)) {
-            const url = (m[2] ?? '').trim();
+          const css = decodeCssEscapes(text);
+          if (/@import\b/i.test(css)) problems.push(`${file}: @import is not allowed; list the file in manifest.css instead`);
+          for (const url of cssUrls(css)) {
             if (url.startsWith('#')) continue;
             if (/^data:/i.test(url)) problems.push(`${file}: data: URL is not allowed (the Content-Security-Policy blocks it for fonts)`);
             else if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('//')) problems.push(`${file}: url(${url}) points to another origin`);
             else if (url.startsWith('/')) problems.push(`${file}: url(${url}) must be relative to the css file`);
+            else if (!isInside(themeDir, path.resolve(themeDir, path.dirname(file), url.split(/[?#]/)[0] ?? ''))) {
+              problems.push(`${file}: url(${url}) leaves the theme folder`);
+            }
           }
         }
         failAll(problems);
@@ -690,7 +712,10 @@ export function themeContractCases(theme: ThemeManifest, opts: ThemeSuiteOptions
       run: () => {
         const problems: string[] = [];
         for (const { file, text } of readAllSheets()) {
-          const moves = /(?:^|[;{\s])(?:animation|transition)(?:-[a-z-]+)?\s*:/i.test(text);
+          // `animation: none` / `transition: 0s` switch motion off; they do not need a reduced-motion block themselves.
+          const moves = [...text.matchAll(/(?:^|[;{\s])(?:animation|transition)(?:-[a-z-]+)?\s*:\s*([^;}]*)/gi)].some(
+            (m) => !/^(none|0(\.0+)?(s|ms)?)(\s*!important)?\s*$/i.test((m[1] ?? '').trim()),
+          );
           const guarded = /@media[^{]*prefers-reduced-motion\s*:\s*reduce/i.test(text);
           if (moves && !guarded) problems.push(`${file}: has animation/transition but no @media (prefers-reduced-motion: reduce) block`);
         }

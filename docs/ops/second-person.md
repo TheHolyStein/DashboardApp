@@ -2,7 +2,7 @@
 
 The second person gets their own account, sees only the modules you grant, and can reach the dashboard and nothing else on your tailnet.
 
-The admin screens are part of the web app, which is still being finished. Names of buttons below may differ a little. The steps themselves do not change.
+The admin screens are in Settings (Users, Grants, Modules). Names of buttons below may differ a little. The steps themselves do not change.
 
 ## 1. Let their device reach the dashboard (Tailscale)
 
@@ -61,8 +61,6 @@ Each person can switch on a one-time code (authenticator app) in their own accou
 
 ## 6. App passwords for calendar apps
 
-Available once CalDAV ships. The CalDAV calendar feature arrives in a later release; until then there is nothing to connect.
+In their own account settings (Settings, Account, App passwords) a person can create an "app password" with a label (for example "Phone calendar"). The password is shown once, so they must copy it right away. A calendar app uses their user name and this app password instead of the real password. The person can delete an app password at any time; the calendar app then loses access. App passwords are dropped when an administrator changes the person's role or disables them.
 
-The screen is already prepared. In their own account settings a person can create an "app password" with a label (for example "Phone calendar"). The password is shown once, so they must copy it right away. A calendar app uses their user name and this app password instead of the real password. The person can delete an app password at any time; the calendar app then loses access. App passwords are dropped when an administrator changes the person's role or disables them.
-
-Steps for the phone calendar, once CalDAV ships, will be added here.
+How to connect Apple Calendar, DAVx5 and Thunderbird is in `calendar-sync.md`.

@@ -22,6 +22,14 @@ afterEach(() => {
 });
 
 describe('top bar', () => {
+  it('uses theme icons instead of emoji for the bell and account buttons', () => {
+    signIn({ name: 'Alice' });
+    const { container } = render(TopBar, { props: { engine: { setPolicy: vi.fn() } } });
+    expect(container.querySelector('[data-icon="bell"]')).not.toBeNull();
+    expect(container.querySelector('[data-icon="user"]')).not.toBeNull();
+    expect(container.textContent).not.toMatch(/🔔|👤|🌅/u);
+  });
+
   it('sets the document title and shows the user menu with aria-expanded', async () => {
     signIn({ name: 'Alice' });
     const user = userEvent.setup();
@@ -47,6 +55,20 @@ describe('top bar', () => {
     await waitFor(() => expect(document.activeElement).toBe(menu));
   });
 
+  it('tabbing out of the user menu closes it', async () => {
+    signIn();
+    const user = userEvent.setup();
+    render(TopBar, { props: { engine: { setPolicy: vi.fn() } } });
+    const menu = screen.getByRole('button', { name: /Account menu/ });
+    await user.click(menu);
+    expect(menu.getAttribute('aria-expanded')).toBe('true');
+    await user.tab(); // Settings
+    await user.tab(); // Sign out
+    expect(menu.getAttribute('aria-expanded')).toBe('true');
+    await user.tab(); // out of the menu
+    await waitFor(() => expect(menu.getAttribute('aria-expanded')).toBe('false'));
+  });
+
   it('sign out ends the session', async () => {
     signIn();
     server.use(http.post('/api/auth/logout', () => new HttpResponse(null, { status: 204 })));
@@ -55,6 +77,26 @@ describe('top bar', () => {
     await user.click(screen.getByRole('button', { name: /Account menu/ }));
     await user.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(session.status).toBe('signedOut'));
+  });
+
+  it('sign out with a failing request keeps the user signed in, shows an error and leaves no unhandled rejection', async () => {
+    signIn();
+    server.use(http.post('/api/auth/logout', () => HttpResponse.error()));
+    const rejections: unknown[] = [];
+    const onRej = (e: unknown): void => void rejections.push(e);
+    process.on('unhandledRejection', onRej);
+    try {
+      const user = userEvent.setup();
+      render(TopBar, { props: { engine: { setPolicy: vi.fn() } } });
+      await user.click(screen.getByRole('button', { name: /Account menu/ }));
+      await user.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not sign out');
+      expect(session.status).not.toBe('signedOut');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(rejections).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRej);
+    }
   });
 
   it('the mode toggle cycles day, night, system, sun and saves each step', async () => {

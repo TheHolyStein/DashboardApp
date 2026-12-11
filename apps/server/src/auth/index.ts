@@ -178,7 +178,7 @@ export function createAuth(core: CoreSeam, opts: CreateAuthOptions = {}): Auth {
     }),
     requireUser: requireUserFrom,
     levelFor,
-    verifyAppPassword: (header) => appPasswords.verify(header),
+    verifyAppPassword: (header, ip) => appPasswords.verify(header, ip),
     onGrantsChanged: grants.onGrantsChanged,
     listUsers: () => listUsers(core.db),
     loginLimiter,

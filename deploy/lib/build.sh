@@ -36,9 +36,9 @@ build_app() {
   log "auditing production dependencies"
   if ! (cd "$APP_DIR" && run pnpm audit --prod --audit-level high); then
     if [ "$ALLOW_AUDIT" = 1 ]; then
-      warn "pnpm audit reported high-severity findings; continuing because of --allow-audit."
+      warn "pnpm audit failed (high-severity findings, or no network); continuing because of --allow-audit."
     else
-      die "pnpm audit reported high-severity findings. Fix them or re-run with --allow-audit."
+      die "pnpm audit failed: it reported high-severity findings, or could not reach the registry (see its output above). Fix the cause or re-run with --allow-audit."
     fi
   fi
 

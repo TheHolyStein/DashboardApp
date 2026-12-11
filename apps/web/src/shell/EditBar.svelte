@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from '@dash/ui';
+  import { Button, Icon } from '@dash/ui';
   import { t } from '../lib/i18n.js';
   import { pages } from '../lib/pages.svelte.js';
   import { session } from '../lib/session.svelte.js';
@@ -19,7 +19,7 @@
       <Button variant="primary" data-edit onclick={() => (catalogUi.open = true)}>{t('edit.add', 'Add module')}</Button>
       <Button data-focus-fallback onclick={() => pages.setEditing(false)}>{t('edit.done', 'Done')}</Button>
     {:else}
-      <Button aria-label={t('edit.start', 'Edit page')} onclick={() => pages.setEditing(true)}>✎</Button>
+      <Button aria-label={t('edit.start', 'Edit page')} onclick={() => pages.setEditing(true)}><Icon name="edit" /></Button>
     {/if}
   </div>
 {/if}

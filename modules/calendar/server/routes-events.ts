@@ -95,6 +95,25 @@ function scopeKey(scope: Scope, occurrenceStart: string | undefined): string {
   return occurrenceStart;
 }
 
+/** The visible stored row the write applies to; throws a conflict unless `etag` (weak or strong) still matches it. */
+function currentRow(db: ModuleDb, calendarId: string, uid: string, userId: UserId, etag: string): StoredEvent {
+  const rows = visibleRows(db, calendarId, uid, userId);
+  const first = rows[0]!;
+  if (etag.replace(/^W\//, '') !== first.etag) throw conflict(rows, calendarId);
+  return first;
+}
+
+/**
+ * The scope a write really has and its instance key: a non-recurring event is always written whole, and "this and
+ * later" from the series' first instance is the whole series.
+ */
+function resolveScope(master: ResourceEvent | undefined, requested: Scope, occurrenceStart: string | undefined): { scope: Scope; key: string } {
+  if (!master?.recurring) return { scope: 'all', key: '' };
+  const key = scopeKey(requested, occurrenceStart);
+  if (requested === 'future' && key === firstKey(master)) return { scope: 'all', key };
+  return { scope: requested, key };
+}
+
 export interface WriteResult {
   uid: string;
   etag: string;
@@ -112,15 +131,10 @@ export function updateEvent(
   const { calendarId } = body;
   const input = inputOf(body);
   return db.transaction(() => {
-    const rows = visibleRows(db, calendarId, uid, ctx.userId);
-    const first = rows[0]!;
-    if (body.etag.replace(/^W\//, '') !== first.etag) throw conflict(rows, calendarId);
+    const first = currentRow(db, calendarId, uid, ctx.userId, body.etag);
     const current = first.ics;
     const master = readResource(current).events.find((e) => e.parsed.recurrenceId === '');
-    const recurring = master?.recurring ?? false;
-    let scope: Scope = recurring ? body.scope : 'all';
-    const key = recurring ? scopeKey(scope, body.occurrenceStart) : '';
-    if (scope === 'future' && master && key === firstKey(master)) scope = 'all';
+    const { scope, key } = resolveScope(master, body.scope, body.occurrenceStart);
     const opts = { ifMatch: first.etag, creatorId: first.creator_id, now: ctx.now };
     const changes: EventChange[] = [{ uid, calendarId, kind: 'updated' }];
 
@@ -138,8 +152,7 @@ export function updateEvent(
     let next = toVEvent(input, uid, ctx.now);
     // Overrides stay valid while the series keeps its start, zone and rule (their RECURRENCE-IDs still match).
     const sameTiming =
-      master !== undefined &&
-      recurring &&
+      master?.recurring === true &&
       master.parsed.start === input.start &&
       master.parsed.allDay === input.allDay &&
       master.parsed.timeZone === (input.allDay ? 'floating' : input.timeZone) &&
@@ -159,9 +172,7 @@ export function removeEvent(
 ): EventChange[] {
   const { calendarId } = body;
   return db.transaction(() => {
-    const rows = visibleRows(db, calendarId, uid, ctx.userId);
-    const first = rows[0]!;
-    if (body.etag.replace(/^W\//, '') !== first.etag) throw conflict(rows, calendarId);
+    const first = currentRow(db, calendarId, uid, ctx.userId, body.etag);
     let master: ResourceEvent | undefined;
     try {
       master = readResource(first.ics).events.find((e) => e.parsed.recurrenceId === '');
@@ -169,23 +180,26 @@ export function removeEvent(
       // a row stored before a newer parse check refuses it can still be deleted as a whole
       if (body.scope !== 'all') throw err;
     }
-    const recurring = master?.recurring ?? false;
-    let scope: Scope = recurring ? body.scope : 'all';
-    const key = recurring ? scopeKey(scope, body.occurrenceStart) : '';
-    if (scope === 'future' && master && key === firstKey(master)) scope = 'all';
-    const opts = { ifMatch: first.etag, creatorId: first.creator_id, now: ctx.now };
+    const { scope, key } = resolveScope(master, body.scope, body.occurrenceStart);
     if (scope === 'all') {
       deleteEvent(db, calendarId, uid, { ifMatch: first.etag, now: ctx.now });
       return [{ uid, calendarId, kind: 'deleted' }];
     }
     const next = scope === 'this' ? withExdate(first.ics, key) : truncatedBefore(first.ics, key);
-    upsertEvent(db, calendarId, next, opts);
+    upsertEvent(db, calendarId, next, { ifMatch: first.etag, creatorId: first.creator_id, now: ctx.now });
     return [{ uid, calendarId, kind: 'updated' }];
   });
 }
 
 export function registerEventRoutes(r: ModuleRouter, host: HostServices, afterWrite: AfterWrite): void {
   const db = host.store.db;
+
+  async function remove(uid: string, fields: z.infer<typeof DeleteFields>, user: { id: UserId; level: 'view' | 'edit' }): Promise<undefined> {
+    requireWritable(db, fields.calendarId, user.id, user.level);
+    const changes = removeEvent(db, uid, fields, { userId: user.id, now: host.now() });
+    await afterWrite(host, changes);
+    return undefined;
+  }
 
   r.get('/events', { level: 'view', query: EventsQuery }, async (req) => {
     const hostUsers = await host.users();
@@ -229,22 +243,14 @@ export function registerEventRoutes(r: ModuleRouter, host: HostServices, afterWr
   });
 
   // The client's ModuleApi.delete can send neither a body nor a query: it deletes through this POST instead.
-  r.post('/events/:uid/delete', { level: 'edit', body: DeleteFields }, async (req) => {
-    const uid = req.params['uid'] ?? '';
-    requireWritable(db, req.body.calendarId, req.user.id, req.level);
-    const changes = removeEvent(db, uid, req.body, { userId: req.user.id, now: host.now() });
-    await afterWrite(host, changes);
-    return undefined;
-  });
+  r.post('/events/:uid/delete', { level: 'edit', body: DeleteFields }, (req) =>
+    remove(req.params['uid'] ?? '', req.body, { id: req.user.id, level: req.level }),
+  );
 
   // For other HTTP clients: the fields in the body or the query.
   r.delete('/events/:uid', { level: 'edit', body: DeleteFields.optional(), query: DeleteFields.partial() }, async (req) => {
-    const uid = req.params['uid'] ?? '';
     const parsed = DeleteFields.safeParse(req.body ?? req.query);
     if (!parsed.success) throw new DashError('invalid', 'calendarId and etag are required', parsed.error.issues);
-    requireWritable(db, parsed.data.calendarId, req.user.id, req.level);
-    const changes = removeEvent(db, uid, parsed.data, { userId: req.user.id, now: host.now() });
-    await afterWrite(host, changes);
-    return undefined;
+    return remove(req.params['uid'] ?? '', parsed.data, { id: req.user.id, level: req.level });
   });
 }

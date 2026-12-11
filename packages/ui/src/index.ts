@@ -13,6 +13,7 @@ export { default as Chart } from './Chart.svelte';
 export { downsample } from './chart.js';
 export type { ChartKind, ChartSeries } from './chart.js';
 export { formatRelative } from './relative.js';
+export { scrollFocus } from './scroll-focus.js';
 export { serial } from './serial.js';
 export { T_KEY, ICONS_KEY, identityT } from './context.js';
 export type { IconSource } from './context.js';

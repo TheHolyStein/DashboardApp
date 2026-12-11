@@ -223,5 +223,14 @@ export function clientIp(request: Pick<FastifyRequest, 'socket' | 'headers'>): s
   const header = request.headers['x-forwarded-for'];
   const raw = Array.isArray(header) ? header.join(',') : header;
   const last = raw?.split(',').at(-1)?.trim();
-  return last && isIP(last) !== 0 ? last : peer;
+  const ip = last ? stripPort(last) : undefined;
+  return ip && isIP(ip) !== 0 ? ip : peer;
+}
+
+/** `[v6]:port` -> `v6`, `[v6]` -> `v6`, `v4:port` -> `v4`; anything else unchanged. */
+function stripPort(s: string): string {
+  const bracket = /^\[([^\]]+)\](?::\d+)?$/.exec(s);
+  if (bracket) return bracket[1] as string;
+  const v4 = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/.exec(s);
+  return v4 ? (v4[1] as string) : s;
 }

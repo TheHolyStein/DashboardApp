@@ -54,7 +54,7 @@
       {#if !data.online}
         <p>{t('m.network.since', 'Offline since')} <span data-value>{formatDate(data.since, locale, timeZone, { dateStyle: 'medium', timeStyle: 'short' })}</span></p>
       {/if}
-      {#if data.devices.unknown > 0}<p class="unknown"><span data-value>{data.devices.unknown}</span> {t('m.network.unknownDevices', 'unknown devices')}</p>{/if}
+      {#if data.devices.unknown > 0}<p class="unknown"><span data-value>{data.devices.unknown}</span> {data.devices.unknown === 1 ? t('m.network.unknownDevice', 'unknown device') : t('m.network.unknownDevices', 'unknown devices')}</p>{/if}
       {#if data.down !== null && data.up !== null}
         <p>{t('m.network.down', 'Download')} <span data-value>{num(data.down)} Mbit/s</span></p>
         <p>{t('m.network.up', 'Upload')} <span data-value>{num(data.up)} Mbit/s</span></p>

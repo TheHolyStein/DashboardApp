@@ -83,7 +83,7 @@ function checkModulePath(moduleId: string, path: string): string {
   const prefix = `/api/m/${moduleId}/`;
   const full = `/api/m/${moduleId}${path}`;
   const resolved = new URL(full, 'http://localhost').pathname;
-  if (resolved !== full || !(resolved === prefix || resolved.startsWith(prefix)))
+  if (resolved !== full || !resolved.startsWith(prefix))
     throw new DashError('invalid', `Invalid module API path: ${path}`);
   return path;
 }

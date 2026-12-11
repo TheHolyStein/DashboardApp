@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { clientIp } from '../../src/auth/ratelimit.ts';
 import { makeAuthEnv, PASSWORD, type AuthEnv } from './env.ts';
 
 let env: AuthEnv | undefined;
@@ -258,26 +259,38 @@ describe('login rate limiting', () => {
     });
   });
 
-describe('release', () => {
-  it('refunds only its own reservation and never unlocks a key locked by another request', async () => {
-    const { env: e } = await setup();
-    const lim = e.auth.loginLimiter;
-    const count = () => (e.db.prepare("SELECT count FROM login_attempts WHERE key = 'user:rel'").get() as { count: number }).count;
-    const mine = lim.reserve(['user:rel']);
-    if (!mine.allowed) throw new Error('unexpected');
-    lim.reserve(['user:rel']);
-    lim.reserve(['user:rel']);
-    expect(count()).toBe(3);
-    lim.release(mine.ticket);
-    expect(count()).toBe(2);
-    // Two more reservations by other requests: the 5th counted attempt locks the key.
-    const mine2 = lim.reserve(['user:rel']);
-    if (!mine2.allowed) throw new Error('unexpected');
-    lim.reserve(['user:rel']);
-    lim.reserve(['user:rel']);
-    expect(lim.check(['user:rel']).allowed).toBe(false);
-    lim.release(mine2.ticket);
-    expect(lim.check(['user:rel']).allowed).toBe(false);
+  describe('release', () => {
+    it('refunds only its own reservation and never unlocks a key locked by another request', async () => {
+      const { env: e } = await setup();
+      const lim = e.auth.loginLimiter;
+      const count = () => (e.db.prepare("SELECT count FROM login_attempts WHERE key = 'user:rel'").get() as { count: number }).count;
+      const mine = lim.reserve(['user:rel']);
+      if (!mine.allowed) throw new Error('unexpected');
+      lim.reserve(['user:rel']);
+      lim.reserve(['user:rel']);
+      expect(count()).toBe(3);
+      lim.release(mine.ticket);
+      expect(count()).toBe(2);
+      // Two more reservations by other requests: the 5th counted attempt locks the key.
+      const mine2 = lim.reserve(['user:rel']);
+      if (!mine2.allowed) throw new Error('unexpected');
+      lim.reserve(['user:rel']);
+      lim.reserve(['user:rel']);
+      expect(lim.check(['user:rel']).allowed).toBe(false);
+      lim.release(mine2.ticket);
+      expect(lim.check(['user:rel']).allowed).toBe(false);
+    });
   });
 });
+
+describe('clientIp', () => {
+  const via = (xff: string): string =>
+    clientIp({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-for': xff } } as never);
+  it('parses bracketed and port-suffixed forwarded addresses', () => {
+    expect(via('9.9.9.9, [2001:db8::1]:5555')).toBe('2001:db8::1');
+    expect(via('[2001:db8::1]')).toBe('2001:db8::1');
+    expect(via('203.0.113.7:4242')).toBe('203.0.113.7');
+    expect(via('203.0.113.7')).toBe('203.0.113.7');
+    expect(via('not-an-ip')).toBe('127.0.0.1');
+  });
 });
