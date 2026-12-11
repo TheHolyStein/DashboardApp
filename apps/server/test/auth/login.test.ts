@@ -307,6 +307,11 @@ describe('createUser', () => {
     const second = String(res.headers['set-cookie']).split(';')[0];
     expect(second).toMatch(/^dash_sid=/);
     expect(second).not.toBe(first.cookie);
+    // the pre-existing session is dropped, not left valid
+    const old = await env.app.inject({ method: 'GET', url: '/api/me', headers: { cookie: first.cookie } });
+    expect(old.statusCode).toBe(401);
+    const fresh = await env.app.inject({ method: 'GET', url: '/api/me', headers: { cookie: second } });
+    expect(fresh.statusCode).toBe(200);
   });
 
   it('exercises the login hook points with the typed name, ip and result', async () => {

@@ -15,6 +15,9 @@ import { ARGON2_PARAMS } from './users.js';
 export const MAX_APP_PASSWORDS = 10;
 const CACHE_MS = 10 * 60_000;
 const TOUCH_MS = 60_000;
+/** Coarse global cap on argon2 work for unknown names/passwords: rotating names dodge the per-name key. */
+const UNKNOWN_WINDOW_MS = 60_000;
+const UNKNOWN_MAX = 30;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const LENGTH = 24;
 
@@ -84,6 +87,16 @@ export function createAppPasswords(deps: AppPasswordsDeps): AppPasswords {
     });
   const cache = new Map<string, Cached>();
   let dummy = '';
+  let unknownWindowStart = 0;
+  let unknownCount = 0;
+  /** False once UNKNOWN_MAX unknown-name attempts happened in the current window. */
+  const unknownBudget = (t: number): boolean => {
+    if (t - unknownWindowStart >= UNKNOWN_WINDOW_MS) {
+      unknownWindowStart = t;
+      unknownCount = 0;
+    }
+    return unknownCount++ < UNKNOWN_MAX;
+  };
   const failKey = (name: string): string => `app:${name.trim().toLowerCase().slice(0, 64)}`;
 
   const selectUser = db.prepare('SELECT id, name, handle, role FROM users WHERE name = ? AND disabled = 0');
@@ -114,6 +127,8 @@ export function createAppPasswords(deps: AppPasswordsDeps): AppPasswords {
         ? (selectRow.get(user.id, password.slice(0, 8)) as { id: string; hash: string; last_used_at: string | null } | undefined)
         : undefined;
       if (!user || !row) {
+        // Over budget: refuse without argon2 and without a limiter row (no event-loop block, no table growth).
+        if (!unknownBudget(now().getTime())) return null;
         verifyHash(dummy || (dummy = hashSync('dummy-app-password-for-timing', ARGON2_PARAMS)), password);
         return fail();
       }

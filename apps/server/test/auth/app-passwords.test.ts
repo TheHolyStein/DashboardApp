@@ -158,4 +158,48 @@ describe('app passwords', () => {
     e.clock.now = new Date(e.clock.now.getTime() + 16 * 60_000);
     expect(e.auth.verifyAppPassword(basic('Alice', password))).not.toBeNull();
   });
+  it('caps argon2 work for rotating unknown names and recovers next window', async () => {
+    const { e, password, counter } = await setup();
+    const valid = password.replaceAll('-', '');
+    for (let i = 0; i < 30; i++) expect(e.auth.verifyAppPassword(basic(`ghost${i}`, valid))).toBeNull();
+    expect(counter.n).toBe(30);
+    const rows = (e.db.prepare('SELECT COUNT(*) AS n FROM login_attempts').get() as { n: number }).n;
+    expect(e.auth.verifyAppPassword(basic('ghost-x', valid))).toBeNull();
+    expect(counter.n).toBe(30);
+    expect((e.db.prepare('SELECT COUNT(*) AS n FROM login_attempts').get() as { n: number }).n).toBe(rows);
+    expect(e.auth.verifyAppPassword(basic('Alice', password))).not.toBeNull();
+    e.clock.now = new Date(e.clock.now.getTime() + 61_000);
+    e.auth.verifyAppPassword(basic('ghost-y', valid));
+    expect(counter.n).toBeGreaterThan(31);
+  });
+
+  it('cache is evicted on role change, deletion and wrong password for the same row', async () => {
+    const { e, user, s, id, password, counter } = await setup();
+    const ok = (): boolean => e.auth.verifyAppPassword(basic('Alice', password)) !== null;
+    expect(ok()).toBe(true);
+    const n1 = counter.n;
+    expect(ok()).toBe(true);
+    expect(counter.n).toBe(n1); // cached
+    // wrong password for the same row drops the cache entry: next right one re-verifies
+    const wrong = `${password.replaceAll('-', '').slice(0, 8)}${'A'.repeat(16)}`;
+    expect(e.auth.verifyAppPassword(basic('Alice', wrong))).toBeNull();
+    const n2 = counter.n;
+    expect(ok()).toBe(true);
+    expect(counter.n).toBeGreaterThan(n2);
+    // role change drops it
+    await e.addUser('Root', 'admin');
+    const root = await e.login('Root');
+    const patch = await e.app.inject({
+      method: 'PATCH', url: `/api/admin/users/${user.id}`,
+      headers: { cookie: root.cookie, 'x-csrf': root.csrf, ...json }, payload: { role: 'admin' },
+    });
+    expect(patch.statusCode).toBe(200);
+    const n3 = counter.n;
+    expect(ok()).toBe(true);
+    expect(counter.n).toBeGreaterThan(n3);
+    // deleting the app password stops it even though cached
+    const del = await e.app.inject({ method: 'DELETE', url: `/api/me/app-passwords/${id}`, headers: { cookie: s.cookie, 'x-csrf': s.csrf } });
+    expect(del.statusCode).toBe(204);
+    expect(ok()).toBe(false);
+  });
 });

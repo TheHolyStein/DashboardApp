@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import { z } from 'zod';
-import { DashError, type ModuleId, type PermissionLevel } from '@dash/contract';
+import { DashError, MeDto, type ModuleId, type PermissionLevel } from '@dash/contract';
 import type { CoreSeam, SessionUser } from '../seams.js';
 import { parseWith, requireCsrf } from '../core/csrf.js';
 import { registerAdminRoutes, type AuthRouteCtx } from './admin.js';
@@ -35,13 +35,7 @@ declare module 'fastify' {
 }
 
 /** What `GET /api/me` and the login response return (the contract's `MeDto`). */
-export interface Me extends SessionUser {
-  grants: Record<string, PermissionLevel>;
-  csrf: string;
-  /** TOTP state `enabled` or `unreadable` (fail closed); a pending set-up is not enabled. */
-  totpEnabled: boolean;
-  prefs: UserRow['prefs'];
-}
+export type Me = z.infer<typeof MeDto>;
 
 export interface LoginContext {
   /** The name as typed (not truncated). */
@@ -181,6 +175,9 @@ export function createAuthPlugin(opts: AuthPluginOpts): FastifyPluginAsync {
         throw new DashError('unauthenticated', UNAUTH_MESSAGE);
       }
 
+      // Session fixation: a session presented with the login request must not survive it.
+      const oldSid = readSidCookie(req.headers.cookie);
+      if (oldSid) deleteSession(db, hashSid(oldSid));
       const ua = req.headers['user-agent'];
       const { sid, csrf } = createSession(db, user.id, now(), { ua: typeof ua === 'string' ? ua : undefined, ip });
       core.audit({ userId: user.id, action: 'auth.login.success', ip });

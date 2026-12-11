@@ -31,7 +31,7 @@ async function adminEnv() {
 
 describe('admin users', () => {
   it('lists users without hashes or secrets and rejects members and missing CSRF with 403', async () => {
-    const { e, s } = await adminEnv();
+    const { e, s, admin } = await adminEnv();
     await e.addUser('Mia');
     const list = await call(e, s, 'GET', '/api/admin/users');
     expect(list.statusCode).toBe(200);
@@ -43,6 +43,8 @@ describe('admin users', () => {
     const member = await e.login('Mia');
     expect((await call(e, member, 'GET', '/api/admin/users')).statusCode).toBe(403);
     expect((await call(e, member, 'POST', '/api/admin/users', { name: 'X', password: PASSWORD, role: 'member' })).statusCode).toBe(403);
+    expect((await call(e, member, 'PATCH', `/api/admin/users/${admin.id}`, { resetTotp: true })).statusCode).toBe(403);
+    expect((await call(e, member, 'PATCH', `/api/admin/users/${admin.id}`, { role: 'member' })).statusCode).toBe(403);
     const noCsrf = await call(e, null, 'POST', '/api/admin/users', { name: 'Zed', password: PASSWORD, role: 'member' }, { cookie: s.cookie });
     expect(noCsrf.statusCode).toBe(403);
     expect((await call(e, null, 'GET', '/api/admin/users')).statusCode).toBe(401);

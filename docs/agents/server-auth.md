@@ -80,7 +80,7 @@ Server secret key via `loadSecretKey(core.config)` (`core/secrets.ts`, `config.s
 1. Content-Type must be application/json. `preCheck`: `loginLimiter.reserve([ip:<ip>, user:<name>])` counts the attempt BEFORE password work; locked -> 429.
 2. Find user (trimmed name, case-insensitive); disabled/unknown -> verify against a dummy argon2 hash (timing equalisation).
 3. `onResult`: if password ok and TOTP enabled -> unreadable secret = fail closed; no code -> `release` ticket + 422 totpRequired; wrong/replayed code -> generic 401. Then `recordSuccess` (clears `user:` key, refunds ip count; refuses if locked meanwhile).
-4. `createSession` (32-byte random sid, cookie value only; DB stores sha256), audit, `Set-Cookie`, return `Me`.
+4. A session cookie presented with the login request is deleted (fixation), then `createSession` (32-byte random sid, cookie value only; DB stores sha256), audit, `Set-Cookie`, return `Me`.
 
 ### Effective level (`grants.ts resolve`)
 role null (unknown/disabled user) or module unknown -> `none`; admin -> `edit`; member -> stored row clamped to module `manifest.levels` (edit falls back to view if module lacks edit; view on edit-only module -> none).
@@ -97,9 +97,9 @@ role null (unknown/disabled user) or module unknown -> `none`; admin -> `edit`; 
 - `levelFor` fails closed when `opts.modules` missing; `compose.ts` passes only non-failed modules.
 - Login failures never distinguish unknown user / bad pw / bad TOTP / disabled. Name limiter key truncated to 64 chars, lowercase.
 - Limiter: 5 failures in 15 min window locks key 15 min * 2^level (cap 24h); level decays after 24h; keys `ip:`, `user:`, `user:#pw-<id>` (own-password checks), `app:<name>` (app-password failures). Counted-before-verify; always `release`/`recordSuccess` the ticket.
-- `clientIp`: socket peer, but if peer is loopback (Caddy) use the LAST `X-Forwarded-For` entry if valid IP. Server binds 127.0.0.1 only, so effectively always via Caddy; Caddy replaces XFF with `{remote_host}`.
+- `clientIp`: socket peer, but if peer is loopback (Caddy) use the LAST `X-Forwarded-For` entry if valid IP (`[v6]:port` and `v4:port` forms are stripped). Server binds 127.0.0.1 only, so effectively always via Caddy; Caddy replaces XFF with `{remote_host}`.
 - TOTP secret stored as `pending:`/`active:` + base32, encrypted; state `unreadable` counts as enabled (fail closed); admin `resetTotp` is the recovery. Replay blocked via `totp_last_step`. Enabling needs a matching code.
-- App passwords: 24 base32 chars (selector = first 8), argon2 hash, sync verify with 10-min in-memory digest cache (`dropUser` on role/disable/delete), `last_used_at` touched per 60s. Basic username = user name. Only valid on `rootMounts` with `auth:'appPassword'`; never works for `/api` session routes.
+- App passwords: 24 base32 chars (selector = first 8), argon2 hash, sync verify with 10-min in-memory digest cache, global cap of 30 unknown-name attempts/min (over cap: null, no argon2, no limiter row) (`dropUser` on role/disable/delete), `last_used_at` touched per 60s. Basic username = user name. Only valid on `rootMounts` with `auth:'appPassword'`; never works for `/api` session routes.
 - Passwords: min 12, max 256 (admin create/patch body allows up to 1024 at zod then `validatePassword` rejects >256). argon2id 19456 KiB, t=2, p=1 (`@node-rs/argon2`).
 - Use `host.now()`-style injected `now` everywhere; do not call `Date.now()`. IDs via `uuidv7(now)`.
 - `/api/auth/login` requires JSON Content-Type to defeat simple cross-site form posts.
