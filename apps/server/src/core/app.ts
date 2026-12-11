@@ -55,7 +55,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   'Permissions-Policy': 'geolocation=(), camera=(), microphone=()',
 };
 
-const DEFAULT_LOGGER = {
+export const DEFAULT_LOGGER = {
   level: 'info',
   redact: {
     paths: [
