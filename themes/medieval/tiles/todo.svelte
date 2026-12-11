@@ -56,6 +56,7 @@
   const canEdit = $derived(level === 'edit' && isOwner && (snap?.canEdit ?? true));
   const listLabel = (l: ListId): string =>
     ({
+      day: () => t('m.todo.list.day', 'Day'),
       week: () => t('m.todo.list.week', 'Week'),
       month: () => t('m.todo.list.month', 'Month'),
       deadline: () => t('m.todo.list.deadline', 'Deadline'),

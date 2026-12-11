@@ -204,7 +204,9 @@ export function createAuthPlugin(opts: AuthPluginOpts): FastifyPluginAsync {
     // Household member names (id and name only) for owner pickers; any signed-in user.
     app.get('/api/users', (req) => {
       requireUserFrom(req);
-      return listUsers(db).map((u) => ({ id: u.id, name: u.name }));
+      return listUsers(db)
+        .map((u) => ({ id: u.id, name: u.name }))
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     });
 
     app.patch('/api/me/prefs', (req) => {

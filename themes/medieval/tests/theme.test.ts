@@ -30,7 +30,7 @@ test('speaks like a chronicler', () => {
   expect(['calendar', 'todo', 'weather', 'clock', 'network', 'nas', 'notifications', 'briefing'].map((id) => en[`module.${id}.name`])).toEqual([
     'Chronicle', 'Quests', 'Heavens', 'Horologe', 'Messengers', 'Treasury', 'Heralds', 'Hear ye',
   ]);
-  expect(['week', 'month', 'deadline', 'shopping', 'chores'].map((l) => en[`m.todo.list.${l}`])).toEqual(['This sennight', 'This moon', 'By decree', 'Market list', 'Duties']);
+  expect(['day', 'week', 'month', 'deadline', 'chores'].map((l) => en[`m.todo.list.${l}`])).toEqual(['This day', 'This sennight', 'This moon', 'By decree', 'Duties']);
   expect(en['topbar.settings']).toBe('Ordinances');
 });
 
