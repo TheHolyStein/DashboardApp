@@ -22,7 +22,9 @@
     "gen": "node tools/gen-registry.ts",
     "new:module": "node tools/new-module.ts",
     "new:theme": "node tools/new-theme.ts",
-    "dev:admin": "node --experimental-transform-types --import ./apps/server/src/auth/register-ts.ts ./apps/server/src/auth/cli.ts user:create --role admin"
+    "dev:admin": "node --experimental-transform-types --import ./apps/server/src/auth/register-ts.ts ./apps/server/src/auth/cli.ts user:create --role admin",
+    "seed:demo": "node --experimental-transform-types --import ./apps/server/src/auth/register-ts.ts tools/seed-demo.ts",
+    "gen:contract-docs": "node tools/gen-contract-docs.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
