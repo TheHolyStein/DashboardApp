@@ -122,11 +122,13 @@ sudo -u dashboard sh -c 'set -a; . /etc/dashboard/env; set +a; exec node /opt/da
 
    Sign in as that user, reset the other user's two-factor, then disable or remove the rescue user.
 
+   This also applies to a user who had only started the two-factor setup (not finished it) when the key was lost: the half-finished secret is unreadable too and blocks that user's login until an administrator resets it.
+
 If you wonder whether you need a copy: yes. Copy the key to a password manager or a USB stick after the first install.
 
 ## User changes made on the command line while the server runs
 
-`user:create` writes straight into the database. The running server keeps some user data in memory, so it may not see the new user. Restart the service:
+Command-line changes (`user:create` is the only user command) write straight into the database. The running server caches user data (roles, enabled state, sessions) and does not watch the database for outside changes, so it may not see them until the service restarts. Restart the service:
 
 ```
 sudo systemctl restart dashboard.service

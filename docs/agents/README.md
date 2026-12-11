@@ -58,7 +58,6 @@ Rules that apply everywhere: root `CLAUDE.md` (constraints, ownership table, com
 
 ## Known gaps (code vs. stated rules)
 - `CLAUDE.md` says `pnpm check` includes a bundle budget; root `check` is only `lint && typecheck && test`, and no budget script exists.
-- `apps/server/src/core/auth-stub.ts` is unreferenced (dead).
 - `modules/network/README.md` says "no raw sockets", but `sys.ts` opens a TCP connect to the gateway.
 - `modules/todo/README.md` says snapshots include the owner's private items; `server/snapshot.ts` sends shared items only.
 - No `docs/contract-changes/` entry for contract v5.

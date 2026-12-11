@@ -18,7 +18,6 @@ Users, cookie sessions, roles, per-module view/edit grants, login rate limiting,
 | schema.ts | Drizzle docs of tables (SQL is `apps/server/drizzle/0003/0004/0005`) |
 | cli.ts | `user:create`; also dispatches `doctor`, `backup`, `launcher:render` |
 | register-ts.ts | Node loader hook mapping `./x.js` to `./x.ts` for `pnpm cli` |
-| ../core/auth-stub.ts | `createAuthStub()` placeholder AuthSeam; NOT referenced anywhere (dead) |
 | test/auth/ (apps/server/test/auth) | vitest: login, admin, grants, totp, ratelimit, app-passwords, env.ts helper |
 
 ## Interfaces
@@ -99,7 +98,7 @@ role null (unknown/disabled user) or module unknown -> `none`; admin -> `edit`; 
 - Limiter: 5 failures in 15 min window locks key 15 min * 2^level (cap 24h); level decays after 24h; keys `ip:`, `user:`, `user:#pw-<id>` (own-password checks), `app:<name>` (app-password failures). Counted-before-verify; always `release`/`recordSuccess` the ticket.
 - `clientIp`: socket peer, but if peer is loopback (Caddy) use the LAST `X-Forwarded-For` entry if valid IP (`[v6]:port` and `v4:port` forms are stripped). Server binds 127.0.0.1 only, so effectively always via Caddy; Caddy replaces XFF with `{remote_host}`.
 - TOTP secret stored as `pending:`/`active:` + base32, encrypted; state `unreadable` counts as enabled (fail closed); admin `resetTotp` is the recovery. Replay blocked via `totp_last_step`. Enabling needs a matching code.
-- App passwords: 24 base32 chars (selector = first 8), argon2 hash, sync verify with 10-min in-memory digest cache, global cap of 30 unknown-name attempts/min (over cap: null, no argon2, no limiter row) (`dropUser` on role/disable/delete), `last_used_at` touched per 60s. Basic username = user name. Only valid on `rootMounts` with `auth:'appPassword'`; never works for `/api` session routes.
+- App passwords: 24 base32 chars (selector = first 8), argon2 hash, sync verify with 10-min in-memory digest cache, global cap of 30 unknown-name attempts/min (over cap: null, no argon2, no limiter row; applies only to unknown names or selectors, a known user with the right app password is never refused by it) (`dropUser` on role/disable/delete), `last_used_at` touched per 60s. Basic username = user name. Only valid on `rootMounts` with `auth:'appPassword'`; never works for `/api` session routes.
 - Passwords: min 12, max 256 (admin create/patch body allows up to 1024 at zod then `validatePassword` rejects >256). argon2id 19456 KiB, t=2, p=1 (`@node-rs/argon2`).
 - Use `host.now()`-style injected `now` everywhere; do not call `Date.now()`. IDs via `uuidv7(now)`.
 - `/api/auth/login` requires JSON Content-Type to defeat simple cross-site form posts.
