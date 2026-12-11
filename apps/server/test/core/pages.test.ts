@@ -138,6 +138,20 @@ describe('instances', () => {
     expect((await env.call('PATCH', `/api/instances/${ok.json.id}`, 'alice', { settings: { city: 5 } })).status).toBe(422);
   });
 
+  it('PATCH ignores a pageId in the body and bounds y and mobileOrder', async () => {
+    env = await makeEnv();
+    const mine = await page('alice');
+    const theirs = await page('bob');
+    const r = await place('alice', mine.id, 'demo');
+    const res = await env.call('PATCH', `/api/instances/${r.json.id}`, 'alice', { pageId: theirs.id, layout: { y: 2 } });
+    expect(res.status).toBe(200);
+    expect(res.json.pageId).toBe(mine.id);
+    expect(env.db.prepare('SELECT page_id FROM instances WHERE id = ?').pluck().get(r.json.id)).toBe(mine.id);
+    expect((await env.call('PATCH', `/api/instances/${r.json.id}`, 'alice', { layout: { y: 10_001 } })).status).toBe(422);
+    expect((await env.call('PATCH', `/api/instances/${r.json.id}`, 'alice', { mobileOrder: -1 })).status).toBe(422);
+    expect((await env.call('PATCH', `/api/instances/${r.json.id}`, 'alice', { mobileOrder: 10_001 })).status).toBe(422);
+  });
+
   it('second instance of single-instance module → 409', async () => {
     env = await makeEnv();
     const a = await page('alice');

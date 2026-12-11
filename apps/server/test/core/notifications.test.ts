@@ -220,6 +220,15 @@ describe('notifications', () => {
     expect((await env.call('GET', '/api/notifications', null)).status).toBe(401);
   });
 
+  it('POST /api/notifications/read with another user\'s ids changes nothing for them', async () => {
+    env = await makeEnv();
+    env.notifications.notify('demo', { level: 'info', title: 'x', userIds: ['alice', 'bob'] });
+    const bobs = (await env.call('GET', '/api/notifications', 'bob')).json.map((n: any) => n.id);
+    expect((await env.call('POST', '/api/notifications/read', 'alice', { ids: bobs })).status).toBe(204);
+    expect(await env.notifications.api.unreadCount('bob')).toBe(1);
+    expect(await env.notifications.api.unreadCount('alice')).toBe(1);
+  });
+
   it('purgeOldNotifications deletes rows older than 30 days', async () => {
     env = await makeEnv();
     env.notifications.notify('demo', { level: 'info', title: 'old', userIds: ['alice'] });

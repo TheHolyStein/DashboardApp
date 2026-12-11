@@ -151,9 +151,12 @@ export function sendLayout(deps: Pick<CoreRouteDeps, 'stream' | 'auth'>, page: P
   for (const uid of pageAudience(deps, page)) deps.stream.sendToUser(uid, { type: 'layout', pageId: page.id });
 }
 
+/** Upper bound for a tile's row and mobile position: far beyond any real page, keeps stored values sane. */
+const MAX_POSITION = 10_000;
+
 const PartialLayout = z.object({
   x: z.number().int().optional(),
-  y: z.number().int().optional(),
+  y: z.number().int().max(MAX_POSITION).optional(),
   w: z.number().int().optional(),
   h: z.number().int().optional(),
 });
@@ -167,7 +170,7 @@ const CreateBody = z.object({
 const PatchBody = z.object({
   settings: z.unknown().optional(),
   layout: PartialLayout.optional(),
-  mobileOrder: z.number().int().optional(),
+  mobileOrder: z.number().int().min(0).max(MAX_POSITION).optional(),
 });
 
 function toModuleInstance(row: InstanceRow, ownerId: string): ModuleInstance {
