@@ -60,7 +60,7 @@ export interface AppPasswordsDeps {
 export interface AppPasswords {
   /** Computes the dummy hash; await during plugin registration. */
   init(): Promise<void>;
-  verify(basicAuthHeader: string | undefined): SessionUser | null;
+  verify(basicAuthHeader: string | undefined, clientIp?: string): SessionUser | null;
   create(userId: UserId, label: string): Promise<{ id: string; label: string; password: string }>;
   /** Deletes an app password of that user; false when it does not exist. */
   remove(userId: UserId, id: string): boolean;
@@ -97,7 +97,8 @@ export function createAppPasswords(deps: AppPasswordsDeps): AppPasswords {
     }
     return unknownCount++ < UNKNOWN_MAX;
   };
-  const failKey = (name: string): string => `app:${name.trim().toLowerCase().slice(0, 64)}`;
+  /** Keyed on (name, client IP): a peer's bad guesses must not lock the real user out from their own IP. */
+  const failKey = (name: string, ip: string): string => `app:${name.trim().toLowerCase().slice(0, 64)}@${ip}`;
 
   const selectUser = db.prepare('SELECT id, name, handle, role FROM users WHERE name = ? AND disabled = 0');
   const selectRow = db.prepare(
@@ -108,13 +109,13 @@ export function createAppPasswords(deps: AppPasswordsDeps): AppPasswords {
     async init() {
       dummy = await hash('dummy-app-password-for-timing', ARGON2_PARAMS);
     },
-    verify(header) {
+    verify(header, ip = 'unknown') {
       if (!header?.startsWith('Basic ')) return null;
       const decoded = Buffer.from(header.slice(6).trim(), 'base64').toString('utf8');
       const colon = decoded.indexOf(':');
       if (colon <= 0) return null;
       const name = decoded.slice(0, colon);
-      const key = failKey(name);
+      const key = failKey(name, ip);
       if (!limiter.check([key]).allowed) return null;
       const fail = (): null => {
         limiter.recordFailure([key]);

@@ -142,6 +142,45 @@ export default tseslint.config(
     },
   },
   {
+    // F-2: modules reach the network only through host.http (SSRF guard) and never spawn processes.
+    files: ['modules/**/*.ts', 'modules/**/*.svelte'],
+    ignores: ['modules/*/tests/**'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) => ({
+          name,
+          message: 'use host.http.fetch (guarded outbound client)',
+        })),
+      ],
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                'http', 'https', 'http2', 'tls', 'dgram', 'net', 'child_process', 'worker_threads', 'vm', 'undici',
+                'node:http', 'node:https', 'node:http2', 'node:tls', 'node:dgram', 'node:net',
+                'node:child_process', 'node:worker_threads', 'node:vm',
+              ],
+              message: 'modules use host.http.fetch; raw network and process APIs are not allowed',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Reviewed exceptions: gateway/DNS probe, LAN scan helper and its unix-socket client.
+    files: [
+      'modules/network/server/sys.ts',
+      'modules/network/server/netscan-client.ts',
+      'modules/network/helper/**/*.ts',
+      'modules/wled/server/netscan.ts',
+    ],
+    rules: { 'no-restricted-imports': 'off' },
+  },
+  {
     files: ['modules/*/server/**/*.ts'],
     rules: {
       'no-restricted-syntax': [

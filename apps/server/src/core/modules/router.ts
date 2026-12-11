@@ -15,6 +15,7 @@ import type { LoadedModule } from './deps.js';
 import { requireCsrf } from '../csrf.js';
 import { canSeePage } from '../visibility.js';
 import { ROOT_MOUNT_ALLOW } from './loader.js';
+import { clientIp } from '../../auth/ratelimit.js';
 
 type RawHandler = Parameters<ModuleRouter['raw']>[1];
 
@@ -161,7 +162,7 @@ export function mountModule(app: FastifyInstance, mod: LoadedModule, auth: AuthS
       const handler = async (request: FastifyRequest, reply: FastifyReply): Promise<FastifyReply> => {
         let user: SessionUser;
         if (mount.auth === 'appPassword') {
-          const u = auth.verifyAppPassword(request.headers.authorization);
+          const u = auth.verifyAppPassword(request.headers.authorization, clientIp(request));
           if (u === null) {
             reply.header('WWW-Authenticate', 'Basic realm="dashboard", charset="UTF-8"');
             throw new DashError('unauthenticated', 'Authentication required');

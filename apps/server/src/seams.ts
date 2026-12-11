@@ -7,7 +7,7 @@ export interface AuthSeam {                                   // implemented by 
   plugin: FastifyPluginAsync;                                 // decorates request.user (or null); handles /api/auth/*, /api/me, /api/admin/users, /api/admin/grants
   requireUser(req: FastifyRequest): SessionUser;              // throws DashError('unauthenticated')
   levelFor(userId: UserId, moduleId: ModuleId): PermissionLevel;
-  verifyAppPassword(basicAuthHeader: string | undefined): SessionUser | null;
+  verifyAppPassword(basicAuthHeader: string | undefined, clientIp?: string): SessionUser | null;
   onGrantsChanged(cb: (userId: UserId, moduleId: ModuleId, level: PermissionLevel) => void): void;
   listUsers(): Array<{ id: UserId; name: string; handle: string; role: 'admin'|'member' }>;
 }

@@ -158,6 +158,15 @@ describe('app passwords', () => {
     e.clock.now = new Date(e.clock.now.getTime() + 16 * 60_000);
     expect(e.auth.verifyAppPassword(basic('Alice', password))).not.toBeNull();
   });
+  it('lockout is per (name, client IP): an attacker IP cannot lock the user out elsewhere', async () => {
+    const { e, password } = await setup();
+    const wrong = `${password.replaceAll('-', '').slice(0, 8)}${'A'.repeat(16)}`;
+    for (let i = 0; i < 5; i++) expect(e.auth.verifyAppPassword(basic('Alice', wrong), '100.64.0.9')).toBeNull();
+    // same IP is locked, even with the right password
+    expect(e.auth.verifyAppPassword(basic('Alice', password), '100.64.0.9')).toBeNull();
+    // the real user from another IP still works
+    expect(e.auth.verifyAppPassword(basic('Alice', password), '100.64.0.5')).not.toBeNull();
+  });
   it('caps argon2 work for rotating unknown names and recovers next window', async () => {
     const { e, password, counter } = await setup();
     const valid = password.replaceAll('-', '');
