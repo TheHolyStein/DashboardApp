@@ -26,7 +26,10 @@ Shared calendars (local + read-only ICS subscriptions), recurring events, remind
 | server/caldav/router.ts | `handleDav`: auth check, method switch, error mapping |
 | server/caldav/paths.ts | `parsePath`, hrefs, `Ctx`/`DavDeps`, `calendarFor`, `listEvents`, `getEvent`, `visibleTo` |
 | server/caldav/{propfind,props,report,sync,resource,xml}.ts | PROPFIND; property values; REPORT (multiget/query); sync-collection; GET/PUT/DELETE; XML parse/build |
-| client/index.ts | `defineClient({manifest, Tile, Detail})` |
+| server `GET /dated` | view route: `host.query('dated.items', range, {as: caller})` -> `{items, failed}` for the page |
+| client/index.ts | `defineClient({manifest, Tile, Detail, page: Page})` |
+| client/Page.svelte | Full page at `?p=calendar`: wraps `Detail` with page extras (users, `call`, `rev`) |
+| client/{Filters,AddMenu}.svelte | Filter by kind (events/todos/meals) and user (incl. "External"); "Add" menu: Event, Todo (day list), Meal (links to recipes planner with the date) |
 | client/Tile.svelte | tile: today + next (snapshot-only), create button |
 | client/Detail.svelte | views switcher, filter, editor/scope/conflict dialogs, drag move/resize |
 | client/{Agenda,Day,Week,Month,TimeGrid,Editor,RepeatPicker}.svelte | views, editor form, repeat picker |
@@ -71,7 +74,7 @@ Shared calendars (local + read-only ICS subscriptions), recurring events, remind
 - Chores calendar never offered over DAV.
 
 ### Bus
-- Publishes (manifest `publishes`): `calendar.event.changed` `{uid, calendarId, kind created|updated|deleted}`; `calendar.event.upcoming` `{uid,title,start,minutesUntil,userIds}` (thresholds 60/30/15/5/0 min inside 120 min window); `calendar.event.started` `{uid,title,start,tags,userIds}`; `calendar.day.summary` `{userId,date,events:[{uid,title,start,end,allDay,tags}]}` (only when changed; empty only clears non-empty); `todo.create.request`, `todo.remove.request`, `wled.apply.request`, `pin.request`, `countdown.request` (derived).
+- Publishes (manifest `publishes`): `calendar.event.changed` `{uid, calendarId, kind created|updated|deleted}`; `calendar.event.upcoming` `{uid,title,start,minutesUntil,userIds}` (thresholds 60/30/15/5/0 min inside 120 min window); `calendar.event.started` `{uid,title,start,tags,userIds}`; `calendar.day.summary` `{userId,date,events:[{uid,title,start,end,allDay,tags}]}` (only when changed; empty only clears non-empty); `basket.add.request`, `basket.remove.request`, `todo.create.request`, `todo.remove.request`, `wled.apply.request`, `pin.request`, `countdown.request` (derived).
 - Subscribes: `todo.day.summary` -> `recordSummary` (chores list only, 60-day retention). Manifest also lists `todo.changed` but no handler.
 - Outbound: `{kind:'publicUrl'}` via `host.http.fetch` (`FETCH`: as text, ttl 3000 s, 5 MB).
 
@@ -95,6 +98,15 @@ Shared calendars (local + read-only ICS subscriptions), recurring events, remind
 - Snapshot `{date, today: OccurrenceLite[], next (<=8), calendars:[{id,name,color}]}` built per instance from the owner's view; private events excluded. Pushed via `createSnapshotPusher` (`Views.pusher`).
 - `OccurrenceDto` fields: uid, calendarId, etag, recurrenceId (null=single), title, displayTitle (bang tokens stripped), description, location, start/end (wall in timeZone; all-day dates, end exclusive), startUtc/endUtc, allDay, timeZone, rrule, seriesStart/End, tags, mentions, color, editable.
 - Client: `Tile`, `Detail` (via `defineClient`). Detail reads `params` (`view`, `date`, event id via `dp.event`; reminder notification url `/?d=<inst>&dp.event=<uid>`). i18n keys `m.calendar.*` (e.g. `scope.*`, `conflict.*`, `saveFailed`, `loadFailed`); notification keys `calendar.reminder.title|in|now`, `calendar.subscription.failed`. Mutating elements carry `data-edit`.
+
+## Full page and dated items
+
+- Manifest: `page { order: 10 }`, `queries: ['dated.items']`, subscribes `query.changed`. Deep links: `?p=calendar&pp.view=day|week|month|agenda&pp.date=YYYY-MM-DD`; Week shows three days under 640 px.
+- `GET /dated?from&to` asks `dated.items` as the caller; the store keeps `dated`/`datedFailed` and the grids draw them among events with `CalendarItem` + `UserChip`. Failed providers show a notice naming them (`module.<id>.name`).
+- Live refetch: `query.changed(dated.items)` -> `host.push(null, {datedChangedAt})` -> Detail refetches on `page.rev`.
+- Ticking: `toggleUrl` of the item is POSTed via `page.call`; the provider (todo) enforces its own permission; optimistic `store.setDone`, then reload.
+- Who added what: events carry `creatorId` on the wire (`GET /events`); items use `createdBy`. User filter: no author counts as External. Month shows compact chips.
+- `#shopping` now publishes `basket.add.request {sourceKey,name,qty:null,unit:null,note:null,createdBy}` / `basket.remove.request` instead of the todo requests.
 
 ## Flow
 
@@ -131,6 +143,7 @@ Shared calendars (local + read-only ICS subscriptions), recurring events, remind
 
 - Run: `pnpm --filter @dash/module-calendar test` (vitest, `vitest.config.ts`); typecheck `pnpm --filter @dash/module-calendar typecheck`.
 - Helpers: `tests/api-helpers.ts` (`setup()` mock host via `createMockHostWithSetup`, fixed `NOW` 2027-01-04 Monday 08:00Z, USERS u1 dani/u2 eli/u3 fay, `as`, `personal`, `share`, `create`, `events`); `tests/helpers.ts` (`fixture(name)`, `stored(ics, uid)` for DB-free `expand`); `tests/caldav/helpers.ts`, `seed.ts`.
+- `tests/dated.test.ts` (query + route), `tests/page.client.test.ts`, `tests/page.live.client.test.svelte.ts` (page, filters, live refetch).
 - `server.test.ts` runs `runServerContractSuite`; `client.test.ts`/`detail.client.test.ts` use module-kit client suite and Detail rendering with `fixtures/tile.json`/`detail.json`.
 - Domain suites: `recurrence*.test.ts` (incl. DST, skip-ahead), `rrule-guard.test.ts`, `ical.test.ts`, `events*.test.ts`, `calendars.test.ts`, `subscriptions.test.ts`, `reminders.test.ts`, `derive.test.ts`, `commands.*.test.ts`, `chores.test.ts`, `debt*.test.ts` (regression cases).
 - `tests/caldav/*`: propfind, report, query-range, sync, resource, write-load, conflict, review1; client request XMLs in `tests/caldav/fixtures/`. Real-device checks (`clients.md`) are not done.

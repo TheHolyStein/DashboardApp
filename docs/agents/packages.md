@@ -12,7 +12,8 @@ Shared platform packages: `@dash/contract` (types, zod schemas, validators), `@d
 | contract/src/server.ts | ModuleServer, ModuleRouter, RouteOptions/Request, JobContext, Migration, BinaryResponse |
 | contract/src/host.ts | HostServices and sub-APIs (http, store, db, secrets, bus, notify) |
 | contract/src/client.ts | ModuleClient, TileProps, DetailProps, SettingsProps, ModuleApi, Translate |
-| contract/src/events.ts | `events` zod catalog, EventName, EventPayload, WeatherCondition, TodoList |
+| contract/src/events.ts | `events` zod catalog, EventName, EventPayload, WeatherCondition, TodoList (day, week, month, deadline, shopping, chores) |
+| contract/src/queries.ts | `queries` catalog (`dated.items`, `shopping.needs`), `DatedItem`, `ShoppingNeed`, QueryName/Args/Result/Ctx/Answer |
 | contract/src/errors.ts | ErrorCode, DashError, HTTP_STATUS |
 | contract/src/api.ts | Core REST/SSE DTO zod schemas (User, Me, Page, Instance, Snapshot, Notification, StreamEvent, ErrorDto) |
 | contract/src/secrets.ts | findSecretFields, isHiddenField, hiddenKeys (zod v4 schema walkers) |
@@ -21,6 +22,7 @@ Shared platform packages: `@dash/contract` (types, zod schemas, validators), `@d
 | contract/test/ | vitest: events, theme, api, manifest; `types.test-d.ts` type tests |
 | packages/module-kit/src/index.ts | Runtime entry (prod-safe): abortable, define, ids, snapshots |
 | module-kit/src/define.ts | defineManifest/defineServer/defineClient/defineTheme |
+| module-kit/src/food/ | `@dash/module-kit/food` entry: units, `parseIngredient`, `scale`, `guessCategory`, `normalizeName`, `mergeNeeds` |
 | module-kit/src/snapshots.ts | createSnapshotPusher (dedupe host.push) |
 | module-kit/src/ids.ts | newId (uuid v7) |
 | module-kit/src/abortable.ts | abortable(signal, promise) |
@@ -48,7 +50,7 @@ package.json exports: kit `.`, `./testing`, `./client`, `./theme`, `./vitest`; u
 ## Interfaces
 
 ### ModuleManifest (contract/manifest.ts)
-Fields: `id` (ID_RE `/^[a-z][a-z0-9-]{1,31}$/`), `name`, `description`, `version` (semver), `icon`, `scope: 'user'|'shared'`, `multiInstance`, `tile {default,min,max: TileSize; staleAfterSec?}`, `settings` (z.object, per instance), `config` (z.object, admin module-wide), `levels: ('view'|'edit')[]`, `jobs: JobSpec[]`, `publishes`/`subscribes: EventName[]`, `outbound: OutboundRule[]`, `rootMounts?: {prefix, auth:'session'|'appPassword'}[]` (core allowlists per id), `secrets?: {name,label}[]`.
+Fields: `id` (ID_RE `/^[a-z][a-z0-9-]{1,31}$/`), `name`, `description`, `version` (semver), `icon`, `scope: 'user'|'shared'`, `multiInstance`, `tile {default,min,max: TileSize; staleAfterSec?}`, `settings` (z.object, per instance), `config` (z.object, admin module-wide), `levels: ('view'|'edit')[]`, `jobs: JobSpec[]`, `publishes`/`subscribes: EventName[]`, `outbound: OutboundRule[]`, `rootMounts?: {prefix, auth:'session'|'appPassword'}[]` (core allowlists per id), `secrets?: {name,label}[]`, `provides?`/`queries?: QueryName[]` (cross-module queries answered / asked), `page?: {order, title, icon}` (full page at `?p=<id>`), `defaultLevel?`.
 - JobSpec: `{name, intervalSec (>=5), mode:'always'|'whenViewed', per:'instance'|'module', timeoutSec? (default 30)}`.
 - OutboundRule: `{kind:'host', host}` (bare hostname, https only) | `{kind:'publicUrl'}` | `{kind:'lanDevice'}`.
 - `validateManifest(m): string[]` (empty = valid) checks: id, semver, tile min<=default<=max and max.w<=12, unique jobs and intervalSec>=5, host rules without `:` or `/`, secret names (SECRET_NAME_RE `/^[A-Za-z][A-Za-z0-9._-]{0,63}$/`, unique), events exist in catalog, settings/config are `z.ZodObject`, `secret` widget forbidden anywhere in `settings`, allowed in `config` only on plain object paths.
@@ -83,13 +85,14 @@ Fields: `id` (ID_RE `/^[a-z][a-z0-9-]{1,31}$/`), `name`, `description`, `version
 `new DashError(code, message, details?)`; `HTTP_STATUS`: unauthenticated 401, forbidden 403, not_found 404, conflict 409, invalid 422, rate_limited 429, upstream 502, internal 500. Wire body: `ErrorDto {error:{code,message,details?}}`.
 
 ### Bus events (contract/events.ts `events`; add a key to add an event)
-`time.sun`, `weather.updated`, `moon.updated`, `calendar.event.changed|upcoming|started`, `calendar.day.summary`, `todo.day.summary`, `notification.created` (core only), `todo.create.request`, `todo.remove.request`, `todo.changed`, `wled.apply.request`, `net.connectivity.changed`, `net.device.unknown`, `device.offline`, `nas.health.changed`, `air.threshold`, `stock.threshold`, `timer.finished`, `focus.phase`, `item.readLater`, `pin.request`, `countdown.request`. Payload shapes: read the zod object in events.ts (also exports `WeatherCondition`, `TodoList`: week|month|deadline|shopping|chores). Modules declare in manifest `publishes`/`subscribes`; unknown names fail validateManifest.
+`time.sun`, `weather.updated`, `moon.updated`, `calendar.event.changed|upcoming|started`, `calendar.day.summary`, `todo.day.summary`, `query.changed`, `basket.add.request`, `basket.remove.request`, `notification.created` (core only), `todo.create.request`, `todo.remove.request`, `todo.changed`, `wled.apply.request`, `net.connectivity.changed`, `net.device.unknown`, `device.offline`, `nas.health.changed`, `air.threshold`, `stock.threshold`, `timer.finished`, `focus.phase`, `item.readLater`, `pin.request`, `countdown.request`. Payload shapes: read the zod object in events.ts (also exports `WeatherCondition`, `TodoList`: day|week|month|deadline|shopping|chores). Modules declare in manifest `publishes`/`subscribes`; unknown names fail validateManifest.
 
 ### Core DTOs (contract/api.ts)
 UserDto, MeDto (grants, csrf, totpEnabled, prefs{theme, modePolicy day|night|system|sun, locale, timeZone}), LayoutDto, InstanceDto, PageDto, SnapshotDto `{instanceId, data, updatedAt|null, stale, offlineSince?}`, NotificationDto, StreamEvent (discriminated on `type`: snapshot | notification | layout{pageId} | revoked{moduleId} | ping{at}), ErrorDto.
 
 ### Client contract (contract/client.ts)
-- ModuleClient `{manifest, Tile, Detail, Settings?, icons?, detail? (false = tile does not open detail)}`.
+- ModuleClient `{manifest, Tile, Detail, Settings?, page?, icons?, detail? (false = tile does not open detail)}`. `PageProps<D>` = full-page props (data from the `m:<id>` snapshot, `level`, `api`, `t`, `locale`, `timeZone`, `params`, `navigate(params)`, `users`).
+- Queries: `ModuleServer.answer?: {[Q]: (ctx: QueryCtx, args, host) => Promise<QueryResult<Q>[]>}`; `HostServices.query(name, args, {as})` -> `QueryAnswer` (`items` with `source`, `failed`). MockHost supports registered fake providers.
 - TileProps: `data|undefined, updatedAt, stale, settings, instanceId, level, size, mode, api, t, locale, timeZone, isOwner, openDetail(params?)`. DetailProps: same minus size/openDetail, plus `params, close`. SettingsProps: `instanceId, value, onChange, api, t, locale, timeZone, isOwner`.
 - ModuleApi: get/post/put/patch/delete bound to `/api/m/<id>/`; sends CSRF + `x-dash-instance`; throws DashError.
 - `Translate = (key, fallback, vars?)`. Use `locale`/`timeZone` props for all Intl; shared page (`isOwner` false): show snapshot read-only, no caller-scoped calls.
@@ -130,6 +133,7 @@ ThemeManifest `{id,name,version,description,css[] (css[0] tokens.css), backgroun
 - `@dash/ui/scene` is a separate entry so the shell does not load it; Chart lazy-loads uPlot. Budgets: module chunk < 60 KB gzip (charts excluded), shell < 150 KB.
 
 ## @dash/ui exports
+- Main (kitchen additions): `ChecklistRow` (checked, label, meta, progress, children, 44 px box), `TagChip`, `TagPicker` (mode `pick|filter`, `oncreate`), `RangePicker` + `resolveRange` (today/thisWeek/nextWeek/thisMonth/custom), `UserChip` (+ `userColor`, `initials`, `USER_PALETTE`), `CalendarItem`, `scrollFocus`.
 - Main: `Tile` (props title, icon?, stale?, offlineSince?, updatedAt?, now?, onSettings?, onOpen?, actions?, children), `TileHeader`, `Pane` (title, onClose, returnFocus?, children; `<dialog>`), `Icon` (name, size=20, label?), `Button` (variant primary|ghost|danger, busy, native attrs), `Field` (label, help?, error?, children snippet gets `{describedBy, invalid}`), `Empty` (text), `Stale` (text?), `Chart` (kind line|area|bar|spark, series[{label, points [t,v|null][]}], unit?, height?, maxPoints=300, ariaLabel?, locale?, timeZone?), `downsample`, types ChartKind/ChartSeries, `formatRelative(date, now, t)`, `serial(fn)`, `T_KEY`, `ICONS_KEY`, `identityT`, type IconSource.
 - Context helpers `useT()`, `useIcons()` in context.ts (not re-exported from main; theme-tiles re-exports `useT`).
 - `@dash/ui/scene`: `Scene` component + kit; `/scene-kit`: `clamp, lerp, rng(seed), mix, litFraction, moonPath, fillMoon, fillSky, glow, wetness, rainField, WEATHERS`, types SceneFrame/SceneSetup/SceneDraw/SceneCreate. Runner caps 30 fps.

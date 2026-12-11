@@ -1,6 +1,6 @@
 # Todo (`modules/todo`)
 
-Household tasks in five lists (week, month, deadline, shopping, chores); repeating chores with rotation; tile + detail; one SQLite table; no network.
+Household tasks in five lists (day, week, month, deadline, chores) with one level of sub-items; repeating chores with rotation; provides `dated.items`; tile + detail; one SQLite table; no network. The old `shopping` list moved to the basket module (see Shopping hand-over).
 
 ## Files
 
@@ -10,15 +10,15 @@ Household tasks in five lists (week, month, deadline, shopping, chores); repeati
 | `server/index.ts` | `createServer()` → default export: setup, routes, jobs, bus handlers, rev/epoch, pushes, summaries |
 | `server/items.ts` | Item model, row mapping, validation, visibility, create/update/complete/reopen/delete/clear/purge |
 | `server/buckets.ts` | Zone helper `makeZone`, `bucketer`, `addInterval`, `endOfIsoWeek`, `endOfMonth`, `endOfLocalDay`, `localDate` |
+| `server/dated.ts` | `dated.items` answer (due items as `kind: 'todo'`, `toggleUrl` `/api/m/todo/items/:id/toggle`) |
 | `server/requests.ts` | Bus request handlers' DB logic: `applyCreateRequest`, `applyRemoveRequest`, `applyReadLater` |
 | `server/snapshot.ts` | `buildSnapshot` (tile push), `buildSummary` (day summary), `sortItems` |
-| `server/migrations.ts` | Migration 1: table `m_todo_items` + index |
+| `server/migrations.ts` | Migration 1: table `m_todo_items` + index; migration 2: `parent_id` + index |
 | `client/Tile.svelte` | Tile: groups, counts, checkboxes, quick-add; owner loads `/items`, others use snapshot |
-| `client/Detail.svelte` | Detail: list tabs, editor, reorder, clear done, store mode entry |
+| `client/Detail.svelte` | Detail: tabs Day/Week/Month/Deadline/Chores, `ChecklistRow` rows with sub-items and progress, editor, reorder, clear done, inline "Tick parent too?" confirm |
 | `client/ItemRow.svelte` | One row (checkbox or mark, icon, title, due, assignee, tools) |
 | `client/ItemEditor.svelte` | New/edit form; emits values only, parent calls API |
 | `client/IconPicker.svelte` | Icon keys + fixed emoji set + custom emoji |
-| `client/StoreMode.svelte` | Full-screen shopping list, big tap targets |
 | `client/model.ts` | `Row`, `newer`, `conflictItem`, `isGone`, `withItem`, `inOrder`, `rowOf`, `parseQuickAdd`, `EditorValues` |
 | `client/format.ts` | `localDay`, `formatDue` (23:59 shows as date only) |
 | `client/minute.svelte.ts` | `useMinute()`: reactive `now` ticking each minute, paused when hidden |
@@ -30,18 +30,19 @@ Household tasks in five lists (week, month, deadline, shopping, chores); repeati
 
 ## Interfaces
 
-**Settings** (`settings`): `lists` TodoList[] (default all 5), `show` `'mine'|'all'` (default `mine`), `hideDone` bool (default true). Shapes the tile snapshot only.
+**Settings** (`settings`): `lists` TodoList[] (default day, week, month, deadline, chores), `show` `'mine'|'all'` (default `mine`), `hideDone` bool (default true). Shapes the tile snapshot only.
 
 **Manifest**: id `todo`, scope `shared`, `multiInstance: true`, tile default 3x4 / min 2x2 / max 6x8, levels `view`,`edit`, `config` empty.
-`publishes`: `todo.changed`, `todo.day.summary`. `subscribes`: `todo.create.request`, `todo.remove.request`, `item.readLater`. `outbound: []`.
+`provides`: `dated.items`. `publishes`: `todo.changed`, `todo.day.summary`, `query.changed`, `basket.add.request`, `basket.remove.request`. `subscribes`: `todo.create.request`, `todo.remove.request`, `item.readLater`. `outbound: []`.
 
 **HTTP routes** (`server/index.ts`, all under module mount):
 
 | Method path | Level | Body/query | Answer |
 |---|---|---|---|
 | GET `/users` | view | | `{id,name,handle}[]` |
+| POST `/items/:id/toggle` | edit | | flips done/open from the current state (no version needed; used by calendar through `toggleUrl`); answers the item |
 | GET `/items` | view | `?list`, `?show=mine\|all` | `ItemList` |
-| POST `/items` | edit | `NewBody`: list, title, icon, note, qty, due, assigneeId, assigneeHandle, visibility, url, repeatEvery, repeatUnit, rotation | `ItemList & {itemId}` |
+| POST `/items` | edit | `NewBody`: list (`day|week|month|deadline|chores`; `shopping` is `invalid`), title, parentId (sub-item, one level), icon, note, qty, due, assigneeId, assigneeHandle, visibility, url, repeatEvery, repeatUnit, rotation | `ItemList & {itemId}` |
 | PATCH `/items/:id` | edit | `PatchBody`: version (req), list, title, + fields, assigneeHandle | `ItemList` |
 | POST `/items/:id/done` | edit | `{version, done}` | `ItemList` |
 | DELETE `/items/:id` | edit | version in body or `?version=` (required) | `ItemList` |
@@ -72,9 +73,16 @@ Errors: `invalid` (422; also unknown @handle, unknown assignee, rotation strange
 
 **Secrets**: none. **Settings schema fields**: see above. **Client exports**: `Tile` (TileProps<Snapshot,Settings>), `Detail` (DetailProps<Snapshot,Settings>; reads `params.list`), via `client/index.ts`.
 
-**Jobs**: `rollover`, every 900 s, mode `always`, per `module`.
+**Jobs**: `rollover`, every 900 s, mode `always`, per `module`; `handover`, every 3600 s, mode `always`, per `module` (shopping hand-over).
 
-**i18n keys** (all `m.todo.*`, via `t(key, fallback)`): `bucket.{overdue,today,week,month,later,none,done}`, `list.{week,month,deadline,shopping,chores}`, `icon.<key>`, `unit.{day,week,month}`, `add`, `addItem`, `addFailed`, `saveFailed`, `loadFailed`, `loading`, `empty`, `emptyList`, `quickAdd`, `quickAddLabel`, `lists`, `conflict`, `conflictEditor`, `storeMode`, `storeClose`, `clearDone`, `moveUp`, `moveDown`, `edit`, `editShort`, `complete`, `reopen`, `fromCalendar`, `titleLabel`, `note`, `due`, `dueHelp`, `clearDue`, `assignee`, `nobody`, `shared`, `repeat`, `repeatOn`, `every`, `unit`, `rotation`, `qty`, `icon`, `noIcon`, `emoji`, `save`, `cancel`, `delete`.
+**i18n keys** (all `m.todo.*`, via `t(key, fallback)`): `bucket.{overdue,today,week,month,later,none,done}`, `list.{day,week,month,deadline,chores}`, `icon.<key>`, `unit.{day,week,month}`, `add`, `addItem`, `addFailed`, `saveFailed`, `loadFailed`, `loading`, `empty`, `emptyList`, `quickAdd`, `quickAddLabel`, `lists`, `conflict`, `conflictEditor`, `addSub`, `subItems`, `subTitle`, `clearDone`, `moveUp`, `moveDown`, `edit`, `editShort`, `complete`, `reopen`, `fromCalendar`, `titleLabel`, `note`, `due`, `dueHelp`, `clearDue`, `assignee`, `nobody`, `shared`, `repeat`, `repeatOn`, `every`, `unit`, `rotation`, `qty`, `icon`, `noIcon`, `emoji`, `save`, `cancel`, `delete`.
+
+## Day list, sub-items, dated items, shopping hand-over
+
+- **Day list** (`day`): items implied due end of the local day (23:59) when created without a date; earlier open ones show as overdue. Daily routines reuse chores recurrence (`repeat_unit: day`).
+- **Sub-items** (`parent_id`, one level): inherit list, visibility and owner from the parent; deleting the parent, changing its list or visibility cascades. A grandchild or a repeat field on a sub-item is `invalid` (422). Parent wire item carries `progress {done,total}`; the client offers "Tick parent too?" when the last sub-item is ticked. Snapshot, summaries and tile exclude sub-items.
+- **`dated.items`** answer (`server/dated.ts`): open and done dated items visible to the requester; `createdBy = owner`, `toggleUrl` set. Every write publishes `query.changed {name:'dated.items', source:'todo'}`.
+- **Shopping hand-over**: job `handover` (3600 s, always, per module). First run records `{ids, startedAt}` under store key `handover.shopping.v1`, soft-deletes `shopping` rows; for 30 days each run re-publishes `basket.add.request` (`sourceKey = todo:<id>`, idempotent) for the recorded ids. `todo.create.request` / `todo.remove.request` with `list: 'shopping'` are forwarded to the basket events (remove only when no todo item matched the key). Non-numeric quantities ("1 dozen") go into the basket note. Remove after one release.
 
 ## Flow
 
@@ -119,6 +127,7 @@ Errors: `invalid` (422; also unknown @handle, unknown assignee, rotation strange
 - `tests/server.test.ts`: `runServerContractSuite` (module-kit).
 - `tests/routes.test.ts`: routes, PUT /order, snapshots/events/rollover, GET /users.
 - `tests/items.test.ts`: visibility, implicit due, validation, repeating chores, DST/anchor. `tests/buckets.test.ts`: buckets, period ends, addInterval.
+- `tests/subitems.test.ts`, `tests/dated.test.ts` (incl. `queryPrivacy` contract case), `tests/handover.test.ts`: sub-items, dated answer, shopping hand-over.
 - `tests/items.conflict.test.ts`: 409 on stale version, concurrent done, DELETE version in query.
 - `tests/requests.test.ts`: create/remove/readLater request handlers.
 - `tests/client.test.ts`: Tile and Detail component tests, `parseQuickAdd`; uses `runClientContractSuite`, `loadFixture` (`fixtures/*.json`), `identityT`, `mount`/`flushSync`, `settingsSchema`.
@@ -127,7 +136,7 @@ Errors: `invalid` (422; also unknown @handle, unknown assignee, rotation strange
 
 ## Extend here
 
-- New list: add to `TodoList` in `packages/contract/src/events.ts` (shared, orchestrator-only), then `LIST_ORDER`/`listLabel` in `client/model.ts` and `client/Detail.svelte`, `defaultVisibility` in `server/items.ts`, `m.todo.list.<id>` i18n, tests in `tests/items.test.ts`.
+- New list: add to `TodoList` in `packages/contract/src/events.ts` (shared, orchestrator-only; now day|week|month|deadline|shopping|chores, `shopping` kept for requests only), then `LIST_ORDER`/`listLabel` in `client/model.ts` and `client/Detail.svelte`, `defaultVisibility` in `server/items.ts`, `m.todo.list.<id>` i18n, tests in `tests/items.test.ts`.
 - New item field: add to `Item`, `Row` (DB), `COLUMNS`, `rowToItem`, `insert`, `toWire`, `WireItem`, `NewBody`/`PatchBody` `fields` in `server/index.ts`, `Patch`, `updateItem` SQL, `EditorValues` + `ItemEditor.svelte`. Needs a new migration (never edit migration 1 after shipping; migration 1 is "never shipped before" per its comment, so editing it is only safe before release). Test in `tests/routes.test.ts`.
 - New route: `r.<method>(path, { level, body?, query? }, handler)` in `routes()`; wrap writes with `respond(host, userId, zone, changes)`; add a `view` route only for read-only or caller-state-only writes (list it in `viewWrites` of the contract suite).
 - New bus subscription: add the event to `packages/contract` (shared), add handler under `on:` in `server/index.ts`, use `finish(host, changes, bump())` after a visible change; test in `tests/requests.test.ts`.

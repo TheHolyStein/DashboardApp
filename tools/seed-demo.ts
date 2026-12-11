@@ -22,6 +22,10 @@ import { createCalendar, ensurePersonal, share } from '../modules/calendar/serve
 import { upsertEvent } from '../modules/calendar/server/events-repo.ts';
 import { toVEvent, type EventInput } from '../modules/calendar/server/ical.ts';
 import { createItem } from '../modules/todo/server/items.ts';
+import { insertItem } from '../modules/basket/server/items.ts';
+import { addEntry } from '../modules/recipes/server/plan.ts';
+import { createRecipe } from '../modules/recipes/server/recipes.ts';
+import { createTag } from '../modules/recipes/server/tags.ts';
 
 type Db = ReturnType<typeof openDb>;
 const ROOT = resolve(import.meta.dirname, '..');
@@ -136,7 +140,7 @@ function seedCalendar(db: Db, adminId: string, memberId: string, now: Date, rnd:
 
 function seedTodos(db: Db, adminId: string, memberId: string, now: Date, rnd: () => number): number {
   const mdb = createModuleDb(db, 'todo');
-  const lists = ['week', 'month', 'deadline', 'shopping', 'chores'] as const;
+  const lists = ['day', 'week', 'month', 'deadline', 'chores'] as const;
   for (let i = 0; i < COUNTS.todos; i++) {
     const list = pickFrom(rnd, lists);
     const owner = rnd() < 0.6 ? adminId : memberId;
@@ -154,6 +158,39 @@ function seedTodos(db: Db, adminId: string, memberId: string, now: Date, rnd: ()
     if (rnd() < 0.25) db.prepare('UPDATE m_todo_items SET done = 1, done_at = ?, done_by = ? WHERE id = ?').run(now.toISOString(), owner, item.id);
   }
   return (db.prepare('SELECT COUNT(*) AS n FROM m_todo_items').get() as { n: number }).n;
+}
+
+const MONDAY = 1;
+/** Local date (YYYY-MM-DD) of the Monday after `now`, plus `offset` days. */
+function nextMonday(now: Date, offset = 0): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  d.setUTCDate(d.getUTCDate() + ((MONDAY - d.getUTCDay() + 7) % 7 || 7) + offset);
+  return ymd(d.getTime());
+}
+
+/** Recipes with two tags, three planned meals next week and two loose basket items. Fixed content: no PRNG use. */
+function seedKitchen(db: Db, adminId: string, memberId: string, now: Date): void {
+  const recipes = createModuleDb(db, 'recipes');
+  const easy = createTag(recipes, { name: 'easy', colour: null }, now);
+  const protein = createTag(recipes, { name: 'protein rich', colour: null }, now);
+  const line = (raw: string, qty: number, unit: 'g' | 'ml' | 'piece' | null, name: string, category: 'produce' | 'dairy' | 'pantry' | 'meat') =>
+    ({ raw, qty, unit, name, category });
+  const pasta = createRecipe(recipes, {
+    title: 'Tomato pasta', description: 'Quick weeknight pasta.', servings: 4, prepMin: 10, cookMin: 15,
+    ingredients: [line('400 g pasta', 400, 'g', 'pasta', 'pantry'), line('500 g tomatoes', 500, 'g', 'tomatoes', 'produce'), line('1 onion', 1, 'piece', 'onion', 'produce')],
+    steps: [{ text: 'Cook the pasta.' }, { text: 'Simmer chopped tomatoes and onion, combine.' }], tagIds: [easy.id],
+  }, adminId, now);
+  const bowl = createRecipe(recipes, {
+    title: 'Chicken rice bowl', description: null, servings: 2, prepMin: 15, cookMin: 20,
+    ingredients: [line('300 g chicken breast', 300, 'g', 'chicken breast', 'meat'), line('200 g rice', 200, 'g', 'rice', 'pantry'), line('200 g yoghurt', 200, 'g', 'yoghurt', 'dairy')],
+    steps: [{ text: 'Cook rice and chicken, serve with yoghurt.' }], tagIds: [easy.id, protein.id],
+  }, memberId, now);
+  addEntry(recipes, { recipeId: pasta.id, date: nextMonday(now), slot: 'dinner', servings: 4 }, adminId, now);
+  addEntry(recipes, { recipeId: bowl.id, date: nextMonday(now, 1), slot: 'dinner', servings: 2 }, memberId, now);
+  addEntry(recipes, { recipeId: pasta.id, date: nextMonday(now, 3), slot: 'lunch', servings: 2 }, memberId, now);
+  const basket = createModuleDb(db, 'basket');
+  insertItem(basket, { id: uuidv7(now), name: 'Milk', qty: 2, unit: 'l', note: null, sourceKey: null, createdBy: adminId }, now);
+  insertItem(basket, { id: uuidv7(now), name: 'Coffee', qty: null, unit: null, note: null, sourceKey: null, createdBy: memberId }, now);
 }
 
 interface SeriesSpec {
@@ -263,6 +300,7 @@ export async function seedDemo(opts: SeedOptions): Promise<SeedSummary> {
 
     const events = seedCalendar(db, admin.id, member.id, now, rnd);
     const todos = seedTodos(db, admin.id, member.id, now, rnd);
+    seedKitchen(db, admin.id, member.id, now);
     const sampleRows = seedSamples(db, now, rnd);
 
     // Tiles: every module on the admin's starter page; user-scoped modules also on the member's.

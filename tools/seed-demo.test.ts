@@ -27,6 +27,9 @@ test('seeds users, modules, 500 events, 300 todos and 30 days of samples under 1
   expect(n('SELECT COUNT(*) FROM module_state')).toBe(s.modules.length);
   expect(n("SELECT COUNT(*) FROM m_calendar_events WHERE recurrence_id = ''")).toBe(500);
   expect(n('SELECT COUNT(*) FROM m_todo_items')).toBe(300);
+  expect(n('SELECT COUNT(*) FROM m_recipes_recipes')).toBe(2);
+  expect(n('SELECT COUNT(*) FROM m_recipes_plan')).toBe(3);
+  expect(n('SELECT COUNT(*) FROM m_basket_items')).toBe(2);
   expect(n('SELECT COUNT(*) FROM instances')).toBe(s.instances);
   for (const t of ['m_network_samples', 'm_server_health_samples', 'm_pings_samples', 'm_nas_samples']) {
     const [min, max] = Object.values(db.prepare(`SELECT MIN(t) AS a, MAX(t) AS b FROM ${t}`).get() as { a: number; b: number }) as [number, number];
