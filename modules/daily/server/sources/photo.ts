@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DashError, type HostServices } from '@dash/contract';
 import { abortable } from '@dash/module-kit';
 import type { ImageSnapshot } from '../../manifest.js';
-import { ingestImage } from '../images.js';
+import { ingestImage, type StoredImage } from '../images.js';
 import { plainText } from '../text.js';
 import { NEVER_ABORTED, type DailySource } from './types.js';
 
@@ -47,7 +47,7 @@ export const photoSource = {
     );
     if (candidates.length === 0) throw new DashError('upstream', 'picture of the day has no usable image URL');
 
-    let stored: Awaited<ReturnType<typeof ingestImage>> | undefined;
+    let stored: StoredImage | undefined;
     let lastErr: unknown;
     for (const url of candidates) {
       try {
