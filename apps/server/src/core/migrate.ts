@@ -359,6 +359,7 @@ export function assertReadScope(moduleId: ModuleId, toks: Token[], fail: (why: s
       if (mode[dd]) checkRef(i + 1);
     } else if (t.kind === 'word') {
       const u = t.value.toUpperCase();
+      if (u === 'FROM' && isWord(toks[i - 1], 'DISTINCT')) continue; // `a IS [NOT] DISTINCT FROM b` is an operator
       if (u === 'FROM' || u === 'JOIN') {
         mode[dd] = true;
         checkRef(i + 1);

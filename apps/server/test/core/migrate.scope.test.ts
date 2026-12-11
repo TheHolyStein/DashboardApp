@@ -113,3 +113,17 @@ describe('migrateModule scope scan: legitimate migrations pass', () => {
     expect(tables(db)).not.toContain('m_news_log');
   });
 });
+
+describe('runtime read scan: IS [NOT] DISTINCT FROM is not a table reference', async () => {
+  const { assertStatementScope } = await import('../../src/core/modules/module-db.ts');
+  it.each([
+    'SELECT a FROM m_demo_t WHERE a IS DISTINCT FROM b',
+    'SELECT a FROM m_demo_t WHERE a IS NOT DISTINCT FROM 1',
+  ])('accepts %s', (sql) => {
+    expect(() => assertStatementScope('demo', sql)).not.toThrow();
+  });
+  it('still rejects a foreign table after DISTINCT', () => {
+    expect(() => assertStatementScope('demo', 'SELECT DISTINCT a FROM users')).toThrow();
+    expect(() => assertStatementScope('demo', 'SELECT a FROM m_demo_t WHERE a IS DISTINCT FROM (SELECT 1 FROM users)')).toThrow();
+  });
+});
