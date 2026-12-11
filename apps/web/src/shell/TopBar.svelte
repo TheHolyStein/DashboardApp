@@ -30,6 +30,7 @@
   // Theme icon per policy; 'system' has no icon key and keeps a plain text glyph.
   const MODE_ICON: Record<ModePolicy, string | null> = { day: 'day', night: 'night', system: null, sun: 'clock' };
   let modeError = $state(false);
+  let signOutError = $state(false);
 
   async function cycle(): Promise<void> {
     const before = policy;
@@ -76,8 +77,11 @@
   }
   function signOut(): void {
     closeMenu();
-    // logout() always ends the local session; a failed request must not become an unhandled rejection.
-    session.logout().catch(() => {});
+    signOutError = false;
+    // A failed request leaves the session signed in (the server one may still be valid): tell the user, no unhandled rejection.
+    session.logout().catch(() => {
+      signOutError = true;
+    });
   }
 </script>
 
@@ -96,6 +100,7 @@
     >
       {#if MODE_ICON[policy]}<Icon name={MODE_ICON[policy]} />{:else}<span aria-hidden="true">◐</span>{/if}
     </button>
+    {#if signOutError}<span role="alert" class="err">{t('topbar.signOutFailed', 'Could not sign out. Try again.')}</span>{/if}
     {#if modeError}<span role="alert" class="err">{t('topbar.modeFailed', 'Could not save the colour mode.')}</span>{/if}
     <Launcher />
     <Notifications />

@@ -79,7 +79,7 @@ describe('top bar', () => {
     await waitFor(() => expect(session.status).toBe('signedOut'));
   });
 
-  it('sign out with a failing request still ends the session and leaves no unhandled rejection', async () => {
+  it('sign out with a failing request keeps the user signed in, shows an error and leaves no unhandled rejection', async () => {
     signIn();
     server.use(http.post('/api/auth/logout', () => HttpResponse.error()));
     const rejections: unknown[] = [];
@@ -90,7 +90,8 @@ describe('top bar', () => {
       render(TopBar, { props: { engine: { setPolicy: vi.fn() } } });
       await user.click(screen.getByRole('button', { name: /Account menu/ }));
       await user.click(screen.getByRole('button', { name: 'Sign out' }));
-      await waitFor(() => expect(session.status).toBe('signedOut'));
+      expect((await screen.findByRole('alert')).textContent).toContain('Could not sign out');
+      expect(session.status).not.toBe('signedOut');
       await new Promise((r) => setTimeout(r, 20));
       expect(rejections).toEqual([]);
     } finally {
