@@ -71,6 +71,10 @@ describe('mergeNeeds', () => {
     expect(out).toHaveLength(1);
     expect(out[0]?.qty).toBeNull();
   });
+  test('decimal sums do not leave a spurious range', () => {
+    const out = mergeNeeds([row('sugar', 1.1, 'g'), row('sugar', 2.2, 'g')]);
+    expect(out[0]).toMatchObject({ qty: 3.3, qtyMax: null });
+  });
   test('different unit families do not merge; ranges sum both ends', () => {
     expect(mergeNeeds([row('milk', 1, 'ml'), row('milk', 2, 'g')])).toHaveLength(2);
     const out = mergeNeeds([row('egg', 2, null, 3), row('eggs', 1, null)]);

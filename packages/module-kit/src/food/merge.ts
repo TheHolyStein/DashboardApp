@@ -62,7 +62,8 @@ export function mergeNeeds<T extends NeedRow>(rows: T[]): Array<MergedNeed<T>> {
         unit = big;
       }
       qty = round(qty);
-      qtyMax = qtyMax === qty ? null : round(qtyMax);
+      const hi = round(qtyMax);
+      qtyMax = hi === qty ? null : hi;
     }
     return { key, name: g.name, qty, qtyMax, unit, parts: g.parts };
   });
