@@ -194,7 +194,7 @@ The installer also does the following, which is good to know:
 
 - Creates the system user `dashboard`, the folders `/var/lib/dashboard` (data) and `/etc/dashboard` (settings).
 - Creates `/etc/dashboard/secret.key` once and never overwrites it. Keep a copy of this file somewhere safe (see `troubleshooting.md`).
-- Sets up Caddy for HTTPS and a firewall that allows port 443 and SSH only.
+- Sets up Caddy for HTTPS, the nightly backup timer (`dashboard-backup.timer`, see `backup-restore.md`) and a firewall that allows port 443 and SSH only.
 
 ## 8. Sign in for the first time
 
@@ -242,7 +242,7 @@ OK    Service active  ...
 11 OK, 0 WARN, 0 FAIL
 ```
 
-On a fresh install the "Last backup" line shows WARN ("no backups yet"). The installer only makes a database backup before an update, and doctor looks at the newest file ending in `.sqlite` in `/var/lib/dashboard/backups` (the backups of finished updates are renamed `.done.sqlite` and still count). This line also turns WARN again 26 hours after the last backup, until a regular backup job exists. "Security updates" may also show WARN. A WARN does not make doctor fail. All FAIL lines need action. `troubleshooting.md` explains every line.
+On a fresh install the "Last backup" line shows WARN ("no backups yet") until the first nightly backup has run (03:30 plus up to 15 minutes, see `backup-restore.md`); an update also leaves a backup that counts. The line turns WARN again when the newest backup is older than 26 hours. "Security updates" may also show WARN. A WARN does not make doctor fail. All FAIL lines need action. `troubleshooting.md` explains every line.
 
 Exit code 0 means no FAIL. Exit code 1 means at least one FAIL. Add `--json` for machine-readable output.
 
