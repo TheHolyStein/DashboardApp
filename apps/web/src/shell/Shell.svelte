@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, type Component } from 'svelte';
+  import { viewport } from '../lib/narrow.svelte.js';
   import { offline } from '../lib/offline.svelte.js';
+  import { page } from '../lib/page.svelte.js';
   import { pages } from '../lib/pages.svelte.js';
   import { rememberTheme } from '../lib/prefs.js';
   import { session } from '../lib/session.svelte.js';
@@ -12,9 +14,11 @@
   import Catalog from './Catalog.svelte';
   import DetailHost from './DetailHost.svelte';
   import NotificationToasts from './NotificationToasts.svelte';
+  import PageHost from './PageHost.svelte';
   import PageTabs from './PageTabs.svelte';
   import Pages from './Pages.svelte';
   import SettingsDialog from './SettingsDialog.svelte';
+  import TabBar from './TabBar.svelte';
   import TopBar from './TopBar.svelte';
 
   /** The user's first weather / moon snapshot data (those modules may not exist: then nothing is bound). */
@@ -55,13 +59,14 @@
 
 <BackgroundHost background={pages.current?.background ?? null} page={pages.currentId ?? undefined} />
 <Banners />
-<main class="signed-in" data-region="shell-content">
+<main class="signed-in" data-region="shell-content" style:padding-bottom={viewport.narrow ? "4.5rem" : undefined}>
   <TopBar><PageTabs /></TopBar>
-  <Pages />
+  {#if page.current}<PageHost />{:else}<Pages />{/if}
   <DetailHost />
   <SettingsDialog />
   <Catalog />
   {#if SettingsArea}<SettingsArea />{/if}
+  {#if viewport.narrow}<TabBar />{/if}
 </main>
 <NotificationToasts />
 

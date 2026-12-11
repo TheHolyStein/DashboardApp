@@ -10,7 +10,7 @@ type Instance = z.infer<typeof InstanceDto>;
 
 /** Registry entry as the hosts need it: the generated `clientModules` satisfies this; test registries may omit `load`. */
 export interface HostEntry {
-  manifest: Pick<ModuleManifest, 'id' | 'name' | 'tile'> & { icon?: string };
+  manifest: Pick<ModuleManifest, 'id' | 'name' | 'tile' | 'page'> & { icon?: string };
   load?: () => Promise<{ default: ModuleClient }>;
 }
 export type HostRegistry = Record<ModuleId, HostEntry>;

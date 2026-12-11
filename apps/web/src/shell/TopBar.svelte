@@ -1,7 +1,12 @@
 <script lang="ts">
   import { Icon } from '@dash/ui';
   import { tick, type Snippet } from 'svelte';
+  import { clientModules } from '../generated/modules.js';
+  import type { HostRegistry } from '../lib/host.js';
   import { t } from '../lib/i18n.js';
+  import { viewport } from '../lib/narrow.svelte.js';
+  import { page as defaultPage, pageModules, type PageStore } from '../lib/page.svelte.js';
+  import { pages } from '../lib/pages.svelte.js';
   import { nextMode, savePrefs, type ModePolicy } from '../lib/prefs.js';
   import { session } from '../lib/session.svelte.js';
   import { settingsArea } from '../lib/ui-state.svelte.js';
@@ -9,11 +14,24 @@
   import EditBar from './EditBar.svelte';
   import Launcher from './Launcher.svelte';
   import Notifications from './Notifications.svelte';
+  import PageButtons from './PageButtons.svelte';
 
   let {
     children,
     engine = theme,
-  }: { children?: Snippet; engine?: Pick<ThemeEngine, 'setPolicy'> } = $props();
+    modules = clientModules,
+    store = defaultPage,
+  }: { children?: Snippet; engine?: Pick<ThemeEngine, 'setPolicy'>; modules?: HostRegistry; store?: PageStore } = $props();
+
+  // Full-page modules get top-bar buttons on wide screens and the bottom tab bar on phones; there the dashboard
+  // page tabs move into the account menu.
+  const hasPageModules = $derived(pageModules(modules).length > 0);
+  const tabsInMenu = $derived(viewport.narrow && hasPageModules);
+  function showDashboardPage(id: string): void {
+    closeMenu();
+    store.drop();
+    pages.select(id);
+  }
 
   const title = $derived(t('app.title', 'Dashboard'));
   $effect(() => {
@@ -89,8 +107,9 @@
 
 <header class="top" data-part="topbar">
   <h1 class="title">{title}</h1>
-  <div class="tabs">{@render children?.()}</div>
+  {#if !tabsInMenu}<div class="tabs">{@render children?.()}</div>{/if}
   <div class="actions">
+    {#if !viewport.narrow}<PageButtons {modules} {store} />{/if}
     <EditBar />
     <button
       type="button"
@@ -120,6 +139,13 @@
       {#if menuOpen}
         <ul id="user-menu" class="menu">
           <li class="who">{session.me?.name}</li>
+          {#if tabsInMenu}
+            {#each pages.list as p (p.id)}
+              <li>
+                <button type="button" aria-current={!store.current && p.id === pages.currentId ? 'page' : undefined} onclick={() => showDashboardPage(p.id)}>{p.name}</button>
+              </li>
+            {/each}
+          {/if}
           <li><button type="button" onclick={openSettings}>{t('topbar.settings', 'Settings')}</button></li>
           <li><button type="button" onclick={signOut}>{t('shell.signOut', 'Sign out')}</button></li>
         </ul>
