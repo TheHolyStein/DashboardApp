@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Icon } from '@dash/ui';
   import { tick, type Snippet } from 'svelte';
   import { t } from '../lib/i18n.js';
   import { nextMode, savePrefs, type ModePolicy } from '../lib/prefs.js';
@@ -26,7 +27,8 @@
     system: () => t('mode.system', 'System'),
     sun: () => t('mode.sun', 'Sun'),
   };
-  const GLYPH: Record<ModePolicy, string> = { day: '☀', night: '☾', system: '◐', sun: '🌅' };
+  // Theme icon per policy; 'system' has no icon key and keeps a plain text glyph.
+  const MODE_ICON: Record<ModePolicy, string | null> = { day: 'day', night: 'night', system: null, sun: 'clock' };
   let modeError = $state(false);
 
   async function cycle(): Promise<void> {
@@ -92,7 +94,7 @@
       aria-label={t('topbar.mode', 'Colour mode: {mode}. Switch to {next}', { mode: LABEL[policy](), next: LABEL[nextMode(policy)]() })}
       onclick={() => void cycle()}
     >
-      <span aria-hidden="true">{GLYPH[policy]}</span>
+      {#if MODE_ICON[policy]}<Icon name={MODE_ICON[policy]} />{:else}<span aria-hidden="true">◐</span>{/if}
     </button>
     {#if modeError}<span role="alert" class="err">{t('topbar.modeFailed', 'Could not save the colour mode.')}</span>{/if}
     <Launcher />
@@ -108,7 +110,7 @@
         aria-label={t('topbar.user', 'Account menu for {name}', { name: session.me?.name ?? '' })}
         onclick={() => (menuOpen = !menuOpen)}
       >
-        <span aria-hidden="true">👤</span><span class="name">{session.me?.name}</span>
+        <Icon name="user" /><span class="name">{session.me?.name}</span>
       </button>
       {#if menuOpen}
         <ul id="user-menu" class="menu">

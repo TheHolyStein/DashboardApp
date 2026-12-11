@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { formatRelative } from '@dash/ui';
+  import { formatRelative, Icon } from '@dash/ui';
   import { clientModules } from '../generated/modules.js';
   import { detail } from '../lib/detail.svelte.js';
   import { t } from '../lib/i18n.js';
@@ -98,7 +98,7 @@
       : t('notifications.bell', 'Notifications')}
     onclick={() => (open = !open)}
   >
-    <span aria-hidden="true">🔔</span>
+    <Icon name="bell" />
     {#if store.unread > 0}<span class="badge" data-testid="unread-badge">{store.unread > 99 ? '99+' : store.unread}</span>{/if}
   </button>
   {#if open}

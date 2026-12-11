@@ -22,6 +22,14 @@ afterEach(() => {
 });
 
 describe('top bar', () => {
+  it('uses theme icons instead of emoji for the bell and account buttons', () => {
+    signIn({ name: 'Alice' });
+    const { container } = render(TopBar, { props: { engine: { setPolicy: vi.fn() } } });
+    expect(container.querySelector('[data-icon="bell"]')).not.toBeNull();
+    expect(container.querySelector('[data-icon="user"]')).not.toBeNull();
+    expect(container.textContent).not.toMatch(/🔔|👤|🌅/u);
+  });
+
   it('sets the document title and shows the user menu with aria-expanded', async () => {
     signIn({ name: 'Alice' });
     const user = userEvent.setup();

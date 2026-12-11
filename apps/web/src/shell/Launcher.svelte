@@ -1,6 +1,7 @@
 <!-- App launcher menu (plan 08): lists the user's apps with their state; renders nothing when there are none. -->
 <script lang="ts">
   import { tick, type Component } from 'svelte';
+  import { Icon } from '@dash/ui';
   import { stream } from '../lib/stream.svelte.js';
   import { t } from '../lib/i18n.js';
   import Confirm from './Confirm.svelte';
@@ -89,7 +90,7 @@
       aria-label={t('launcher.menu', 'Apps')}
       onclick={() => (menuOpen = !menuOpen)}
     >
-      <span aria-hidden="true">⬡</span>
+      <Icon name="launch" />
       {#if waiting}<span class="dot" aria-hidden="true"></span>{/if}
     </button>
     {#if menuOpen}
