@@ -1,83 +1,156 @@
 import { z } from 'zod';
-import { DashError } from '@dash/contract';
+import { DashError, type HostServices } from '@dash/contract';
 import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
 import manifest from '../manifest.js';
+import {
+  applyAddRequest,
+  applyRemoveRequest,
+  deleteItem,
+  getTrip,
+  insertItem,
+  newTrip,
+  patchItem,
+  pruneStale,
+  setGroupOn,
+  setItemDone,
+  setNeedDone,
+  setTrip,
+} from './items.js';
+import { migrations } from './migrations.js';
+import { fetchNeeds, isDate, PRESETS, safeZone, tripRange } from './needs.js';
+import { buildView, partsOf, type BasketView } from './snapshot.js';
 
-// Typed route body: with `body: NewItem`, `req.body` is z.infer<typeof NewItem> (the server answers 422 first).
-const NewItem = z.object({ label: z.string().trim().min(1).max(80) });
+const Tz = z.object({ tz: z.string().max(64).optional() });
+const NewItem = z.object({
+  name: z.string().trim().min(1).max(120),
+  qty: z.number().finite().nonnegative().nullish(),
+  unit: z.string().max(32).nullish(),
+  note: z.string().max(500).nullish(),
+});
+const PatchItem = z.object({
+  done: z.boolean().optional(),
+  name: z.string().trim().min(1).max(120).optional(),
+  qty: z.number().finite().nonnegative().nullable().optional(),
+  unit: z.string().max(32).nullable().optional(),
+  category: z.string().trim().min(1).max(32).optional(),
+});
+const DoneBody = z.object({ done: z.boolean() });
+const OnBody = z.object({ on: z.boolean() });
+const TripBody = z.object({ preset: z.enum(PRESETS), from: z.string().optional(), to: z.string().optional() });
 
-interface Row {
-  id: string;
-  label: string;
-}
+type User = Awaited<ReturnType<HostServices['users']>>[number];
 
-// Per-host state (the snapshot pusher, caches) lives in this closure and is created in `setup`, never at module scope.
 function createServer() {
   let pusher: SnapshotPusher | undefined;
   const pusherOf = (): SnapshotPusher => {
-    if (!pusher) throw new Error('setup has not run');
+    if (!pusher) throw new Error('basket: setup has not run');
     return pusher;
   };
 
+  /** The household reads as its first admin (the one whose zone and grants the module-wide snapshot uses). */
+  const householdOf = (users: User[]): User | undefined => users.find((u) => u.role === 'admin');
+
+  async function viewFor(host: HostServices, userId: string, tz: string, prune: boolean): Promise<BasketView> {
+    const now = host.now();
+    const trip = getTrip(host.store.db, now);
+    const range = tripRange(trip, now, tz);
+    const { needs, failed } = await fetchNeeds(host, userId, range);
+    // Pruning needs the whole picture: a failing provider or a caller in another zone would drop ticks that are still valid.
+    if (prune && failed.length === 0) {
+      pruneStale(host.store.db, new Set(needs.map((n) => n.key)), new Set(needs.map((n) => n.groupId)));
+    }
+    return buildView(host.store.db, trip, range, needs, failed);
+  }
+
+  /** Module-wide snapshot: household data only, per the current trip in the household zone. Best effort. */
+  async function pushSnapshot(host: HostServices): Promise<void> {
+    try {
+      const admin = householdOf(await host.users());
+      if (!admin) return;
+      pusherOf().push(null, await viewFor(host, admin.id, safeZone(admin.timeZone), false));
+    } catch (err) {
+      host.log.error('basket: pushing the snapshot failed', { err: String(err) });
+    }
+  }
+
   return defineServer({
     manifest,
-    // One migration may hold several statements (the table and its index). Ids ascend from 1; never edit a shipped one.
-    migrations: [
-      {
-        id: 1,
-        up: `CREATE TABLE m_basket_items (
-        id TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
-        created_at TEXT NOT NULL
-      );
-      CREATE INDEX m_basket_items_created ON m_basket_items (created_at);`,
-      },
-    ],
-    // jobs: { refresh: async ({ host, signal }) => { await abortable(signal, host.http.fetch(...)); } },   // keys must match manifest.jobs
-    // Runs once after migrations, before the first job, route or event handler. A throw marks the module failed.
+    migrations,
     setup(host) {
       pusher = createSnapshotPusher(host);
     },
-    // No-op handlers; the basket task fills them. Required because the manifest subscribes to these events.
     on: {
-      'query.changed': async () => {},
-      'basket.add.request': async () => {},
-      'basket.remove.request': async () => {},
+      'query.changed': async (payload, host) => {
+        if (payload.name === 'shopping.needs') await pushSnapshot(host);
+      },
+      'basket.add.request': async (req, host) => {
+        const changed = applyAddRequest(
+          host.store.db,
+          { id: newId(host.now()), name: req.name, qty: req.qty, unit: req.unit, note: req.note, sourceKey: req.sourceKey, createdBy: req.createdBy },
+          host.now(),
+        );
+        if (changed) await pushSnapshot(host);
+      },
+      'basket.remove.request': async (req, host) => {
+        if (applyRemoveRequest(host.store.db, req.sourceKey)) await pushSnapshot(host);
+      },
     },
-    // teardown(host) { ... },   // optional: runs on shutdown before the database closes
     routes(r, host) {
-      const snapshot = (): { value: number; label: string } => {
-        const rows = host.store.db.all<Row>(
-          'SELECT id, label FROM m_basket_items ORDER BY created_at DESC, id DESC',
-        );
-        return { value: rows.length, label: rows[0]?.label ?? 'Example' };
-      };
+      const db = host.store.db;
+      const zoneOf = (tz: string | undefined): string => safeZone(tz);
 
-      r.get('/items', { level: 'view' }, () =>
-        host.store.db.all<Row>(
-          'SELECT id, label FROM m_basket_items ORDER BY created_at DESC, id DESC LIMIT 100',
-        ),
-      );
-      // Instance-scoped: the shell sends the tile's instance id as `x-dash-instance`; the server checks the caller may see that
-      // instance's page and answers 404 otherwise. Never take an instance id from the query or body. `req.instance` is typed
-      // nullable (null only without the option), so guard it; its `settings` are the stored value: parse them with the manifest schema.
-      r.get('/instance', { level: 'view', instance: 'required' }, (req) => {
-        if (!req.instance) throw new DashError('not_found', 'Not found');
-        return { instanceId: req.instance.id, settings: manifest.settings.parse(req.instance.settings) };
-      });
-      r.post('/items', { level: 'edit', body: NewItem }, (req) => {
-        const id = newId(host.now()); // uuid v7, time-ordered; time comes from host.now()
-        host.store.db.run(
-          'INSERT INTO m_basket_items (id, label, created_at) VALUES (?, ?, ?)',
-          [id, req.body.label, host.now().toISOString()],
-        );
-        pusherOf().push(null, snapshot()); // false (nothing sent) when the snapshot did not change
+      r.get('/view', { level: 'view', query: Tz }, (req) => viewFor(host, req.user.id, zoneOf(req.query.tz), true));
+
+      r.post('/items', { level: 'edit', body: NewItem }, async (req) => {
+        const id = newId(host.now());
+        insertItem(db, { id, name: req.body.name, qty: req.body.qty ?? null, unit: req.body.unit ?? null, note: req.body.note ?? null, sourceKey: null, createdBy: req.user.id }, host.now());
+        await pushSnapshot(host);
         return { id };
       });
-      r.delete('/items/:id', { level: 'edit' }, (req) => {
-        host.store.db.run('DELETE FROM m_basket_items WHERE id = ?', [req.params['id']]);
-        pusherOf().push(null, snapshot());
-        return undefined; // 204, no body
+      r.patch('/items/:id', { level: 'edit', body: PatchItem }, async (req) => {
+        if (!patchItem(db, req.params['id']!, req.body, req.user.id, host.now())) throw new DashError('not_found', 'Item not found');
+        await pushSnapshot(host);
+        return undefined;
+      });
+      r.delete('/items/:id', { level: 'edit' }, async (req) => {
+        deleteItem(db, req.params['id']!);
+        await pushSnapshot(host);
+        return undefined;
+      });
+
+      // The key is a merged row's key or a single need's key; a tick on a row ticks every part (needs and manual items).
+      r.post('/needs/:key/toggle', { level: 'edit', body: DoneBody, query: Tz }, async (req) => {
+        const trip = getTrip(db, host.now());
+        const { needs } = await fetchNeeds(host, req.user.id, tripRange(trip, host.now(), zoneOf(req.query.tz)));
+        const parts = partsOf(db, req.params['key']!, needs);
+        if (!parts) throw new DashError('not_found', 'Row not found');
+        const now = host.now();
+        db.transaction(() => {
+          setNeedDone(db, parts.needKeys, req.body.done, req.user.id, now);
+          for (const id of parts.itemIds) setItemDone(db, id, req.body.done, req.user.id, now);
+        });
+        await pushSnapshot(host);
+        return undefined;
+      });
+      r.post('/groups/:id/toggle', { level: 'edit', body: OnBody }, async (req) => {
+        setGroupOn(db, req.params['id']!, req.body.on);
+        await pushSnapshot(host);
+        return undefined;
+      });
+
+      r.put('/trip', { level: 'edit', body: TripBody }, async (req) => {
+        const { preset, from, to } = req.body;
+        if (preset === 'custom' && !(from && to && isDate(from) && isDate(to))) {
+          throw new DashError('invalid', 'A custom trip needs from and to dates (YYYY-MM-DD)');
+        }
+        setTrip(db, { preset, from: preset === 'custom' ? from! : null, to: preset === 'custom' ? to! : null }, host.now());
+        await pushSnapshot(host);
+        return undefined;
+      });
+      r.post('/trip/new', { level: 'edit' }, async () => {
+        newTrip(db, host.now());
+        await pushSnapshot(host);
+        return undefined;
       });
     },
   });
