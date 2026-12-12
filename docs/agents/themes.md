@@ -1,6 +1,6 @@
 # Themes (theme engine + theme folders)
 
-Theme engine (`apps/web/src/theme`) loads one theme manifest + CSS at a time, resolves day/night mode, background intensity, string overrides, tile/clock/icon/chart seams. Themes (`themes/<id>`) are self-contained folders: `default`, `gloomy`, `medieval`, `space`. Contract: `packages/contract/src/theme.ts` (`ThemeManifest`, `validateTheme`, `ThemeSeam`), `tokens.ts` (`REQUIRED_TOKENS`, `CONTRAST_PAIRS`). `CONTRACT_VERSION` = 5 (themes changed in v4: `docs/contract-changes/004-themes.md`).
+Theme engine (`apps/web/src/theme`) loads one theme manifest + CSS at a time, resolves day/night mode, background intensity, string overrides, tile/clock/icon/chart seams. Themes (`themes/<id>`) are self-contained folders: `default`, `gloomy`, `medieval`, `space`, `hundred-acre`, `middle-earth`. Contract: `packages/contract/src/theme.ts` (`ThemeManifest`, `validateTheme`, `ThemeSeam`), `tokens.ts` (`REQUIRED_TOKENS`, `CONTRAST_PAIRS`). `CONTRACT_VERSION` = 5 (themes changed in v4: `docs/contract-changes/004-themes.md`).
 
 ## Files
 Engine (`apps/web/src/theme/`):
@@ -15,7 +15,7 @@ Engine (`apps/web/src/theme/`):
 | intensity.ts | `decideIntensity`, `createIntensityGovernor`, `setUserIntensityOverride` |
 | env.svelte.ts | `createSceneEnv`, singleton `sceneEnv`, `approximateSunAltitude` |
 
-Theme folder `themes/<id>/` (all four share this layout):
+Theme folder `themes/<id>/` (all share this layout):
 
 | path | role |
 |---|---|
@@ -23,18 +23,18 @@ Theme folder `themes/<id>/` (all four share this layout):
 | tokens.css | `--db-*` tokens per mode; must be `css[0]` |
 | base.css | chrome styling, `data-part` hooks, pane keyframes, reduced-motion |
 | icons.ts | `icons` record of svg strings (24x24, `currentColor`) |
-| strings.ts | string overrides (gloomy, medieval, space; default inlines `{en:{},de:{}}`) |
+| strings.ts | string overrides (all but default, which inlines `{en:{},de:{}}`) |
 | background/*.svelte (+ `<id>.ts`, `<id>-day/night.webp`) | scene component, draw fn, stills |
 | clock/*.svelte | clock faces |
 | tiles/*.svelte | full tile overrides for modules (not default) |
 | fonts/ | woff2 + LICENSE files (not default; system fonts) |
 | tests/theme.test.ts | runs `runThemeContractSuite` |
 | package.json, tsconfig.json, vitest.config.ts, env.d.ts | pkg `@dash/theme-<id>`, `moduleVitestConfig` |
-| README.md | gloomy/medieval/space only: scenes, faces, overrides, font licences |
+| README.md | all but default: scenes, faces, overrides, font licences |
 
 Other: `apps/web/test/theme/` (unit tests + `fixtures/`), `tools/new-theme.ts` + `tools/templates/theme/`, `tools/theme-stills.ts`, `tools/theme-rules.test.ts`, `packages/module-kit/src/suite-theme.ts`, `docs/themes/<id>/*.jpg` (screenshots only; no text docs), `apps/web/src/generated/themes.ts` (generated registry).
 
-Theme contents: default: backgrounds plain/gradient, faces digital/analog, no tile overrides, pane `db-pane-in/out` 250ms. gloomy: moor/forest/window/city; mourning/pendulum/almanac; tiles clock, weather, daily, countdowns; 320ms. medieval: map/hall/glass/desk; roman/sundial/tower; tiles clock, weather, todo, calendar, moon; 300ms. space: starfield/nebula/planet/station; segment/orbit/stardate; tiles clock, weather, network, moon; 220ms; night chart `glow: true`.
+Theme contents: default: backgrounds plain/gradient, faces digital/analog, no tile overrides, pane `db-pane-in/out` 250ms. gloomy: moor/forest/window/city; mourning/pendulum/almanac; tiles clock, weather, daily, countdowns; 320ms. medieval: map/hall/glass/desk; roman/sundial/tower; tiles clock, weather, todo, calendar, moon; 300ms. space: starfield/nebula/planet/station; segment/orbit/stardate; tiles clock, weather, network, moon; 220ms; night chart `glow: true`. hundred-acre (storybook pen-and-ink + watercolour, original art in the 1920s book style): wood/map/balloon; honeypot/storybook; tiles clock, weather; 280ms. middle-earth (map vellum by day, starlight by night): shire/mountains/map; ring/compass; tiles clock, weather; 320ms.
 
 ## Interfaces
 `ThemeManifest` fields: `id` (ID_RE `/^[a-z][a-z0-9-]{1,31}$/`), `name`, `version` (semver), `description`, `css[]` (rel paths, `css[0]` ends `tokens.css`), `backgrounds[]` (>=1: `id,name,component: ()=>import(),staticImage,staticImageNight?`), `clockFaces[]` (>=1), `icons` (`IconKey|string` -> svg), `strings[locale][key]`, `chart: Record<Mode, ChartPalette>` (`series` >=6, `grid,axis,fill 0..1,lineWidth,glow`), `pane: {durationMs<=400,in,out}` (CSS animation names), `tiles?: Record<ModuleId, lazy>` (module may export `minSize`).
@@ -96,5 +96,5 @@ Inputs: session `me.prefs.theme` (default `'default'`), `prefs.modePolicy`, `pre
 - New clock face: `clock/<Name>.svelte` taking `ClockFaceProps`, add to `clockFaces`.
 - Tile override: `tiles/<module>.svelte` (optional `export const minSize`), add under `tiles`; module needs `fixtures/tile.json` for the suite.
 - String override: add to `strings.ts` under `en` (and `de`); keys per module/shell `t()` calls.
-- New token/contract field: shared; change via orchestrator (`packages/contract/**`), update all four themes + `tools/templates/theme`.
+- New token/contract field: shared; change via orchestrator (`packages/contract/**`), update every theme + `tools/templates/theme`.
 - Engine behaviour: edit `apps/web/src/theme/*`, test in `apps/web/test/theme/`.

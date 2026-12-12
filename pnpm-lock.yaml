@@ -1097,6 +1097,9 @@ importers:
       '@dash/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@dash/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
     devDependencies:
       '@dash/module-kit':
         specifier: workspace:*
@@ -1132,6 +1135,9 @@ importers:
       '@dash/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@dash/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
     devDependencies:
       '@dash/module-kit':
         specifier: workspace:*
