@@ -69,21 +69,6 @@ export function hintText(hint: WeatherHint, t: Translate, locale: string, timeZo
   }
 }
 
-const LISTS = ['week', 'month', 'deadline', 'shopping', 'chores'] as const;
-const LIST_NAMES: Record<(typeof LISTS)[number], string> = {
-  week: 'This week',
-  month: 'This month',
-  deadline: 'Deadlines',
-  shopping: 'Shopping',
-  chores: 'Chores',
-};
-
-/** Display name of a todo list id; an id this module does not know is shown as sent. */
-export function listName(list: string, t: Translate): string {
-  const known = (LISTS as readonly string[]).includes(list) ? (list as (typeof LISTS)[number]) : null;
-  return known ? t(`m.briefing.list.${known}`, LIST_NAMES[known]) : list;
-}
-
 /** Display text of an alert: household conditions are translated from `kind` + `vars`, notification titles are shown as sent. */
 export function alertText(alert: AlertView, t: Translate): string {
   const detail = alert.vars?.detail;

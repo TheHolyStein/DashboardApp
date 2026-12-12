@@ -6,17 +6,18 @@ Household shopping basket: ingredients needed for a chosen range (from `shopping
 
 | Path | Role |
 |---|---|
-| `manifest.ts` | `queries: ['shopping.needs']`, `subscribes: query.changed, basket.add.request, basket.remove.request`, page entry |
+| `manifest.ts` | `queries: ['shopping.needs', 'pantry.stock']`, `subscribes: query.changed, basket.add.request, basket.remove.request`, page entry |
 | `server/index.ts` | `createServer()`: setup (snapshot pusher), bus handlers, routes, `viewFor`, `pushSnapshot` |
 | `server/items.ts` | Manual items CRUD, request upsert/remove, `state` (ticks), `off` groups, trip rows, `pruneStale`, `newTrip` |
 | `server/needs.ts` | Trip range resolution (`TripRange`), `Need` type, `host.query('shopping.needs')` wrapper |
-| `server/snapshot.ts` | `buildView` -> `BasketView` (`trip`, `groups`, `rows`, `failed`); merge via `mergeNeeds` from `@dash/module-kit/food` |
-| `server/migrations.ts` | Migration 1: `m_basket_items`, `m_basket_state`, `m_basket_off`, `m_basket_trip` |
+| `server/snapshot.ts` | `buildView` -> `BasketView` (`trip`, `groups`, `rows`, `failed`, `pantryFailed`); merge via `mergeNeeds` from `@dash/module-kit/food`, then pantry subtraction |
+| `server/stock.ts` | `subtractStock`: takes the pantry's share off a merged row (units g/kg, ml/l convertible) |
+| `server/migrations.ts` | Migration 1: `m_basket_items`, `m_basket_state`, `m_basket_off`, `m_basket_trip`; migration 2: `m_basket_anyway` |
 | `client/Page.svelte` | Page: `RangePicker`, By aisle / By recipe toggle, New trip (confirm), `RecipeStrip`, `Rows`, `AddItem` |
 | `client/store.svelte.ts` | `BasketStore`: `GET /view?tz=` on mount and on every snapshot change, optimistic mutations, newest answer wins (sequence counter) |
 | `client/{RecipeStrip,Rows,AddItem,Tile,Detail}.svelte` | Strip chips with on/off checkbox, `ChecklistRow` rows + collapsed "In the basket", add field, tile, detail |
 | `fixtures/tile.json`, `fixtures/detail.json` | `BasketView`-shaped fixtures |
-| `tests/` | `helpers.ts`, `items`, `needs`, `requests`, `server` (contract suite), `client` |
+| `tests/` | `helpers.ts` (mock `pantry.stock` provider), `items`, `needs`, `pantry`, `requests`, `server` (contract suite), `client` |
 
 ## Interfaces
 
@@ -31,14 +32,18 @@ Household shopping basket: ingredients needed for a chosen range (from `shopping
 | POST `/needs/:key/toggle` | edit | `{done}`; key is a merged row key or a single need key; unknown key 404; ticks every part (manual parts too) |
 | POST `/groups/:id/toggle` | edit | `{on}`: switch a planned meal on/off for this trip |
 | PUT `/trip` | edit | `{preset, from?, to?}`; custom trip capped at 62 days (`invalid`, HTTP 422); clears ticks and switch-offs |
-| POST `/trip/new` | edit | "New trip": clears ticks and switch-offs, keeps open manual items |
+| POST `/trip/new` | edit | "New trip": clears ticks, switch-offs and "Buy anyway", keeps open manual items |
+| POST `/anyway` | edit | `{key, on}`: keep a pantry-covered merged row on this trip's list (body only, keys contain `|`) |
+| POST `/pantry/clear` | edit | `{keys, tz?}`: clears the ticks of those rows and removes their manual items; answers `{count}`. The client calls it only after pantry's own `POST /items/bulk` (via `PageProps.call`) succeeded, so the pantry grant is enforced by the pantry |
 
 Handlers return 204 (undefined) unless noted. Errors: `invalid` (422), `not_found` (404).
 
 **Bus**: subscribes `query.changed` (`name === 'shopping.needs'` -> push snapshot), `basket.add.request {sourceKey, name, qty, unit, note, createdBy}` (idempotent upsert by `sourceKey`; done/deleted request items are tombstoned and never revived), `basket.remove.request {sourceKey}`. Publishes nothing. Producers: calendar `#shopping`, todo shopping hand-over.
 
 **Snapshot** (module-wide, `host.push(null, BasketView)`): household view, pushed after every mutation, request and `query.changed`.
-`BasketView = { trip: {preset, fromDate, toDate}, groups: BasketGroup[], rows: BasketRow[], failed: string[] }`; `BasketGroup = {id, title, date, on, createdBy, needs}`; `BasketRow = {key, name, qty, qtyMax, unit, category, done, doneBy, sources[{groupId,title}], createdBy[], manualId}`.
+`BasketView = { trip: {preset, fromDate, toDate}, groups: BasketGroup[], rows: BasketRow[], failed: string[] }`; `BasketGroup = {id, title, date, on, createdBy, needs}`; `BasketRow = {key, name, qty, qtyMax, unit, category, done, doneBy, sources[{groupId,title}], createdBy[], manualId, have, atHome, anyway}`.
+
+**Pantry**: `viewFor` also asks `pantry.stock` (as the caller). Per merged row: stock of the same normalized name in a compatible unit is subtracted (qty shrinks, `have` says how much is at home); fully covered -> `atHome` (collapsed "At home (n)" section with a "Buy anyway" toggle, per trip in `m_basket_anyway`; `anyway` rows show the full need again with "Already at home" to undo); a pantry entry without quantity, or an unquantified need with any stock, counts as covered; an incompatible unit or zero stock changes nothing. A failing pantry sets `pantryFailed` (no subtraction, small note); a user without a pantry grant just gets an empty answer. `query.changed` for `pantry.stock` refreshes the snapshot.
 
 **DB** (migration 1): `m_basket_items` (id, name, qty, unit, category, note, source_key, created_by, created_at, done, done_at, done_by, deleted), `m_basket_state` (key PK, done, done_by, done_at), `m_basket_off` (group_id PK), `m_basket_trip` (single row `id = 1`: preset, from_date, to_date, started_at).
 
@@ -66,10 +71,10 @@ Handlers return 204 (undefined) unless noted. Errors: `invalid` (422), `not_foun
 
 - Run: `pnpm --filter @dash/module-basket test`; typecheck `pnpm --filter @dash/module-basket typecheck`.
 - `tests/helpers.ts` shared setup; `items.test.ts` CRUD/requests/trip; `needs.test.ts` merge and range; `requests.test.ts` bus handlers; `server.test.ts` contract suite; `client.test.ts` Page/Rows/AddItem (races, focus, 44 px tick wrapper).
-- E2E: `e2e/kitchen.spec.ts` (recipe -> plan -> calendar -> basket, desktop + 400 px phone).
+- E2E: `e2e/kitchen.spec.ts` (recipe -> plan -> calendar -> basket, desktop + 400 px phone), `e2e/pantry.spec.ts` (pantry item -> basket "At home").
 
 ## Extend here
 
 - New aisle: `FoodCategory` and keyword table in `packages/module-kit/src/food/category.ts` (shared, orchestrator), then `aisle.<id>` i18n in `Rows.svelte`.
-- Pantry later: insert a stock-subtraction step between `mergeNeeds` and row building in `server/snapshot.ts`.
+- Stock subtraction lives in `server/stock.ts` (called per merged row in `buildView`).
 - New route: `r.<method>(path, {level, body?, query?}, handler)`; call `pushSnapshot` after a write; test in `tests/items.test.ts`.

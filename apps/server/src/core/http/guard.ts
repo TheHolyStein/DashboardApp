@@ -152,12 +152,37 @@ export function urlHostname(u: URL): string {
   return h.startsWith('[') && h.endsWith(']') ? h.slice(1, -1) : h;
 }
 
+export type TestHosts = ReadonlySet<string>;
+
+/**
+ * Test-only escape hatch for end-to-end runs that need the server to import from a local fixture server.
+ * `DASH_TEST_ALLOW_HOSTS` is a comma list of `127.0.0.1:<port>` and is honoured ONLY when `NODE_ENV === 'test'`;
+ * in any other mode (production, development, unset) it is ignored. Anything that is not a loopback IPv4 literal
+ * with a port is dropped. An allowed host:port skips only the port and address-class checks of the `publicUrl` rule
+ * (and must then resolve to loopback); every other check, and every other host, is unchanged.
+ */
+export function testAllowedHosts(env: NodeJS.ProcessEnv): TestHosts {
+  const out = new Set<string>();
+  if (env['NODE_ENV'] !== 'test') return out;
+  for (const raw of (env['DASH_TEST_ALLOW_HOSTS'] ?? '').split(',')) {
+    const e = raw.trim();
+    const m = /^127\.0\.0\.1:(\d{1,5})$/.exec(e);
+    if (m && Number(m[1]) >= 1 && Number(m[1]) <= 65535) out.add(e);
+  }
+  return out;
+}
+
+export function isTestHost(u: URL, hosts: TestHosts | undefined): boolean {
+  return hosts !== undefined && hosts.has(`${urlHostname(u)}:${effectivePort(u)}`);
+}
+
 /** Static (pre-DNS) validation of a URL under a rule. Throws forbidden. */
 export function checkUrl(
   u: URL,
   rule: Rule,
   manifest: Pick<ModuleManifest, 'outbound'>,
   lanDevices: readonly string[],
+  testHosts?: TestHosts,
 ): void {
   if (u.username || u.password) throw new DashError('forbidden', 'URLs with credentials are not allowed');
   const hostname = urlHostname(u).toLowerCase();
@@ -172,7 +197,7 @@ export function checkUrl(
     }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new DashError('forbidden', 'scheme not allowed');
     const port = effectivePort(u);
-    if (port !== 80 && port !== 443) throw new DashError('forbidden', 'port not allowed');
+    if (port !== 80 && port !== 443 && !isTestHost(u, testHosts)) throw new DashError('forbidden', 'port not allowed');
   } else if (rule === 'lanDevice') {
     if (!manifest.outbound.some((r) => r.kind === 'lanDevice')) {
       throw new DashError('forbidden', 'module has no lanDevice outbound rule');
@@ -190,9 +215,9 @@ export function checkUrl(
 }
 
 /** Checks every resolved address against the rule's required class. Throws forbidden. */
-export function checkAddresses(rule: Rule, addresses: readonly string[]): void {
+export function checkAddresses(rule: Rule, addresses: readonly string[], testHost = false): void {
   if (addresses.length === 0) throw new DashError('upstream', 'host did not resolve');
-  const need: AddressClass = rule === 'lanDevice' ? 'private' : 'public';
+  const need: AddressClass = rule === 'lanDevice' ? 'private' : testHost && rule === 'publicUrl' ? 'loopback' : 'public';
   for (const a of addresses) {
     if (classifyAddress(a) !== need) throw new DashError('forbidden', `address not allowed for rule ${rule}`);
   }

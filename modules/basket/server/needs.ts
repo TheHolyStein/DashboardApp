@@ -93,6 +93,18 @@ export function tripRange(trip: Pick<TripRow, 'preset' | 'from_date' | 'to_date'
   };
 }
 
+export type Stock = QueryResult<'pantry.stock'>;
+
+/** What the household has at home, as the user (no grant on the pantry = nothing). A failing pantry never blocks the basket. */
+export async function fetchStock(host: HostServices, userId: string): Promise<{ stock: Stock[]; failed: boolean }> {
+  try {
+    const answer = await host.query('pantry.stock', {}, { as: userId });
+    return { stock: answer.items, failed: answer.failed.length > 0 };
+  } catch {
+    return { stock: [], failed: true };
+  }
+}
+
 /** What the providers know for the range, as the user; `failed` lists providers that threw or timed out. */
 export async function fetchNeeds(host: HostServices, userId: string, range: TripRange): Promise<{ needs: Need[]; failed: string[] }> {
   const answer = await host.query('shopping.needs', { from: range.from, to: range.to }, { as: userId });

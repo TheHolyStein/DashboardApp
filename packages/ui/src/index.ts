@@ -22,7 +22,7 @@ export { default as TagChip } from './TagChip.svelte';
 export { default as TagPicker } from './TagPicker.svelte';
 export type { Tag } from './tag.js';
 export { default as RangePicker } from './RangePicker.svelte';
-export { resolveRange } from './range.js';
+export { MAX_CUSTOM_DAYS, resolveRange, validateCustomRange } from './range.js';
 export type { RangePreset, ResolvedRange } from './range.js';
 export { default as UserChip } from './UserChip.svelte';
 export { USER_PALETTE, userColor, initials } from './user-color.js';

@@ -26,6 +26,7 @@
   // At the minimum height (one row) only the greeting and the next event fit.
   const roomy = $derived(size.h >= 2);
   const todoCount = $derived(data?.todos.due.length ?? 0);
+  const mealCount = $derived(data?.meals?.length ?? 0);
   const overdue = $derived(data?.todos.overdue ?? 0);
   const hint = $derived(data?.weatherHint ? hintText(data.weatherHint, t, locale, timeZone) : '');
   const nextStarted = $derived(data?.next ? Date.parse(data.next.start) <= now.getTime() : false);
@@ -61,6 +62,13 @@
             {overdue > 0
               ? t('m.briefing.todos.overdue', '{n} to do, {o} overdue', { n: todoCount, o: overdue })
               : t('m.briefing.todos', '{n} to do', { n: todoCount })}
+          </p>
+        {/if}
+        {#if mealCount > 0}
+          <p class="count">
+            {mealCount === 1
+              ? t('m.briefing.meals.one', '1 meal planned')
+              : t('m.briefing.meals.other', '{n} meals planned', { n: mealCount })}
           </p>
         {/if}
         {#if hint}<p class="hint">{hint}</p>{/if}

@@ -16,7 +16,10 @@ export default defineManifest({
   settings: z.object({}),
   config: z.object({}),
   levels: ['view', 'edit'],
-  jobs: [{ name: 'today', intervalSec: 900, mode: 'always', per: 'module' }],
+  jobs: [
+    { name: 'today', intervalSec: 900, mode: 'always', per: 'module' },
+    { name: 'sweep-images', intervalSec: 86_400, mode: 'always', per: 'module' },
+  ],
   publishes: ['query.changed'],
   subscribes: [],
   outbound: [{ kind: 'publicUrl' }],

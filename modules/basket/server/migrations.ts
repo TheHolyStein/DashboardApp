@@ -37,4 +37,6 @@ export const migrations: Migration[] = [
       started_at TEXT NOT NULL
     );`,
   },
+  // "Buy anyway": merged rows (by key) that stay on the list although the pantry covers them, per trip.
+  { id: 2, up: `CREATE TABLE m_basket_anyway (key TEXT PRIMARY KEY);` },
 ];

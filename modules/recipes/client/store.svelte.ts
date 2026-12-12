@@ -17,7 +17,12 @@ export interface Recipe {
   steps: Array<{ section: string | null; text: string }>; tagIds: string[]; version: number;
 }
 export interface RecipeCard { id: string; title: string; imageUrl: string | null; prepMin: number | null; cookMin: number | null; tagIds: string[]; servings: number }
-export interface PlanEntry { id: string; recipeId: string; recipeTitle: string; date: string; slot: Slot; servings: number; note: string | null; createdBy: string }
+export interface LeftoverLink { id: string; day: string; slot: Slot; servings: number }
+export interface PlanEntry {
+  id: string; recipeId: string; recipeTitle: string; date: string; slot: Slot; servings: number; note: string | null; createdBy: string;
+  /** Id of the planned meal this entry is the leftovers of. */
+  leftoverOf?: string | null; leftovers?: LeftoverLink[]; nutrition?: Nutrition | null;
+}
 
 /** What the editor starts from: a saved recipe, or an import draft (nothing saved yet). */
 export interface Draft {

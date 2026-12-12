@@ -1,5 +1,5 @@
-import type { AgendaEvent, AlertView, Briefing, DayDetail, WeatherHint } from '../manifest.js';
-import { ALERT_WINDOW_MS, MAX_ALERTS, type UserState } from './state.js';
+import type { AgendaEvent, DueView, MealView, AlertView, Briefing, DayDetail, WeatherHint } from '../manifest.js';
+import { ALERT_WINDOW_MS, MAX_ALERTS, MAX_DUE, MAX_EVENTS, MAX_MEALS, type DatedLite, type UserState } from './state.js';
 
 const RAIN_WINDOW_MS = 12 * 3600 * 1000;
 /** Deliberate rule: a weather update older than 6 h is not trusted any more; no hint is better than a wrong one. */
@@ -106,13 +106,32 @@ function alertsOf(state: UserState, nowMs: number): AlertView[] {
   });
 }
 
-/** Events of the stored agenda that fall on `date` (a summary of another day contributes nothing). */
-function agendaOf(state: UserState, date: string): AgendaEvent[] {
-  return state.calendar && state.calendar.date === date ? state.calendar.events : [];
+/** Local calendar date of an ISO instant in `tz`, or null when it does not parse. */
+function dateOfInstant(iso: string, tz: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso; // an all-day date has no zone
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : localDate(d, tz);
 }
 
-function nextEvent(state: UserState, today: string, nowMs: number): Briefing['next'] {
-  const candidates: Array<{ title: string; start: string }> = agendaOf(state, today).filter((e) => !e.allDay);
+/** Dated items of one kind that fall on `date` (local), in the order they arrived. */
+const datedOn = (state: UserState, kind: string, date: string, tz: string): DatedLite[] =>
+  (state.dated ?? []).filter((d) => d.kind === kind && dateOfInstant(d.start, tz) === date);
+
+/**
+ * Events on `date`: the stored calendar agenda plus any `event` items a provider of `dated.items` answered
+ * (the same title and start is shown once).
+ */
+function agendaOf(state: UserState, date: string, tz: string): AgendaEvent[] {
+  const stored = state.calendar && state.calendar.date === date ? state.calendar.events : [];
+  const seen = new Set(stored.map((e) => `${e.start}\u0000${e.title}`));
+  const extra = datedOn(state, 'event', date, tz)
+    .filter((d) => !seen.has(`${d.start}\u0000${d.title}`))
+    .map((d): AgendaEvent => ({ uid: `dated:${d.start}:${d.title}`, title: d.title, start: d.start, end: d.start, allDay: d.allDay }));
+  return [...stored, ...extra].sort((a, b) => a.start.localeCompare(b.start)).slice(0, MAX_EVENTS);
+}
+
+function nextEvent(state: UserState, today: string, tz: string, nowMs: number): Briefing['next'] {
+  const candidates: Array<{ title: string; start: string }> = agendaOf(state, today, tz).filter((e) => !e.allDay);
   if (state.upcoming) candidates.push(state.upcoming);
   let best: { title: string; start: string; ms: number } | null = null;
   for (const { title, start } of candidates) {
@@ -123,14 +142,25 @@ function nextEvent(state: UserState, today: string, nowMs: number): Briefing['ne
   return best ? { title: best.title, start: best.start, minutesUntil: Math.ceil((best.ms - nowMs) / 60_000) } : null;
 }
 
-const todosOf = (state: UserState, today: string): Briefing['todos'] =>
-  state.todo && state.todo.date === today
-    ? { due: state.todo.due.map((d) => ({ title: d.title, list: d.list })), overdue: state.todo.overdue }
-    : { due: [], overdue: 0 };
+const view = (d: DatedLite): DueView => (d.by ? { title: d.title, by: d.by } : { title: d.title });
+
+/** Open todos due on `date` and the count of open ones due on an earlier day. */
+function todosOf(state: UserState, date: string, tz: string): Briefing['todos'] {
+  const open = (state.dated ?? []).filter((d) => d.kind === 'todo' && d.done !== true);
+  const due = open.filter((d) => dateOfInstant(d.start, tz) === date);
+  const overdue = open.filter((d) => {
+    const day = dateOfInstant(d.start, tz);
+    return day !== null && day < date;
+  }).length;
+  return { due: due.slice(0, MAX_DUE).map(view), overdue };
+}
+
+const mealsOf = (state: UserState, date: string, tz: string): MealView[] =>
+  datedOn(state, 'meal', date, tz).slice(0, MAX_MEALS).map(view);
 
 /**
  * The briefing of one user at `now` in time zone `tz`. Pure: no I/O, no clock, no randomness. Every source may be
- * missing; its section is then empty (or null). Summaries and pins that belong to another day do not show.
+ * missing; its section is then empty (or null). Calendar summaries and pins that belong to another day do not show.
  */
 export function compose(state: UserState, now: Date, tz: string): Briefing {
   const nowMs = now.getTime();
@@ -138,9 +168,10 @@ export function compose(state: UserState, now: Date, tz: string): Briefing {
   return {
     greeting: greetingAt(hour),
     date,
-    next: nextEvent(state, date, nowMs),
-    eventsToday: agendaOf(state, date).length,
-    todos: todosOf(state, date),
+    next: nextEvent(state, date, tz, nowMs),
+    eventsToday: agendaOf(state, date, tz).length,
+    todos: todosOf(state, date, tz),
+    meals: mealsOf(state, date, tz),
     weatherHint: weatherHint(state, nowMs),
     pins: state.pins.filter((p) => p.date === date).map((p) => ({ key: p.key, title: p.title })),
     alerts: alertsOf(state, nowMs),
@@ -152,9 +183,29 @@ export function composeDay(state: UserState, now: Date, tz: string): Omit<DayDet
   const date = localDate(now, tz);
   return {
     date,
-    today: agendaOf(state, date),
-    tomorrow: agendaOf(state, nextDate(date)),
-    todos: todosOf(state, date),
+    today: agendaOf(state, date, tz),
+    tomorrow: agendaOf(state, nextDate(date), tz),
+    todos: todosOf(state, date, tz),
+    meals: mealsOf(state, date, tz),
     alerts: alertsOf(state, now.getTime()),
   };
+}
+
+/** The first instant of local calendar `date` in `tz` (UTC ISO). Two refinement steps settle zones with DST shifts. */
+export function dayStart(date: string, tz: string): string {
+  let f: Intl.DateTimeFormat;
+  try {
+    f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  } catch {
+    return `${date}T00:00:00.000Z`;
+  }
+  const wall = Date.parse(`${date}T00:00:00.000Z`);
+  let guess = wall;
+  for (let i = 0; i < 2; i++) {
+    const parts = f.formatToParts(new Date(guess));
+    const n = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const shown = Date.UTC(n('year'), n('month') - 1, n('day'), n('hour') % 24, n('minute'), n('second'));
+    guess -= shown - wall;
+  }
+  return new Date(guess).toISOString();
 }

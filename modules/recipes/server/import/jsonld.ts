@@ -17,6 +17,7 @@ const MAX_ITEMS = 200;
 const MAX_KEYWORDS = 50;
 const MAX_STEPS = 100; // RecipeInput allows at most 100 steps
 const MAX_DEPTH = 8;
+const MAX_NODES = 5000; // visited nodes per walk, so a wide page cannot burn CPU
 
 /** The text of a schema.org value: a string, a number, or an object with name/text/@value. */
 function str(v: unknown, depth = 0): string {
@@ -33,19 +34,25 @@ function isRecipe(o: Obj): boolean {
   return list(o['@type']).some((t) => typeof t === 'string' && /(?:^|[/#:])Recipe$/i.test(t));
 }
 
-/** The first Recipe in parsed JSON-LD: the value itself, arrays, `@graph`, `mainEntity`. */
-export function findRecipe(value: unknown, depth = 0): Obj | null {
-  if (depth > MAX_DEPTH) return null;
-  if (Array.isArray(value)) {
-    for (const v of value.slice(0, MAX_ITEMS)) {
-      const r = findRecipe(v, depth + 1);
-      if (r) return r;
+/** The first Recipe in parsed JSON-LD: the value itself, arrays, `@graph`, `mainEntity`. Gives up after `MAX_NODES` visited nodes. */
+export function findRecipe(value: unknown): Obj | null {
+  let budget = MAX_NODES;
+  const walk = (v: unknown, depth: number): Obj | null => {
+    if (depth > MAX_DEPTH || budget <= 0) return null;
+    budget--;
+    if (Array.isArray(v)) {
+      for (const item of v.slice(0, MAX_ITEMS)) {
+        const r = walk(item, depth + 1);
+        if (r) return r;
+        if (budget <= 0) return null;
+      }
+      return null;
     }
-    return null;
-  }
-  if (!isObj(value)) return null;
-  if (isRecipe(value)) return value;
-  return findRecipe(value['@graph'], depth + 1) ?? findRecipe(value['mainEntity'], depth + 1);
+    if (!isObj(v)) return null;
+    if (isRecipe(v)) return v;
+    return walk(v['@graph'], depth + 1) ?? walk(v['mainEntity'], depth + 1);
+  };
+  return walk(value, 0);
 }
 
 /** Parses the JSON-LD script bodies; the first Recipe wins. A block that is not valid JSON is skipped with a warning. */

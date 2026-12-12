@@ -238,7 +238,7 @@
         <input bind:value={title} required maxlength="200" aria-describedby={describedBy} aria-invalid={invalid} />
       {/snippet}
     </Field>
-    <Field label={t('module.recipes.description', 'Description')}>
+    <Field label={t('module.recipes.field.description', 'Description')}>
       <textarea bind:value={description} rows="2" maxlength="5000"></textarea>
     </Field>
     <div class="row">
@@ -276,10 +276,10 @@
     <fieldset>
       <legend>{t('module.recipes.nutrition', 'Nutrition per serving')}</legend>
       <div class="row">
-        <Field label={t('module.recipes.nut.kcal', 'kcal')}><input type="number" min="0" bind:value={kcal} /></Field>
-        <Field label={t('module.recipes.nut.protein', 'Protein')}><input type="number" min="0" bind:value={protein} /></Field>
-        <Field label={t('module.recipes.nut.carbs', 'Carbs')}><input type="number" min="0" bind:value={carbs} /></Field>
-        <Field label={t('module.recipes.nut.fat', 'Fat')}><input type="number" min="0" bind:value={fat} /></Field>
+        <Field label={t('module.recipes.nut.kcal', 'kcal')}><input type="number" min="0" step="any" bind:value={kcal} /></Field>
+        <Field label={t('module.recipes.nut.protein', 'Protein')}><input type="number" min="0" step="any" bind:value={protein} /></Field>
+        <Field label={t('module.recipes.nut.carbs', 'Carbs')}><input type="number" min="0" step="any" bind:value={carbs} /></Field>
+        <Field label={t('module.recipes.nut.fat', 'Fat')}><input type="number" min="0" step="any" bind:value={fat} /></Field>
       </div>
     </fieldset>
 

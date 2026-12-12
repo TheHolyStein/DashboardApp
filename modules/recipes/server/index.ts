@@ -3,7 +3,7 @@ import { BinaryResponse, DashError, type HostServices } from '@dash/contract';
 import { createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
 import manifest from '../manifest.js';
 import { datedItems, shoppingNeeds } from './answers.js';
-import { importRecipe } from './import/index.js';
+import { importRecipe, sweepImportImages } from './import/index.js';
 import { migrations } from './migrations.js';
 import { addEntry, getEntry, patchEntry, PlanInput, PlanPatch, PlanQuery, planBetween, removeEntry } from './plan.js';
 import { BLOB_RE, createRecipe, deleteRecipe, getRecipe, ListQuery, listRecipes, RecipeInput, RecipeUpdate, updateRecipe } from './recipes.js';
@@ -47,6 +47,7 @@ function createServer() {
       today: async ({ host }) => {
         pusherOf().push(null, await buildSnapshot(host));
       },
+      'sweep-images': ({ host }) => sweepImportImages(host),
     },
     answer: {
       'dated.items': (ctx, args, host) => datedItems(host, ctx, args),
@@ -91,7 +92,7 @@ function createServer() {
         return entry;
       });
       r.patch('/plan/:id', { level: 'edit', body: PlanPatch }, async (req) => {
-        const entry = patchEntry(db, req.params['id'] ?? '', req.body);
+        const entry = patchEntry(db, req.params['id'] ?? '', req.body, host.now());
         await changed(host);
         return entry;
       });

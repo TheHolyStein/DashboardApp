@@ -14,7 +14,7 @@ import type {
 import { validateTheme } from '@dash/contract';
 import type { Component } from 'svelte';
 import { themes as generatedThemes } from '../generated/themes.js';
-import { interpolate, lookupLocale, setStringOverlay } from '../lib/i18n.js';
+import { interpolate, lookupLocale, pickStrings, setStringOverlay } from '../lib/i18n.js';
 import { session } from '../lib/session.svelte.js';
 import { stream } from '../lib/stream.svelte.js';
 import { loadThemeStylesheet, type StylesheetHandle, type StylesheetLoader } from './css-loader.js';
@@ -93,7 +93,7 @@ export function createThemeEngine(deps: ThemeEngineDeps) {
 
   // ---- translate: theme strings, then app locale strings, then the fallback ----
   const t: Translate = (key, fallback, vars) => {
-    const own = current.strings[deps.locale()];
+    const own = pickStrings(current.strings, deps.locale());
     const text = (own && Object.hasOwn(own, key) ? own[key] : undefined) ?? deps.localeString(key) ?? fallback;
     return interpolate(text, vars);
   };
@@ -355,6 +355,6 @@ export const theme = createThemeEngine({
 
 // Theme strings also reach module code that uses the global `t` from lib/i18n.
 setStringOverlay((key) => {
-  const own = theme.current.strings[session.me?.prefs.locale ?? 'en'];
+  const own = pickStrings(theme.current.strings, session.me?.prefs.locale);
   return own && Object.hasOwn(own, key) ? own[key] : undefined;
 });

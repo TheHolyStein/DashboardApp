@@ -3,6 +3,8 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { DashError } from '@dash/contract';
 import { extractRecipe, parseIsoDuration } from '../server/import/index.js';
+import { findRecipe } from '../server/import/jsonld.js';
+import server from '../server/index.js';
 import { as, setup } from './helpers.js';
 
 const fixture = (name: string): string => readFileSync(new URL(`../fixtures/import/${name}.html`, import.meta.url), 'utf8');
@@ -243,5 +245,47 @@ describe('POST /import', () => {
     const { router } = await setup();
     expect((await router.call('POST', '/import', { ...as(), body: { url: 'file:///etc/passwd' } })).status).toBe(422);
     expect((await router.call('POST', '/import', { ...as('u1', 'view'), body: { url: 'https://a.example.com/' } })).status).toBe(403);
+  });
+});
+
+describe('import image sweep', () => {
+  const job = (host: Awaited<ReturnType<typeof setup>>['host']) => server.jobs!['sweep-images']!({ host, instance: null, signal: new AbortController().signal });
+  const doImport = async () => {
+    const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#c33' } }).png().toBuffer();
+    const { host, router } = await setup();
+    host.respond('https://kitchen.example.com/r/1', { data: fixture('jsonld-simple') });
+    host.respond('https://kitchen.example.com/img/soup.png', { data: new Uint8Array(png) });
+    const res = await router.call('POST', '/import', { ...as(), body: { url: 'https://kitchen.example.com/r/1' } });
+    const key = ((res.body as { draft: { imageBlob: string } }).draft).imageBlob;
+    return { host, router, key };
+  };
+
+  it('deletes an unreferenced import image after 24 h but not before', async () => {
+    const { host, key } = await doImport();
+    host.advance(23 * 3_600_000);
+    await job(host);
+    expect(await host.store.blob.get(key)).toBeDefined();
+    host.advance(2 * 3_600_000);
+    await job(host);
+    expect(await host.store.blob.get(key)).toBeUndefined();
+    expect(await host.store.keys('import-image:')).toEqual([]);
+  });
+
+  it('keeps an image a recipe references', async () => {
+    const { host, router, key } = await doImport();
+    const res = await router.call('POST', '/recipes', { ...as(), body: { title: 'Soup', servings: 2, ingredients: [], steps: [], tagIds: [], imageBlob: key } });
+    expect(res.status).toBe(200);
+    host.advance(48 * 3_600_000);
+    await job(host);
+    expect(await host.store.blob.get(key)).toBeDefined();
+  });
+});
+
+describe('findRecipe node budget', () => {
+  it('stops a wide walk and returns what was found', () => {
+    const wide = Array.from({ length: 200 }, () => ({ '@graph': Array.from({ length: 200 }, () => ({ '@type': 'Thing' })) }));
+    const late = [...wide, { '@type': 'Recipe', name: 'late' }];
+    expect(findRecipe(late)).toBeNull();
+    expect(findRecipe([{ '@type': 'Recipe', name: 'early' }, ...wide])).toMatchObject({ name: 'early' });
   });
 });

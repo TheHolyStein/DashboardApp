@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { EventName, EventPayload, ModuleInstance } from '@dash/contract';
+import type { EventName, EventPayload, ModuleInstance, QueryResult } from '@dash/contract';
 import { createMockHostWithSetup, createMockRouter, runServerContractSuite, type MockHost } from '@dash/module-kit/testing';
 import server from '../server/index.js';
 import { MAX_ALERTS, MAX_PINS, type UserState } from '../server/state.js';
@@ -10,10 +10,25 @@ runServerContractSuite(server, { moduleDir: import.meta.dirname + '/..' });
 const START = new Date('2026-11-12T07:30:00.000Z'); // 08:30 in Berlin, 07:30 in UTC
 const inst = (id: string, ownerId: string): ModuleInstance => ({ id, ownerId, pageId: 'p1', settings: {} });
 
+type Dated = QueryResult<'dated.items'>;
+const dated = (kind: string, title: string, start: string, over: Partial<Dated> = {}): Dated => ({
+  id: `${kind}:${title}`, kind, title, start, end: null, allDay: false, icon: null, color: null,
+  done: kind === 'todo' ? false : null, createdBy: null, creatorLabel: null, href: '', toggleUrl: null, ...over,
+});
+
 async function setup() {
+  /** What the providers answer, per `as` user; a user without an entry (no grant) gets nothing. */
+  const answers = new Map<string, Dated[]>();
+  const failing = { value: false };
   const host = await createMockHostWithSetup(server, {
     now: START,
     prepare: (h) => {
+      h.query = ((name: string, args: { from: string; to: string }, o: { as: string }) => {
+        h.queried.push({ name: name as 'dated.items', args, as: o.as });
+        if (failing.value) return Promise.resolve({ items: [], failed: ['todo', 'recipes'] });
+        const items = (answers.get(o.as) ?? []).filter((i) => i.start >= args.from && i.start < args.to);
+        return Promise.resolve({ items: items.map((i) => ({ ...i, source: 'todo' })), failed: [] });
+      }) as never;
       h.setUsers([
         { id: 'u1', name: 'One', handle: 'one', timeZone: 'Europe/Berlin' },
         { id: 'u2', name: 'Two', handle: 'two', timeZone: 'UTC' },
@@ -32,7 +47,8 @@ async function setup() {
     return all[all.length - 1]!;
   };
   const compose = () => server.jobs!['compose']!({ host, instance: null, signal: new AbortController().signal });
-  return { host, router, send, pushedTo, last, compose };
+  const changed = (): Promise<void> => server.on!['query.changed']!({ name: 'dated.items', source: 'todo' } as never, host);
+  return { host, router, send, pushedTo, last, compose, answers, failing, changed };
 }
 
 const summary = (userId: string, title: string, start = '2026-11-12T09:00:00.000Z') => ({
@@ -43,12 +59,13 @@ const summary = (userId: string, title: string, start = '2026-11-12T09:00:00.000
 
 describe('event handlers', () => {
   test("user A's summary never appears in user B's snapshot", async () => {
-    const { send, last, pushedTo } = await setup();
+    const { send, last, pushedTo, answers, changed } = await setup();
     await send('calendar.day.summary', summary('u1', 'Secret dentist'));
-    await send('todo.day.summary', { userId: 'u1', date: '2026-11-12', overdue: 2, due: [{ id: 't', title: 'Private todo', list: 'week' }] });
+    answers.set('u1', [dated('todo', 'Private todo', '2026-11-12T12:00:00.000Z'), dated('todo', 'Old', '2026-11-10T12:00:00.000Z')]);
+    await changed();
     expect(last('i1').next?.title).toBe('Secret dentist');
-    expect(last('i1').todos.due).toEqual([{ title: 'Private todo', list: 'week' }]);
-    expect(pushedTo('i2')).toEqual([]);
+    expect(last('i1').todos).toEqual({ due: [{ title: 'Private todo' }], overdue: 1 });
+    expect(pushedTo('i2').every((x) => x.next === null && x.todos.due.length === 0)).toBe(true);
     await send('calendar.day.summary', summary('u2', 'Other meeting', '2026-11-12T10:00:00.000Z'));
     expect(last('i2').next?.title).toBe('Other meeting');
     expect(JSON.stringify(pushedTo('i2'))).not.toContain('Secret dentist');
@@ -166,7 +183,6 @@ describe('review fixes', () => {
 
   test('events for a user without a briefing instance store nothing', async () => {
     const { send, host, pushedTo } = await setup();
-    await send('todo.day.summary', { userId: 'u3', date: '2026-11-12', overdue: 1, due: [] });
     await send('pin.request', { sourceKey: 'k', title: 'P', date: '2026-11-12', userIds: ['u3'] });
     expect(await host.store.keys()).toEqual([]);
     expect(pushedTo('i1')).toEqual([]);
@@ -231,14 +247,12 @@ describe('bounds and ordering', () => {
     const { send, host, last } = await setup();
     await Promise.all([
       send('calendar.day.summary', summary('u1', 'Standup')),
-      send('todo.day.summary', { userId: 'u1', date: '2026-11-12', overdue: 1, due: [] }),
       send('pin.request', { sourceKey: 'k', title: 'Pin', date: '2026-11-12', userIds: ['u1'] }),
     ]);
     const stored = await host.store.get<UserState>('u:u1');
     expect(stored?.calendar?.events).toHaveLength(1);
-    expect(stored?.todo?.overdue).toBe(1);
     expect(stored?.pins).toHaveLength(1);
-    expect(last('i1')).toMatchObject({ eventsToday: 1, todos: { overdue: 1 }, pins: [{ key: 'k', title: 'Pin' }] });
+    expect(last('i1')).toMatchObject({ eventsToday: 1, pins: [{ key: 'k', title: 'Pin' }] });
     expect((last('i1').rev)).toBeGreaterThanOrEqual(1);
   });
 });
@@ -290,21 +304,23 @@ describe('GET /day', () => {
     expect(host).toBeDefined();
   };
 
-  test('returns the caller\'s own agenda and todos, stamped, and never another user\'s', async () => {
-    const { host, router, send } = await setup();
+  test('returns the caller\'s own agenda, todos and meals, stamped, and never another user\'s', async () => {
+    const { host, router, send, answers } = await setup();
     await sampleFor(host, send);
-    await send('todo.day.summary', { userId: 'u1', date: '2026-11-12', overdue: 0, due: [{ id: 't', title: 'Milk', list: 'shopping' }] });
+    answers.set('u1', [dated('todo', 'Milk', '2026-11-12T12:00:00.000Z'), dated('meal', 'dinner: Soup', '2026-11-12T17:00:00.000Z', { allDay: true })]);
     const mine = await router.call('GET', '/day', { level: 'view', user: { id: 'u1' } });
     expect(mine.status).toBe(200);
     const body = mine.body as DayDetail;
     expect(body.date).toBe('2026-11-12');
     expect(body.today.map((e) => e.title)).toEqual(['Today thing']);
-    expect(body.todos.due).toEqual([{ title: 'Milk', list: 'shopping' }]);
+    expect(body.todos.due).toEqual([{ title: 'Milk' }]);
+    expect(body.meals).toEqual([{ title: 'dinner: Soup' }]);
     expect(body.epoch).toBeTruthy();
     expect(body.rev).toBeGreaterThanOrEqual(1);
     const other = (await router.call('GET', '/day', { level: 'view', user: { id: 'u2' } })).body as DayDetail;
     expect(other.today).toEqual([]);
     expect(other.todos).toEqual({ due: [], overdue: 0 });
+    expect(other.meals).toEqual([]);
   });
 
   test('a view-level request is allowed and an empty briefing answers with empty sections', async () => {
@@ -312,5 +328,94 @@ describe('GET /day', () => {
     const res = await router.call('GET', '/day', { level: 'view', user: { id: 'u2' } });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ date: '2026-11-12', today: [], tomorrow: [], alerts: [] });
+  });
+});
+
+describe('dated.items', () => {
+  test('asks as each user for that user\'s local day plus 30 days back, and a member without a todo grant gets no todo lines', async () => {
+    const { host, last, answers, changed } = await setup();
+    // u1 holds the grants; u2 has none: the broker would answer u2 with nothing from the todo module, only meals.
+    answers.set('u1', [dated('todo', 'Pay rent', '2026-11-12T12:00:00.000Z'), dated('meal', 'dinner: Soup', '2026-11-12T17:00:00.000Z', { allDay: true })]);
+    answers.set('u2', [dated('meal', 'dinner: Soup', '2026-11-12T17:00:00.000Z', { allDay: true })]);
+    await changed();
+    expect(last('i1').todos.due).toEqual([{ title: 'Pay rent' }]);
+    expect(last('i2').todos).toEqual({ due: [], overdue: 0 });
+    expect(JSON.stringify(last('i2'))).not.toContain('Pay rent');
+    expect(last('i2').meals).toEqual([{ title: 'dinner: Soup' }]);
+    const q1 = host.queried.filter((q) => q.as === 'u1').at(-1)!;
+    expect(q1.name).toBe('dated.items');
+    expect(q1.args).toEqual({ from: '2026-10-12T22:00:00.000Z', to: '2026-11-12T23:00:00.000Z' }); // Berlin, DST ended on 25 Oct
+    const q2 = host.queried.filter((q) => q.as === 'u2').at(-1)!;
+    expect(q2.args).toEqual({ from: '2026-10-13T00:00:00.000Z', to: '2026-11-13T00:00:00.000Z' });
+    expect(host.queried.some((q) => q.as === 'u3')).toBe(false); // no instance, no question
+  });
+
+  test('items by someone else carry the author, own items do not', async () => {
+    const { last, answers, changed } = await setup();
+    answers.set('u1', [
+      dated('todo', 'Mine', '2026-11-12T09:00:00.000Z', { createdBy: 'u1', creatorLabel: 'One' }),
+      dated('todo', 'Hers', '2026-11-12T10:00:00.000Z', { createdBy: 'u2', creatorLabel: 'Two' }),
+    ]);
+    await changed();
+    expect(last('i1').todos.due).toEqual([{ title: 'Mine' }, { title: 'Hers', by: 'Two' }]);
+  });
+
+  test('a provider that fails does not stop the briefing, and nothing about it is shown', async () => {
+    const { send, last, failing, changed } = await setup();
+    await send('calendar.day.summary', summary('u1', 'Standup'));
+    failing.value = true;
+    await changed();
+    expect(last('i1')).toMatchObject({ eventsToday: 1, todos: { due: [], overdue: 0 }, meals: [] });
+    expect(JSON.stringify(last('i1'))).not.toMatch(/fail|recipes|error/i);
+  });
+
+  test('a query that throws still composes', async () => {
+    const { host, send, last } = await setup();
+    host.query = () => Promise.reject(new Error('broker down'));
+    await send('calendar.day.summary', summary('u1', 'Standup'));
+    expect(last('i1').eventsToday).toBe(1);
+  });
+
+  test('today\'s items survive a long history: filtering happens before the cap', async () => {
+    const { last, answers, changed } = await setup();
+    const history = Array.from({ length: 400 }, (_, i) => dated('meal', `old ${i}`, '2026-11-05T12:00:00.000Z', { id: `meal:${i}` }));
+    answers.set('u2', [...history, dated('todo', 'Due today', '2026-11-12T12:00:00.000Z'), dated('todo', 'Late', '2026-11-03T12:00:00.000Z'), dated('meal', 'dinner: Soup', '2026-11-12T17:00:00.000Z', { allDay: true })]);
+    await changed();
+    expect(last('i2').todos).toEqual({ due: [{ title: 'Due today' }], overdue: 1 });
+    expect(last('i2').meals).toEqual([{ title: 'dinner: Soup' }]);
+  });
+
+  test('when the query fails the last good answer is used for up to 5 minutes, then it goes', async () => {
+    const { host, last, answers, changed } = await setup();
+    answers.set('u1', [dated('todo', 'Pay rent', '2026-11-12T12:00:00.000Z')]);
+    await changed();
+    expect(last('i1').todos.due).toEqual([{ title: 'Pay rent' }]);
+    host.query = () => Promise.reject(new Error('broker down'));
+    host.advance(2 * 60_000);
+    await changed();
+    expect(last('i1').todos.due).toEqual([{ title: 'Pay rent' }]);
+    host.advance(4 * 60_000);
+    await changed();
+    expect(last('i1').todos.due).toEqual([]);
+  });
+
+  test('query.changed for another query does nothing, for dated.items it republishes with a new rev', async () => {
+    const { host, last, pushedTo, answers, changed } = await setup();
+    await changed();
+    const base = pushedTo('i1').length;
+    await server.on!['query.changed']!({ name: 'shopping.needs', source: 'recipes' } as never, host);
+    expect(pushedTo('i1')).toHaveLength(base);
+    answers.set('u1', [dated('todo', 'New', '2026-11-12T12:00:00.000Z')]);
+    const before = last('i1').rev;
+    await changed();
+    expect(last('i1').rev).toBe(before + 1);
+    expect(last('i1').todos.due).toEqual([{ title: 'New' }]);
+  });
+
+  test('the compose job picks up dated changes without an event', async () => {
+    const { last, answers, compose } = await setup();
+    answers.set('u2', [dated('meal', 'lunch: Pasta', '2026-11-12T12:00:00.000Z', { allDay: true })]);
+    await compose();
+    expect(last('i2').meals).toEqual([{ title: 'lunch: Pasta' }]);
   });
 });

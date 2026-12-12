@@ -1,13 +1,19 @@
 import type { EventPayload, HostServices, UserId } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
 import manifest, { type DayDetail, type Snapshot } from '../manifest.js';
-import { compose, composeDay, localDate } from './compose.js';
-import { cut, emptyState, ownPart, prune, withAlert, withCalendar, withPin, withTodos, withUpcoming, type SystemState, type UserState, type WeatherState } from './state.js';
+import { compose, composeDay, dayStart, localDate, nextDate } from './compose.js';
+import { cut, emptyState, ownPart, prune, withAlert, withCalendar, withPin, withUpcoming, type DatedLite, type SystemState, type UserState, type WeatherState } from './state.js';
 
 const USER_PREFIX = 'u:';
 const REV_PREFIX = 'rev:';
 const GLOBAL_KEY = 'g';
 const DEFAULT_TZ = 'UTC';
+/** How far back open todos still count as overdue. */
+const OVERDUE_DAYS = 30;
+/** Upper bound of dated items one composition keeps, whatever a provider sends. */
+const MAX_DATED = 300;
+/** How long the last complete dated answer stands in for a failing query. */
+const LAST_GOOD_MS = 5 * 60_000;
 
 /** Household-wide conditions and weather: the events that carry them name no user, so every briefing shows them. */
 interface GlobalState {
@@ -34,8 +40,17 @@ interface Runtime {
 /** Changes one user's (pruned) state; gets the user's local date and the current instant. */
 type UserChange = (s: UserState, today: string, nowMs: number) => UserState;
 
+/** The calendar date before `date`. */
+function previousDate(date: string): string {
+  const d = new Date(`${date}T12:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
 function createBriefingServer() {
   let rt: Runtime | undefined;
+  /** Each user's last complete dated answer, reused for a few minutes when the query fails. */
+  const lastGood = new Map<UserId, { at: number; day: string; items: DatedLite[] }>();
   function need(): Runtime {
     if (!rt) throw new Error('briefing: setup has not run');
     return rt;
@@ -79,6 +94,39 @@ function createBriefingServer() {
     return user?.timeZone || DEFAULT_TZ;
   }
 
+  /**
+   * Today's dated items (and open todos of the last 30 days, for the overdue count) as `id` may see them: the
+   * query runs `as` that user, so grants decide. A failing provider only leaves its items out.
+   */
+  async function datedFor(host: HostServices, id: UserId, now: Date, tz: string): Promise<DatedLite[]> {
+    const today = localDate(now, tz);
+    let back = today;
+    for (let i = 0; i < OVERDUE_DAYS; i++) back = previousDate(back);
+    const keep = dayStart(today, tz);
+    const stale = lastGood.get(id);
+    const fallback = (): DatedLite[] =>
+      stale && stale.day === today && now.getTime() - stale.at <= LAST_GOOD_MS ? stale.items : [];
+    try {
+      const answer = await host.query('dated.items', { from: dayStart(back, tz), to: dayStart(nextDate(today), tz) }, { as: id });
+      // Filter before capping: today's items, plus open todos from earlier days (they feed the overdue count).
+      const wanted = answer.items.filter((i) => i.start >= keep || (i.kind === 'todo' && i.done !== true));
+      const items = wanted.slice(0, MAX_DATED).map((i): DatedLite => {
+        const lite: DatedLite = { kind: i.kind, title: cut(i.title), start: i.start, allDay: i.allDay, done: i.done };
+        if (i.createdBy !== null && i.createdBy !== id && i.creatorLabel) lite.by = cut(i.creatorLabel);
+        return lite;
+      });
+      if (answer.failed.length === 0) {
+        lastGood.set(id, { at: now.getTime(), day: today, items });
+        return items;
+      }
+      // A provider failed: its items are missing, so prefer the last complete answer while it is fresh.
+      return stale && fallback().length > 0 ? fallback() : items;
+    } catch (err) {
+      host.log.warn('briefing: asking for the dated items failed', { err: String(err) });
+      return fallback();
+    }
+  }
+
   async function hasInstance(host: HostServices, id: UserId): Promise<boolean> {
     return (await host.instances()).some((i) => i.ownerId === id);
   }
@@ -102,7 +150,8 @@ function createBriefingServer() {
     if (instances.length === 0) return;
     const now = host.now();
     const tz = await tzOf(host, id);
-    const full: UserState = { ...prune(own, now, tz), ...global };
+    const dated = await datedFor(host, id, now, tz);
+    const full: UserState = { ...prune(own, now, tz), ...global, dated };
     const briefing = compose(full, now, tz);
     const { epoch, pusher, revs, seen } = need();
     // `minutesUntil` moves every minute and the client derives it from `start`: it must not raise the rev.
@@ -172,13 +221,15 @@ function createBriefingServer() {
     const global = await loadGlobal(host);
     const now = host.now();
     const tz = await tzOf(host, id);
-    return { epoch, rev, ...composeDay({ ...prune(own, now, tz), ...global }, now, tz) };
+    const dated = await datedFor(host, id, now, tz);
+    return { epoch, rev, ...composeDay({ ...prune(own, now, tz), ...global, dated }, now, tz) };
   }
 
   return defineServer({
     manifest,
 
     async setup(host) {
+      lastGood.clear();
       const revs = new Map<UserId, number>();
       const owners = new Set((await host.instances()).map((i) => i.ownerId));
       // Reconcile: state of users who have no briefing any more would otherwise stay for ever.
@@ -208,8 +259,9 @@ function createBriefingServer() {
       'calendar.event.upcoming': async (event, host) => {
         await updateUsers(host, event.userIds, (s, _today, nowMs) => withUpcoming(s, event, nowMs));
       },
-      'todo.day.summary': async (event, host) => {
-        await updateUser(host, event.userId, (s) => withTodos(s, event));
+      // Todos and meals come from `dated.items`: when any provider says its answer changed, ask again.
+      'query.changed': async (event, host) => {
+        if (event.name === 'dated.items') await publishAll(host);
       },
       'pin.request': async (event, host) => {
         await updateUsers(host, event.userIds, (s, today) => withPin(s, event, today));

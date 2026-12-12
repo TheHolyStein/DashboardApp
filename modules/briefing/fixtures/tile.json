@@ -7,11 +7,12 @@
   "eventsToday": 3,
   "todos": {
     "due": [
-      { "title": "Pay rent", "list": "deadline" },
-      { "title": "Milk", "list": "shopping" }
+      { "title": "Pay rent" },
+      { "title": "Milk", "by": "Anna" }
     ],
     "overdue": 1
   },
+  "meals": [{ "title": "dinner: Lentil soup", "by": "Anna" }],
   "weatherHint": { "key": "rainAt", "vars": { "at": "2026-11-12T10:00:00.000Z", "mm": 1.2 } },
   "pins": [{ "key": "bday", "title": "Anna birthday" }],
   "alerts": [

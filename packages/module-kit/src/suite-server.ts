@@ -168,11 +168,12 @@ function answerersOf(server: ModuleServer): Array<[QueryName, Answer]> {
   });
 }
 
-/** The ids of answered items: `key` for shopping needs, `id` otherwise. */
+/** The identity of answered items: `id` (dated items), `key` (shopping needs), `name` (pantry stock), else the item's JSON. Never a placeholder shared by all items. */
 function itemIds(items: unknown[]): string[] {
   return items.map((i) => {
-    const r = i as { id?: unknown; key?: unknown };
-    return String(r.id ?? r.key);
+    const r = i as { id?: unknown; key?: unknown; name?: unknown };
+    const id = [r.id, r.key, r.name].find((v) => typeof v === 'string' && v !== '');
+    return typeof id === 'string' ? id : JSON.stringify(i);
   });
 }
 

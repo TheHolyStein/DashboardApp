@@ -1,7 +1,8 @@
 import type { ModuleDb } from '@dash/contract';
 import { guessCategory, mergeNeeds, normalizeUnit, type NeedRow, type Unit } from '@dash/module-kit/food';
-import { liveItems, offGroups, stateRows, type ItemRow, type TripRow } from './items.js';
-import type { Need, TripRange } from './needs.js';
+import { anywayKeys, liveItems, offGroups, stateRows, type ItemRow, type TripRow } from './items.js';
+import type { Need, Stock, TripRange } from './needs.js';
+import { subtractStock, type Have } from './stock.js';
 
 export interface BasketGroup {
   id: string;
@@ -24,6 +25,12 @@ export interface BasketRow {
   sources: Array<{ groupId: string; title: string }>;
   createdBy: string[];
   manualId: string | null;
+  /** What the pantry holds of it; `qty: null` = has some, amount unknown. Null when the pantry has none (or in a unit that cannot be compared). */
+  have: Have | null;
+  /** The pantry covers the whole need: shown under "At home" unless bought anyway. */
+  atHome: boolean;
+  /** Covered by the pantry, but kept on the list for this trip. */
+  anyway: boolean;
 }
 
 /** The module-wide push: grant-neutral change marker (no provider data), see `pushSnapshot`. */
@@ -37,6 +44,8 @@ export interface BasketView {
   groups: BasketGroup[];
   rows: BasketRow[];
   failed: string[];
+  /** The pantry did not answer: nothing was subtracted. */
+  pantryFailed: boolean;
 }
 
 /** One merge input: a provider need or a manual item, with the keys a tick on it writes. */
@@ -46,8 +55,17 @@ interface Part extends NeedRow {
   category: string;
 }
 
-export function buildView(db: ModuleDb, trip: TripRow, range: TripRange, needs: Need[], failed: string[]): BasketView {
+export function buildView(
+  db: ModuleDb,
+  trip: TripRow,
+  range: TripRange,
+  needs: Need[],
+  failed: string[],
+  stock: Stock[] = [],
+  pantryFailed = false,
+): BasketView {
   const off = new Set(offGroups(db));
+  const anyway = new Set(anywayKeys(db));
   const state = new Map(stateRows(db).map((s) => [s.key, s]));
 
   const byGroup = new Map<string, BasketGroup>();
@@ -81,11 +99,13 @@ export function buildView(db: ModuleDb, trip: TripRow, range: TripRange, needs: 
         sources.push({ groupId: p.need.groupId, title: p.need.groupTitle });
       }
     }
+    const left = subtractStock(m, stock);
+    const keep = left.covered && anyway.has(m.key); // bought anyway: the full need stays
     return {
       key: m.key,
       name: m.name,
-      qty: m.qty,
-      qtyMax: m.qtyMax,
+      qty: keep ? m.qty : left.qty,
+      qtyMax: keep ? m.qtyMax : left.qtyMax,
       unit: m.unit,
       category: m.parts[0]!.category,
       done,
@@ -93,10 +113,13 @@ export function buildView(db: ModuleDb, trip: TripRow, range: TripRange, needs: 
       sources,
       createdBy: [...makers],
       manualId: m.parts.find((p) => p.item)?.item?.id ?? null,
+      have: left.have,
+      atHome: left.covered && !keep,
+      anyway: keep,
     };
   });
 
-  return { trip: { preset: trip.preset, fromDate: range.fromDate, toDate: range.toDate }, groups, rows, failed };
+  return { trip: { preset: trip.preset, fromDate: range.fromDate, toDate: range.toDate }, groups, rows, failed, pantryFailed };
 }
 
 /** Merge inputs: needs of groups that are on, then the live manual items. */

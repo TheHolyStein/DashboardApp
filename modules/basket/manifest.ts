@@ -9,7 +9,7 @@ export default defineManifest({
   icon: 'basket',
   defaultLevel: 'edit',
   page: { order: 30, title: 'Basket', icon: 'basket' },
-  queries: ['shopping.needs'],
+  queries: ['shopping.needs', 'pantry.stock'],
   scope: 'shared',
   multiInstance: false,
   tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 4 } },

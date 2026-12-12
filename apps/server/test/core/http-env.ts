@@ -84,6 +84,7 @@ export function makeHttp(opts: {
   lookupDelays?: Record<string, number>;
   /** Per-address port override (wins over `port`). */
   portFor?: (address: string) => number;
+  env?: NodeJS.ProcessEnv;
 }): HttpEnv {
   const db = openDb(':memory:');
   migrateCore(db);
@@ -94,6 +95,7 @@ export function makeHttp(opts: {
     lookup,
     lanDevices: () => opts.lan ?? [],
     now: () => new Date(clock.t),
+    ...(opts.env ? { env: opts.env } : {}),
     ...(opts.portFor ? { connect: (t) => ({ address: '127.0.0.1', port: opts.portFor!(t.address) }) } : {}),
     ...(opts.port !== undefined && !opts.portFor ? { connect: (t) => ({ address: '127.0.0.1', port: opts.port ?? t.port }) } : {}),
   });

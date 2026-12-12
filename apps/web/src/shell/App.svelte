@@ -7,7 +7,7 @@
   import { stream } from '../lib/stream.svelte.js';
   import { loadIntensityOverride } from '../lib/prefs.js';
   import { session } from '../lib/session.svelte.js';
-  import { t } from '../lib/i18n.js';
+  import { applyLocale, t } from '../lib/i18n.js';
   import ThemeRoot from '../theme/ThemeRoot.svelte';
   import { setUserIntensityOverride } from '../theme/intensity.js';
   import LoginThemed from './LoginThemed.svelte';
@@ -33,6 +33,11 @@
         offline.clear();
       }
     });
+  });
+
+  // The saved locale decides the language (German for de*); changing it takes effect at once, without a reload.
+  $effect(() => {
+    void applyLocale(session.me?.prefs.locale);
   });
 
   onMount(() => {

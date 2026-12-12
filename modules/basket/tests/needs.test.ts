@@ -90,7 +90,7 @@ describe('basket needs', () => {
   it('computes the range from the trip dates in the caller zone', async () => {
     const { host, router } = await setup();
     await view(router, 'u1', 'Asia/Kolkata');
-    expect(host.queried.at(-1)!.args).toEqual({ from: '2026-11-15T18:30:00.000Z', to: '2026-11-22T18:30:00.000Z' });
+    expect(host.queried.filter((q) => q.name === 'shopping.needs').at(-1)!.args).toEqual({ from: '2026-11-15T18:30:00.000Z', to: '2026-11-22T18:30:00.000Z' });
     expect((await view(router, 'u1', 'UTC')).trip).toMatchObject({ preset: 'thisWeek', fromDate: '2026-11-16', toDate: '2026-11-22' });
   });
 
