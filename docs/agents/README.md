@@ -31,7 +31,7 @@ Rules that apply everywhere: root `CLAUDE.md` (constraints, ownership table, com
 |---|---|
 | briefing | day summary tile (greeting, next event, due todos, weather, alerts); consumes other modules' events |
 | basket | shared shopping basket: needs from `shopping.needs` providers + manual items, pantry stock subtracted ("At home"), per-trip ticks and recipe on/off; full page |
-| pantry | shared household stock (qty, unit, best-before); provides `pantry.stock`, takes `pantry.add.request`; full page |
+| pantry | shared household stock (qty, unit, best-before); provides `pantry.stock`, bulk add via `POST /items/bulk`; full page |
 | calendar | local calendars + ICS subscriptions, recurrence (RRULE guard + patched ical.js), reminders, CalDAV server; full page that also draws `dated.items` (todos, meals); largest module |
 | clock | time zones, per-user timers, world clocks, next event |
 | countdowns | countdowns and birthdays per owner |

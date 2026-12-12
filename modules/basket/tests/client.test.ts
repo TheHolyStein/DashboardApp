@@ -308,15 +308,27 @@ describe('basket and the pantry', () => {
     await fireEvent.click(await screen.findByRole('button', { name: 'At home (1)' }));
     await fireEvent.click(screen.getByRole('button', { name: 'Buy anyway' }));
     expect(h.api.post).toHaveBeenCalledWith('/anyway', { key: 'salt', on: true });
-    expect(await screen.findByRole('button', { name: 'Already at home' })).toBeTruthy();
+    expect((await screen.findByRole('button', { name: 'Buy anyway' })).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('button', { name: /^At home/ })).toBeNull();
   });
 
-  test('"Put ticked into pantry" shows with ticked rows and posts the zone in the body', async () => {
+  test('"Put ticked into pantry" calls the pantry bulk route, and only on success clears those rows in the basket', async () => {
     const h = harness(withHome());
-    render(Page, { props: pageProps(h) });
+    const call = vi.fn(() => Promise.resolve({ count: 1 }));
+    render(Page, { props: pageProps(h, { call }) });
     await fireEvent.click(await screen.findByRole('button', { name: 'Put ticked into pantry (1)' }));
-    expect(h.api.post).toHaveBeenCalledWith('/pantry/put', { tz: 'UTC' });
+    expect(call).toHaveBeenCalledWith('POST', '/api/m/pantry/items/bulk', { items: [{ name: 'milk', qty: null, unit: null }] });
+    await waitFor(() => expect(h.api.post).toHaveBeenCalledWith('/pantry/clear', { keys: ['milk'], tz: 'UTC' }));
+  });
+
+  test('a refused pantry write (403) keeps the ticks, never calls clear, and says why', async () => {
+    const h = harness(withHome());
+    const call = vi.fn(() => Promise.reject(Object.assign(new Error('forbidden'), { code: 'forbidden', status: 403 })));
+    render(Page, { props: pageProps(h, { call }) });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Put ticked into pantry (1)' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('pantry');
+    expect(h.api.post).not.toHaveBeenCalledWith('/pantry/clear', expect.anything());
+    expect(screen.getByRole('button', { name: 'Put ticked into pantry (1)' })).toBeTruthy(); // still ticked
   });
 
   test('no ticked rows, no button; a view-level user has neither button', async () => {

@@ -6,7 +6,7 @@ Household stock: what is at home (name, optional quantity + unit, aisle category
 
 | Path | Role |
 |---|---|
-| `manifest.ts` | `provides: ['pantry.stock']`, `publishes: query.changed`, `subscribes: pantry.add.request`, job `today` (hourly) |
+| `manifest.ts` | `provides: ['pantry.stock']`, `publishes: query.changed`, no subscriptions, job `today` (hourly) |
 | `server/index.ts` | routes, `answer['pantry.stock']`, bus handler, snapshot push |
 | `server/items.ts` | `addItem` (merge), `patchItem`, `adjustItem`, `deleteItem`, `convert` (g/kg, ml/l) |
 | `server/snapshot.ts` | `PantrySnapshot` (`rev`, `count`, `expired`), `PantryView` for `GET /items` |
@@ -28,7 +28,7 @@ Household stock: what is at home (name, optional quantity + unit, aisle category
 
 **Query** `pantry.stock` (args `{}`): every row as `{name (normalized), qty|null, unit|null}`. The core drops the answer for users without a pantry grant, so such a basket user gets no subtraction.
 
-**Bus**: subscribes `pantry.add.request {items: [{name, qty?, unit?}], by}` (merges each item, records `by`); publishes `query.changed {name: 'pantry.stock', source: 'pantry'}` after every write.
+**Bulk add**: `POST /items/bulk` (edit) `{items: [{name, qty?, unit?}]}` merges each item like a single add in one transaction, records the caller, answers `{count}`. **Bus**: publishes `query.changed {name: 'pantry.stock', source: 'pantry'}` after every write.
 
 **Snapshot** (module-wide): `{rev, count, expired}` only; the page and tile-detail render from `GET /items` and refetch when `rev` moves. `expired` is counted on the UTC day (job `today` refreshes it hourly without bumping `rev`).
 

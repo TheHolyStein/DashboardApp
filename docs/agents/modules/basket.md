@@ -6,7 +6,7 @@ Household shopping basket: ingredients needed for a chosen range (from `shopping
 
 | Path | Role |
 |---|---|
-| `manifest.ts` | `queries: ['shopping.needs', 'pantry.stock']`, `publishes: pantry.add.request`, `subscribes: query.changed, basket.add.request, basket.remove.request`, page entry |
+| `manifest.ts` | `queries: ['shopping.needs', 'pantry.stock']`, `subscribes: query.changed, basket.add.request, basket.remove.request`, page entry |
 | `server/index.ts` | `createServer()`: setup (snapshot pusher), bus handlers, routes, `viewFor`, `pushSnapshot` |
 | `server/items.ts` | Manual items CRUD, request upsert/remove, `state` (ticks), `off` groups, trip rows, `pruneStale`, `newTrip` |
 | `server/needs.ts` | Trip range resolution (`TripRange`), `Need` type, `host.query('shopping.needs')` wrapper |
@@ -34,7 +34,7 @@ Household shopping basket: ingredients needed for a chosen range (from `shopping
 | PUT `/trip` | edit | `{preset, from?, to?}`; custom trip capped at 62 days (`invalid`, HTTP 422); clears ticks and switch-offs |
 | POST `/trip/new` | edit | "New trip": clears ticks, switch-offs and "Buy anyway", keeps open manual items |
 | POST `/anyway` | edit | `{key, on}`: keep a pantry-covered merged row on this trip's list (body only, keys contain `|`) |
-| POST `/pantry/put` | edit | `{tz?}`: ticked rows (not at home) go out as `pantry.add.request {items, by}`; their ticks clear and ticked manual items are removed; answers `{count}` |
+| POST `/pantry/clear` | edit | `{keys, tz?}`: clears the ticks of those rows and removes their manual items; answers `{count}`. The client calls it only after pantry's own `POST /items/bulk` (via `PageProps.call`) succeeded, so the pantry grant is enforced by the pantry |
 
 Handlers return 204 (undefined) unless noted. Errors: `invalid` (422), `not_found` (404).
 

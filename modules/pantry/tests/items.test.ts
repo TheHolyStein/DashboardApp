@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { EventPayload } from '@dash/contract';
 import server from '../server/index.js';
 import { as, items, setup } from './helpers.js';
 
@@ -67,7 +66,7 @@ describe('merging', () => {
   });
 });
 
-describe('pantry.stock and pantry.add.request', () => {
+describe('pantry.stock and bulk add', () => {
   it('answers normalized names with qty and unit', async () => {
     const { host, router } = await setup();
     await add(router, { name: 'Tomatoes', qty: 4 });
@@ -81,11 +80,16 @@ describe('pantry.stock and pantry.add.request', () => {
     ]));
   });
 
-  it('the bus request merges items, records the author, and announces the change', async () => {
+  it('POST /items/bulk merges items in one go, records the author, announces the change; needs edit', async () => {
     const { host, router } = await setup();
     await add(router, { name: 'Rice', qty: 500, unit: 'g' });
-    const onAdd = server.on!['pantry.add.request']! as (p: EventPayload<'pantry.add.request'>, h: never) => Promise<void>;
-    await onAdd({ items: [{ name: 'rice', qty: 1, unit: 'kg' }, { name: 'Pasta', qty: 2 }, { name: '  ' }], by: 'u2' }, host as never);
+    const call = (level: 'view' | 'edit', body: unknown) =>
+      router.call('POST', '/items/bulk', { level, user: { id: 'u2', name: 'u2' }, body });
+    expect((await call('view', { items: [{ name: 'x' }] })).status).toBe(403);
+    expect((await call('edit', { items: [{ name: '  ' }] })).status).toBe(422);
+    const res = await call('edit', { items: [{ name: 'rice', qty: 1, unit: 'kg' }, { name: 'Pasta', qty: 2 }] });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ count: 2 });
     const v = await items(router);
     expect(v.items.map((i) => [i.name, i.qty, i.unit, i.updatedBy])).toEqual([
       ['Pasta', 2, null, 'u2'],

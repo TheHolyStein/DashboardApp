@@ -18,6 +18,6 @@ export default defineManifest({
   levels: ['view', 'edit'],
   jobs: [{ name: 'today', intervalSec: 3600, mode: 'always', per: 'module' }],
   publishes: ['query.changed'],
-  subscribes: ['pantry.add.request'],
+  subscribes: [],
   outbound: [],
 });

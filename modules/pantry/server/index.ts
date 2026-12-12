@@ -15,6 +15,7 @@ const NewItem = z.object({
   unit: z.string().max(32).nullish(),
   bestBefore: Date10.nullish(),
 });
+const BulkItems = z.object({ items: z.array(NewItem.pick({ name: true, qty: true, unit: true })).min(1).max(200) });
 const PatchItem = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   qty: z.number().finite().nonnegative().nullable().optional(),
@@ -61,20 +62,6 @@ function createServer() {
       'pantry.stock': (_ctx, _args, host) =>
         Promise.resolve(listItems(host.store.db).map((r) => ({ name: normalizeName(r.name), qty: r.qty, unit: r.unit }))),
     },
-    on: {
-      'pantry.add.request': (req, host) => {
-        const db = host.store.db;
-        const now = host.now();
-        db.transaction(() => {
-          for (const item of req.items) {
-            if (item.name.trim() === '') continue;
-            addItem(db, newId(now), item, req.by, now);
-          }
-        });
-        changed(host);
-        return Promise.resolve();
-      },
-    },
     routes(r, host) {
       const db = host.store.db;
       const zoneOf = async (tz: string | undefined): Promise<string> =>
@@ -86,6 +73,15 @@ function createServer() {
         const id = addItem(db, newId(host.now()), req.body, req.user.id, host.now());
         changed(host);
         return { id };
+      });
+      // Several adds at once (e.g. the basket's "Put ticked into pantry"); merges like a single add, all or nothing.
+      r.post('/items/bulk', { level: 'edit', body: BulkItems }, (req) => {
+        const now = host.now();
+        db.transaction(() => {
+          for (const item of req.body.items) addItem(db, newId(now), item, req.user.id, now);
+        });
+        changed(host);
+        return { count: req.body.items.length };
       });
       r.patch('/items/:id', { level: 'edit', body: PatchItem }, (req) => {
         if (!patchItem(db, req.params['id']!, req.body, req.user.id, host.now())) throw new DashError('not_found', 'Item not found');

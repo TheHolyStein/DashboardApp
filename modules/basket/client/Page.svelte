@@ -7,9 +7,9 @@
   import Rows from './Rows.svelte';
   import { BasketStore, tickedCount, type BasketSnapshot, type Grouping } from './store.svelte.js';
 
-  let { data, level, api, t, locale, timeZone, users }: PageProps<BasketSnapshot> = $props();
+  let { data, level, api, t, locale, timeZone, users, call }: PageProps<BasketSnapshot> = $props();
 
-  const store = new BasketStore(() => api, () => timeZone);
+  const store = new BasketStore(() => api, () => timeZone, () => call);
   const view = $derived(store.view);
   const editable = $derived(level === 'edit');
   const ticked = $derived(tickedCount(view));
@@ -87,7 +87,9 @@
         ? t('module.basket.loadFailed', 'Could not load the basket.')
         : store.failure === 'invalid'
           ? t('module.basket.invalid', 'That is not allowed.')
-          : t('module.basket.failed', 'Could not save.')}
+          : store.failure === 'pantry'
+            ? t('module.basket.pantryDenied', 'You cannot change the pantry, so nothing was put there and your ticks stay.')
+            : t('module.basket.failed', 'Could not save.')}
     </p>
   {/if}
 

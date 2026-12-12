@@ -17,7 +17,7 @@ export default defineManifest({
   config: z.object({}),
   levels: ['view', 'edit'],
   jobs: [],
-  publishes: ['pantry.add.request'],
+  publishes: [],
   subscribes: ['query.changed', 'basket.add.request', 'basket.remove.request'],
   outbound: [],
 });

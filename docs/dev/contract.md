@@ -416,7 +416,6 @@ validated against these zod schemas on publish. Adding an event means adding a k
 | `query.changed` | `z.object({ name: z.enum(Object.keys(queries) as [keyof typeof queries, ...Array<keyof typeof queries>]), source: z.string() })` |
 | `basket.add.request` | `z.object({ sourceKey: z.string(), name: z.string(), qty: z.number().nullable(), unit: z.string().nullable(), note: z.string().nullable(), createdBy: z.string().nullable() })` |
 | `basket.remove.request` | `z.object({ sourceKey: z.string() })` |
-| `pantry.add.request` | `z.object({ items: z.array(z.object({ name: z.string(), qty: z.number().nullable().optional(), unit: z.string().nullable().optional() })), by: z.string().nullable() })` |
 | `todo.changed` | `z.object({ itemId: z.string(), kind: z.enum(['created','updated','done','deleted']) })` |
 | `wled.apply.request` | `z.object({ target: z.string(), preset: z.string().optional(), on: z.boolean().optional(), color: z.string().optional(), effect: z.string().optional(), flash: z.boolean().optional(), restore: z.boolean().optional() })` |
 | `net.connectivity.changed` | `z.object({ online: z.boolean(), since: z.string() })` |

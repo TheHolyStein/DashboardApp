@@ -68,7 +68,7 @@
     {/each}
     {#if editable && onanyway && (r.atHome || r.anyway)}
       <button type="button" class="anyway" data-edit aria-pressed={r.anyway} onclick={() => onanyway(r, !r.anyway)}>
-        {r.anyway ? t('module.basket.anywayOff', 'Already at home') : t('module.basket.anyway', 'Buy anyway')}
+        {t('module.basket.anyway', 'Buy anyway')}
       </button>
     {/if}
     {#if editable && r.manualId && r.sources.length === 0}

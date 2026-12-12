@@ -7,7 +7,7 @@ Follow-up to `2026-12-11-kitchen-and-pages-design.md` ("Future"). The owner aske
 - **Page** (`page: { order` right after basket, icon `pantry` }) grouped by category (reuse basket's grouping and `guessCategory`), +/− quantity buttons, inline edit, delete, add with the same parser as basket custom items (`parseIngredient`). Usable on a 360 px phone. Minimal tile: number of items, items past best-before.
 - **Query `pantry.stock`** (new in the contract catalog): args `{}`; answer items `{ name (normalized), qty?, unit? }`. Provider: pantry.
 - **Basket uses it:** after merging needs, subtract stock where units are compatible (same normalized unit, or convertible via the existing unit table). A fully covered need moves to a collapsed "At home" section with a "Buy anyway" toggle (per trip, like recipe on/off); a partly covered one shows "have 200 g". Unknown quantity in the pantry ("salt", no qty) counts as covered. Pantry failures never block the basket (`failed` → no subtraction, small note).
-- **Back into the pantry:** basket action "Put ticked into pantry" emits `pantry.add.request` `{ items: [{ name, qty?, unit? }], by }`; pantry merges by normalized name + compatible unit and records authorship. Basket then clears those ticks.
+- **Back into the pantry:** basket action "Put ticked into pantry" calls the pantry route `POST /items/bulk` `{ items: [{ name, qty?, unit? }] }` through `PageProps.call` (pantry enforces its own edit grant); pantry merges by normalized name + compatible unit and records authorship. Only on success the basket clears those ticks (`POST /pantry/clear`); a refusal keeps them.
 - **Not now:** barcode, prices, automatic consumption from cooking.
 
 ## Leftovers ("cook once, eat twice")

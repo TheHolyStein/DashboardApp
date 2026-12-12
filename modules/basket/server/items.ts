@@ -147,11 +147,13 @@ export function setGroupOn(db: ModuleDb, groupId: string, on: boolean): void {
   else db.run('INSERT OR IGNORE INTO m_basket_off (group_id) VALUES (?)', [groupId]);
 }
 
-/** Drops ticks and switch-offs whose key/group is no longer among the current needs. */
-export function pruneStale(db: ModuleDb, keys: Set<string>, groups: Set<string>): void {
+/** Drops ticks, switch-offs and buy-anyway marks whose key/group is no longer among the current needs. */
+export function pruneStale(db: ModuleDb, keys: Set<string>, groups: Set<string>, rowKeys: Set<string> = keys): void {
   db.transaction(() => {
     for (const r of stateRows(db)) if (!keys.has(r.key)) db.run('DELETE FROM m_basket_state WHERE key = ?', [r.key]);
     for (const g of offGroups(db)) if (!groups.has(g)) db.run('DELETE FROM m_basket_off WHERE group_id = ?', [g]);
+    // "Buy anyway" is keyed by merged row key, not by need key.
+    for (const k of anywayKeys(db)) if (!rowKeys.has(k)) db.run('DELETE FROM m_basket_anyway WHERE key = ?', [k]);
   });
 }
 

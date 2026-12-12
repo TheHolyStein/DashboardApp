@@ -92,31 +92,43 @@ describe('Buy anyway', () => {
   });
 });
 
-describe('put ticked into the pantry', () => {
-  it('emits pantry.add.request for ticked rows, clears the ticks and removes ticked manual items', async () => {
-    const { host, router, pantry } = await setup([flour(600), need({ key: 'p1:i3', name: 'Egg', qty: 6 })]);
-    pantry.list = [{ name: 'flour', qty: 200, unit: 'g' }];
+describe('clear after putting into the pantry', () => {
+  it('clears exactly the given ticks and removes the given manual items, publishes nothing to the pantry', async () => {
+    const { router } = await setup([flour(600), need({ key: 'p1:i3', name: 'Egg', qty: 6 })]);
     await router.call('POST', '/items', { ...as('u1'), body: { name: 'Soap' } });
     await router.call('POST', '/items', { ...as('u1'), body: { name: 'Tea', qty: 1 } });
-    for (const name of ['Flour', 'Soap']) {
+    for (const name of ['Flour', 'Soap', 'Egg', 'Tea']) {
       const key = (await row(router, name)).key;
       await router.call('POST', '/needs/toggle', { ...as('u2'), body: { key, done: true } });
     }
-    const res = await router.call('POST', '/pantry/put', { ...as('u2'), body: { tz: 'UTC' } });
+    const keys = [(await row(router, 'Flour')).key, (await row(router, 'Soap')).key];
+    const res = await router.call('POST', '/pantry/clear', { ...as('u2'), body: { keys, tz: 'UTC' } });
     expect(res.body).toEqual({ count: 2 });
-    const sent = host.published.filter((p) => p.name === 'pantry.add.request').map((p) => p.payload as EventPayload<'pantry.add.request'>);
-    expect(sent).toHaveLength(1);
-    expect(sent[0]!.by).toBe('u2');
-    expect(sent[0]!.items).toEqual(expect.arrayContaining([{ name: 'Flour', qty: 400, unit: 'g' }, { name: 'Soap', qty: null, unit: null }]));
     const v = await view(router);
     expect(v.rows.map((r) => r.name).sort()).toEqual(['Egg', 'Flour', 'Tea']);
-    expect(v.rows.every((r) => !r.done)).toBe(true);
+    expect(v.rows.find((r) => r.name === 'Flour')!.done).toBe(false);
+    expect(v.rows.find((r) => r.name === 'Egg')!.done).toBe(true);
+    expect(v.rows.find((r) => r.name === 'Tea')!.done).toBe(true);
   });
 
-  it('with nothing ticked it sends nothing', async () => {
-    const { host, router } = await setup([flour(600)]);
-    expect((await router.call('POST', '/pantry/put', { ...as('u1'), body: {} })).body).toEqual({ count: 0 });
-    expect(host.published.filter((p) => p.name === 'pantry.add.request')).toHaveLength(0);
+  it('needs edit, ignores unknown keys, and the old put route is gone', async () => {
+    const { router } = await setup([flour(600)]);
+    expect((await router.call('POST', '/pantry/clear', { ...as('u2', 'view'), body: { keys: ['x'] } })).status).toBe(403);
+    expect((await router.call('POST', '/pantry/clear', { ...as('u1'), body: { keys: ['nope'] } })).body).toEqual({ count: 0 });
+    expect((await router.call('POST', '/pantry/put', { ...as('u1'), body: {} })).status).toBe(404);
+  });
+
+  it('Buy anyway state follows the current rows and is pruned when the row is gone', async () => {
+    const { host, router, pantry, needs } = await setup([flour(400)]);
+    pantry.list = [{ name: 'flour', qty: 500, unit: 'g' }];
+    const key = (await row(router, 'Flour')).key;
+    await router.call('POST', '/anyway', { ...as('u1'), body: { key, on: true } });
+    const onChanged = server.on!['query.changed']! as (p: EventPayload<'query.changed'>, h: never) => Promise<void>;
+    await onChanged({ name: 'shopping.needs', source: 'recipes' }, host as never);
+    expect(host.store.db.all('SELECT key FROM m_basket_anyway')).toHaveLength(1);
+    needs.list = [];
+    await onChanged({ name: 'shopping.needs', source: 'recipes' }, host as never);
+    expect(host.store.db.all('SELECT key FROM m_basket_anyway')).toHaveLength(0);
   });
 
   it('a pantry.stock change refreshes the snapshot', async () => {

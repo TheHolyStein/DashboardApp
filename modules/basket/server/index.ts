@@ -41,6 +41,7 @@ const DoneBody = z.object({ done: z.boolean(), tz: z.string().max(64).optional()
 const KeyDoneBody = DoneBody.extend({ key: z.string().min(1).max(300) });
 const OnBody = z.object({ on: z.boolean() });
 const AnywayBody = z.object({ key: z.string().min(1).max(300), on: z.boolean() });
+const ClearBody = z.object({ keys: z.array(z.string().min(1).max(300)).max(500), tz: z.string().max(64).optional() });
 const TripBody = z.object({ preset: z.enum(PRESETS), from: z.string().optional(), to: z.string().optional() });
 
 const MAX_TRIP_DAYS = 62;
@@ -66,10 +67,11 @@ function createServer() {
     // Pruning is household-wide, so only the household snapshot does it (as the first admin, in the household zone):
     // a member without a grant, or in another zone, sees a different answer and would drop ticks that are still valid.
     // A failing provider also skips it.
+    const view = buildView(host.store.db, trip, range, needs, failed, pantry.stock, pantry.failed);
     if (prune && failed.length === 0) {
-      pruneStale(host.store.db, new Set(needs.map((n) => n.key)), new Set(needs.map((n) => n.groupId)));
+      pruneStale(host.store.db, new Set(needs.map((n) => n.key)), new Set(needs.map((n) => n.groupId)), new Set(view.rows.map((r) => r.key)));
     }
-    return { view: buildView(host.store.db, trip, range, needs, failed, pantry.stock, pantry.failed), needs };
+    return { view, needs };
   }
   const viewFor = async (host: HostServices, userId: string, tz: string, prune: boolean): Promise<BasketView> => (await computeFor(host, userId, tz, prune)).view;
 
@@ -171,24 +173,24 @@ function createServer() {
         return undefined;
       });
 
-      // Ticked rows go into the pantry (what was bought, after the pantry's own share); the ticks clear, manual rows go.
-      r.post('/pantry/put', { level: 'edit', body: Tz }, async (req) => {
-        const { view, needs } = await computeFor(host, req.user.id, await zoneOf(req.body.tz), false);
-        const bought = view.rows.filter((row) => row.done && !row.atHome);
-        const items = bought.map((row) => ({ name: row.name, qty: row.qty, unit: row.unit }));
-        if (items.length === 0) return { count: 0 };
+      // After the client has put the ticked rows into the pantry (through the pantry's own route, which enforces the
+      // pantry grant): clear exactly those ticks and remove those manual items. Unknown keys are ignored.
+      r.post('/pantry/clear', { level: 'edit', body: ClearBody }, async (req) => {
+        const trip = getTrip(db, host.now());
+        const { needs } = await fetchNeeds(host, req.user.id, tripRange(trip, host.now(), await zoneOf(req.body.tz)));
         const now = host.now();
+        let count = 0;
         db.transaction(() => {
-          for (const row of bought) {
-            const parts = partsOf(db, row.key, needs);
+          for (const key of req.body.keys) {
+            const parts = partsOf(db, key, needs);
             if (!parts) continue;
             setNeedDone(db, parts.needKeys, false, req.user.id, now);
             for (const id of parts.itemIds) deleteItem(db, id);
+            count++;
           }
         });
-        host.bus.publish('pantry.add.request', { items, by: req.user.id });
         void pushSnapshot(host);
-        return { count: items.length };
+        return { count };
       });
 
       r.put('/trip', { level: 'edit', body: TripBody }, (req) => {
