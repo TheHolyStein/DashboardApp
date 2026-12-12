@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { classifyAddress, parseLanEntry } from '../../src/core/http/guard.ts';
+import { classifyAddress, parseLanEntry, testAllowedHosts } from '../../src/core/http/guard.ts';
 import { decideRedirect } from '../../src/core/http/redirect.ts';
 import { makeHttp, startServer, type TestServer } from './http-env.ts';
 
@@ -248,5 +248,39 @@ describe('host.http guard', () => {
     expect(d(302, 'https://other.example/').scrubHeaders).toBe(true);
     expect(d(302, 'https://feed.example:8443/').scrubHeaders).toBe(true);
     expect(decideRedirect({ current: new URL('http://feed.example/'), status: 302, location: 'https://feed.example/', rule: 'publicUrl', hops: 0 }).scrubHeaders).toBe(true);
+  });
+});
+
+describe('DASH_TEST_ALLOW_HOSTS (e2e only)', () => {
+  const serve = async () => {
+    srv = await startServer((_req, res) => res.end('ok'));
+    return srv;
+  };
+
+  it('with NODE_ENV=test the listed loopback host:port is reachable and nothing else is', async () => {
+    const s = await serve();
+    const e = makeHttp({ outbound: [{ kind: 'publicUrl' }], env: { NODE_ENV: 'test', DASH_TEST_ALLOW_HOSTS: `127.0.0.1:${s.port}` } });
+    const r = await e.http.fetch<string>(`http://127.0.0.1:${s.port}/x`, { rule: 'publicUrl', as: 'text' });
+    expect(r.data).toBe('ok');
+    await expect(e.http.fetch(`http://127.0.0.1:${s.port + 1}/x`, { rule: 'publicUrl' })).rejects.toMatchObject(forbidden);
+    await expect(e.http.fetch('http://127.0.0.1/x', { rule: 'publicUrl' })).rejects.toMatchObject(forbidden);
+    await expect(e.http.fetch(`http://10.0.0.5:${s.port}/x`, { rule: 'publicUrl' })).rejects.toMatchObject(forbidden);
+    await expect(e.http.fetch(`http://127.0.0.1:${s.port}/x`, { rule: 'host' })).rejects.toMatchObject(forbidden);
+  });
+
+  it('in production, development or with no NODE_ENV the variable is ignored', async () => {
+    const s = await serve();
+    for (const NODE_ENV of ['production', 'development', undefined]) {
+      const env: NodeJS.ProcessEnv = { DASH_TEST_ALLOW_HOSTS: `127.0.0.1:${s.port}` };
+      if (NODE_ENV) env['NODE_ENV'] = NODE_ENV;
+      const e = makeHttp({ outbound: [{ kind: 'publicUrl' }], env });
+      await expect(e.http.fetch(`http://127.0.0.1:${s.port}/x`, { rule: 'publicUrl' }), String(NODE_ENV)).rejects.toMatchObject(forbidden);
+      expect(testAllowedHosts(env).size).toBe(0);
+    }
+  });
+
+  it('only loopback IPv4 literals with a port are accepted', () => {
+    const env = { NODE_ENV: 'test', DASH_TEST_ALLOW_HOSTS: '127.0.0.1:8080, 10.0.0.5:80,localhost:9,127.0.0.1,127.0.0.1:0,127.0.0.1:70000' };
+    expect([...testAllowedHosts(env)]).toEqual(['127.0.0.1:8080']);
   });
 });

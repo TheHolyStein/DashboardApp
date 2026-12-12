@@ -70,7 +70,7 @@ function fakeApi(over: Partial<Record<keyof Calls, (path: string, arg?: unknown)
 const users = [{ id: 'u1', name: 'Dana' }, { id: 'u2', name: 'Eli' }];
 const pageProps = (api: ModuleApi, over: Record<string, unknown> = {}) => ({
   data: null, updatedAt: null, stale: false, level: 'edit', api, t: identityT, locale: 'en', timeZone: 'UTC',
-  params: {}, navigate: vi.fn(), users, me: 'u1', call: vi.fn(), ...over,
+  now: () => Date.parse('2026-12-11T09:00:00Z'), params: {}, navigate: vi.fn(), users, me: 'u1', call: vi.fn(), ...over,
 });
 
 beforeEach(() => viewport(1200));
@@ -149,6 +149,14 @@ describe('editor and import', () => {
     area.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
     expect(text(root.querySelector('[data-split]')!)).toBe('2 · tbsp · Olivenöl');
+  });
+
+  test('nutrition fields accept decimals (an imported 1.2 g must not block saving)', async () => {
+    const root = show(client.page, pageProps(fakeApi(), { params: { view: 'edit', id: 'new' } }));
+    await settle();
+    const nutrition = [...root.querySelectorAll<HTMLInputElement>('input[type=number]')].slice(3);
+    expect(nutrition).toHaveLength(4);
+    for (const i of nutrition) expect(i.step).toBe('any');
   });
 
   test('import posts the URL, opens the editor prefilled, and saving calls POST /recipes', async () => {
@@ -289,6 +297,12 @@ describe('planner', () => {
   const plan = [{ id: 'p1', recipeId: 'r1', recipeTitle: 'Pasta', date: '2026-12-14', slot: 'dinner', servings: 3, note: null, createdBy: 'u2' }];
   const planApi = (post?: (p: string, b?: unknown) => unknown) => fakeApi({ get: (p) => (p === '/plan' ? plan : p === '/tags' ? tags : p === '/recipes' ? [card] : recipe), ...(post ? { post } : {}) });
   const planProps = (api: ModuleApi, params: Record<string, string>) => pageProps(api, { params: { view: 'plan', date: '2026-12-14', ...params } });
+
+  test('the planner takes today from the page clock', async () => {
+    const root = show(client.page, pageProps(planApi(), { params: { view: 'plan' }, now: () => Date.parse('2026-03-04T10:00:00Z') }));
+    await settle();
+    expect(root.querySelector('.day.today')?.getAttribute('data-day')).toBe('2026-03-04');
+  });
 
   test('width 1200 renders a 7-column grid with a "+" per day', async () => {
     viewport(1200);

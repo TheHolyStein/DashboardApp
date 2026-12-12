@@ -62,7 +62,7 @@ async function page(api: ModuleApi, over: Partial<PageProps> = {}): Promise<{ el
   const navigate = vi.fn();
   const target = document.body.appendChild(document.createElement('div'));
   const props: PageProps = {
-    data: null, updatedAt: null, stale: false, level: 'edit', api, t: identityT, locale: 'en-GB', timeZone: 'Europe/Berlin',
+    data: null, updatedAt: null, stale: false, level: 'edit', api, t: identityT, locale: 'en-GB', timeZone: 'Europe/Berlin', now: () => Date.parse('2026-12-14T09:00:00Z'),
     params: { view: 'week', date: '2026-12-14' }, navigate, users: USERS, me: 'anna', call, ...over,
   };
   const inst = mount(client.page as unknown as Component<Record<string, unknown>>, { target, props: props as unknown as Record<string, unknown> });
@@ -109,6 +109,24 @@ describe('calendar page', () => {
     expect(text).toContain('Dentist');
     expect(text).toContain('Lasagne');
     expect(text).not.toContain('Buy flowers');
+  });
+
+  test('unticking the last person shows an empty calendar with a hint, and "Show everyone" resets', async () => {
+    const { api } = fake();
+    const { el, navigate } = await page(api, { params: { view: 'week', date: '2026-12-14', users: 'anna' } });
+    const anna = el.querySelector<HTMLInputElement>('[data-testid="filters"] input[data-user-id="anna"]')!;
+    anna.click();
+    await settle();
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ users: 'none' }));
+    const none = await page(api, { params: { view: 'week', date: '2026-12-14', users: 'none' } });
+    const text = col(none.el).textContent ?? '';
+    expect(text).not.toContain('Dentist');
+    expect(text).not.toContain('Buy flowers');
+    expect(none.el.querySelector('[data-testid="no-people"]')?.textContent).toContain('No people selected');
+    [...none.el.querySelectorAll<HTMLButtonElement>('[data-testid="no-people"] button')][0]!.click();
+    await settle();
+    const arg = none.navigate.mock.calls.at(-1)?.[0] as Record<string, string>;
+    expect(arg['users']).toBeUndefined();
   });
 
   test('toggling a kind in the filter navigates with the new params', async () => {

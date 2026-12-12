@@ -1,6 +1,6 @@
 <script lang="ts">
   import { useT } from './context.js';
-  import type { RangePreset } from './range.js';
+  import { validateCustomRange, type RangePreset } from './range.js';
 
   type Props = {
     value: RangePreset;
@@ -9,6 +9,7 @@
   };
   let { value, custom, onchange }: Props = $props();
   const t = useT();
+  const errId = `range-err-${Math.random().toString(36).slice(2, 8)}`;
 
   const presets = $derived<{ id: RangePreset; label: string }[]>([
     { id: 'today', label: t('ui.range.today', 'Today') },
@@ -21,9 +22,15 @@
   function pick(id: RangePreset): void {
     onchange(id, id === 'custom' ? custom : undefined);
   }
+  // What the user is typing; `custom` (the caller's last valid range) wins whenever it changes.
+  let draft = $derived<{ from: string; to: string } | undefined>(custom ? { ...custom } : undefined);
+  const shown = $derived(draft ?? custom);
+  const invalid = $derived(value === 'custom' && !!draft && !validateCustomRange(draft));
   function setDate(which: 'from' | 'to', v: string): void {
-    const base = custom ?? { from: v, to: v };
-    onchange('custom', { ...base, [which]: v });
+    const base = shown ?? { from: v, to: v };
+    const next = { ...base, [which]: v };
+    draft = next;
+    if (validateCustomRange(next)) onchange('custom', next);
   }
 </script>
 
@@ -32,8 +39,9 @@
     <button type="button" class="preset" class:on={value === p.id} aria-pressed={value === p.id} onclick={() => pick(p.id)}>{p.label}</button>
   {/each}
   {#if value === 'custom'}
-    <input type="date" data-from aria-label={t('ui.range.from', 'From')} value={custom?.from ?? ''} oninput={(e) => setDate('from', e.currentTarget.value)} />
-    <input type="date" data-to aria-label={t('ui.range.to', 'To')} value={custom?.to ?? ''} oninput={(e) => setDate('to', e.currentTarget.value)} />
+    <input type="date" data-from aria-label={t('ui.range.from', 'From')} value={shown?.from ?? ''} aria-invalid={invalid || undefined} aria-describedby={invalid ? errId : undefined} oninput={(e) => setDate('from', e.currentTarget.value)} />
+    <input type="date" data-to aria-label={t('ui.range.to', 'To')} value={shown?.to ?? ''} aria-invalid={invalid || undefined} aria-describedby={invalid ? errId : undefined} oninput={(e) => setDate('to', e.currentTarget.value)} />
+    {#if invalid}<span class="err" id={errId} role="alert">{t('ui.range.invalid', 'End must be on or after start')}</span>{/if}
   {/if}
 </div>
 
@@ -44,6 +52,7 @@
     background: transparent; color: var(--db-fg, #15181d); cursor: pointer;
   }
   input { background: var(--db-surface, #fff); cursor: text; }
+  .err { color: var(--db-danger, #b3261e); font-size: 0.875rem; }
   .preset.on { background: var(--db-surface-2, #eef0f4); border: 2px solid var(--db-accent); font-weight: 600; }
   .preset:focus-visible, input:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   @media (pointer: coarse), (max-width: 600px) { .preset, input { min-height: 44px; } }

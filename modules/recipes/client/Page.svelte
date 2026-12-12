@@ -10,14 +10,12 @@
   import RecipeView from './RecipeView.svelte';
   import { RecipesStore, type ImportResult, type Recipe } from './store.svelte.js';
 
-  let { level, api, t, locale, timeZone, params, navigate, users }: PageProps<unknown> = $props();
+  let { level, api, t, locale, timeZone, now, params, navigate, users }: PageProps<unknown> = $props();
 
   const store = new RecipesStore(untrack(() => api));
   const canEdit = $derived(level === 'edit');
   const view = $derived(['recipe', 'edit', 'plan'].includes(params['view'] ?? '') ? (params['view'] as 'recipe' | 'edit' | 'plan') : 'list');
   const id = $derived(params['id'] ?? '');
-  // The one clock of the page (plan dates are local days); the planner takes it as a prop.
-  const now = (): number => Date.now();
   let removeError = $state(false);
   let importing = $state(false);
   let imported = $state<ImportResult | null>(null);

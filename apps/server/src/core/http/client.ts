@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 import type BetterSqlite3 from 'better-sqlite3';
 import { DashError, type HostServices, type HttpOptions, type HttpResult, type ModuleId, type ModuleManifest } from '@dash/contract';
 import { cacheKey, readCache, refreshCache, writeCache } from './cache.ts';
-import { checkAddresses, checkUrl, effectivePort, urlHostname, type Rule } from './guard.ts';
+import { checkAddresses, checkUrl, effectivePort, isTestHost, testAllowedHosts, urlHostname, type Rule } from './guard.ts';
 import { decideRedirect, REDIRECT_STATUSES } from './redirect.ts';
 
 export { classifyAddress } from './guard.ts';
@@ -31,6 +31,8 @@ export interface HttpDeps {
   now?: () => Date;
   /** Test hook only: redirect the connection for an already-checked address. Production passes nothing. */
   connect?: (target: ConnectTarget) => { address: string; port: number };
+  /** Environment read for the test-host allowlist (see `testAllowedHosts`); defaults to `process.env`. */
+  env?: NodeJS.ProcessEnv;
 }
 
 const DEFAULT_TIMEOUT = 10_000;
@@ -187,6 +189,7 @@ function shape<T>(body: Buffer, as: 'json' | 'text' | 'buffer'): T {
 
 export function createHttp(moduleId: ModuleId, manifest: ModuleManifest, deps: HttpDeps): HostServices['http'] {
   const now = deps.now ?? ((): Date => new Date());
+  const testHosts = testAllowedHosts(deps.env ?? process.env);
 
   async function run(url0: string, opts: HttpOptions, st: State): Promise<{ status: number; headers: Record<string, string>; body: Buffer; fromCache: boolean }> {
     const rule: Rule = opts.rule ?? 'host';
@@ -204,7 +207,7 @@ export function createHttp(moduleId: ModuleId, manifest: ModuleManifest, deps: H
       if (!STRIPPED.has(name)) callerHeaders[name] = String(v);
     }
     const devices = rule === 'lanDevice' ? deps.lanDevices(moduleId) : [];
-    checkUrl(url, rule, manifest, devices);
+    checkUrl(url, rule, manifest, devices, testHosts);
 
     const ttl = opts.ttlSec ?? 0;
     const cacheable = method === 'GET' && ttl > 0;
@@ -231,7 +234,7 @@ export function createHttp(moduleId: ModuleId, manifest: ModuleManifest, deps: H
       assertLive(st);
       const addrs = await resolveAll(deps.lookup, urlHostname(url));
       assertLive(st);
-      checkAddresses(rule, addrs.map((a) => a.address));
+      checkAddresses(rule, addrs.map((a) => a.address), isTestHost(url, testHosts));
       // Every address passed the guard; try them in order and fall back only on connection-level failure.
       let res: http.IncomingMessage | undefined;
       for (let i = 0; res === undefined; i++) {
@@ -255,7 +258,7 @@ export function createHttp(moduleId: ModuleId, manifest: ModuleManifest, deps: H
         st.req?.destroy();
         const d = decideRedirect({ current: url, status, location, rule, hops });
         const next = d.url;
-        checkUrl(next, rule, manifest, devices);
+        checkUrl(next, rule, manifest, devices, testHosts);
         if (d.scrubHeaders) {
           for (const k of Object.keys(headers)) {
             if (k !== 'user-agent' && k !== 'accept-encoding') delete headers[k];

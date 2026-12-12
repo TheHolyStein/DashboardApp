@@ -52,6 +52,7 @@
             api={moduleApi(moduleId)}
             {t}
             {...userFormat()}
+            now={() => Date.now()}
             params={store.current.params}
             navigate={(p: Record<string, string>) => store.navigate(p)}
             users={users.list}

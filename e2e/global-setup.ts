@@ -1,6 +1,7 @@
 import { execFileSync, execSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer, type Server } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -20,6 +21,24 @@ function freePort(): Promise<number> {
       s.close(() => ok(port));
     });
   });
+}
+
+// A 1x1 PNG, served as the fixture recipe's image.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64');
+
+/** Serves the recipe fixture page and its image on loopback; the server under test may import from it (see DASH_TEST_ALLOW_HOSTS). */
+async function startFixtureSite(port: number): Promise<Server> {
+  const page = readFileSync(join(root, 'modules/recipes/fixtures/import/jsonld-simple.html'));
+  const site = createHttpServer((req, res) => {
+    if (req.url === '/img/soup.png') res.writeHead(200, { 'content-type': 'image/png' }).end(PNG);
+    else if (req.url === '/recipes/soup') res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(page);
+    else res.writeHead(404).end();
+  });
+  await new Promise<void>((ok, fail) => {
+    site.once('error', fail);
+    site.listen(port, '127.0.0.1', ok);
+  });
+  return site;
 }
 
 async function waitForHealth(url: string, child: ChildProcess, log: () => string): Promise<void> {
@@ -50,9 +69,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   writeFileSync(keyFile, randomBytes(32), { mode: 0o600 });
 
   const port = await freePort();
+  const sitePort = await freePort();
+  const site = await startFixtureSite(sitePort);
+  // NODE_ENV=test (not production) is what lets the server honour DASH_TEST_ALLOW_HOSTS; it is never set outside e2e.
   const env = {
     ...process.env,
-    NODE_ENV: 'production',
+    NODE_ENV: 'test',
+    DASH_TEST_ALLOW_HOSTS: `127.0.0.1:${sitePort}`,
     DASH_DATA_DIR: data,
     DASH_CONFIG_DIR: config,
     DASH_SECRET_KEY_FILE: keyFile,
@@ -83,11 +106,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await waitForHealth(baseURL, server, () => output);
   } catch (e) {
     server.kill('SIGKILL');
+    site.close();
     rmSync(tmp, { recursive: true, force: true });
     throw e;
   }
   // Workers inherit the environment of the process that ran the global setup.
   process.env['E2E_BASE_URL'] = baseURL;
+  process.env['E2E_FIXTURE_URL'] = `http://127.0.0.1:${sitePort}`;
 
   return async () => {
     if (server.exitCode === null) {
@@ -97,6 +122,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       await exited;
       clearTimeout(timer);
     }
+    site.close();
     rmSync(tmp, { recursive: true, force: true });
   };
 }
