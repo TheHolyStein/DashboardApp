@@ -13,7 +13,7 @@ Shared platform packages: `@dash/contract` (types, zod schemas, validators), `@d
 | contract/src/host.ts | HostServices and sub-APIs (http, store, db, secrets, bus, notify) |
 | contract/src/client.ts | ModuleClient, TileProps, DetailProps, SettingsProps, ModuleApi, Translate |
 | contract/src/events.ts | `events` zod catalog, EventName, EventPayload, WeatherCondition, TodoList (day, week, month, deadline, shopping, chores) |
-| contract/src/queries.ts | `queries` catalog (`dated.items`, `shopping.needs`), `DatedItem`, `ShoppingNeed`, QueryName/Args/Result/Ctx/Answer |
+| contract/src/queries.ts | `queries` catalog (`dated.items`, `shopping.needs`, `pantry.stock`), `DatedItem`, `ShoppingNeed`, QueryName/Args/Result/Ctx/Answer |
 | contract/src/errors.ts | ErrorCode, DashError, HTTP_STATUS |
 | contract/src/api.ts | Core REST/SSE DTO zod schemas (User, Me, Page, Instance, Snapshot, Notification, StreamEvent, ErrorDto) |
 | contract/src/secrets.ts | findSecretFields, isHiddenField, hiddenKeys (zod v4 schema walkers) |
@@ -85,7 +85,7 @@ Fields: `id` (ID_RE `/^[a-z][a-z0-9-]{1,31}$/`), `name`, `description`, `version
 `new DashError(code, message, details?)`; `HTTP_STATUS`: unauthenticated 401, forbidden 403, not_found 404, conflict 409, invalid 422, rate_limited 429, upstream 502, internal 500. Wire body: `ErrorDto {error:{code,message,details?}}`.
 
 ### Bus events (contract/events.ts `events`; add a key to add an event)
-`time.sun`, `weather.updated`, `moon.updated`, `calendar.event.changed|upcoming|started`, `calendar.day.summary`, `todo.day.summary`, `query.changed`, `basket.add.request`, `basket.remove.request`, `notification.created` (core only), `todo.create.request`, `todo.remove.request`, `todo.changed`, `wled.apply.request`, `net.connectivity.changed`, `net.device.unknown`, `device.offline`, `nas.health.changed`, `air.threshold`, `stock.threshold`, `timer.finished`, `focus.phase`, `item.readLater`, `pin.request`, `countdown.request`. Payload shapes: read the zod object in events.ts (also exports `WeatherCondition`, `TodoList`: day|week|month|deadline|shopping|chores). Modules declare in manifest `publishes`/`subscribes`; unknown names fail validateManifest.
+`time.sun`, `weather.updated`, `moon.updated`, `calendar.event.changed|upcoming|started`, `calendar.day.summary`, `todo.day.summary`, `query.changed`, `basket.add.request`, `basket.remove.request`, `pantry.add.request`, `notification.created` (core only), `todo.create.request`, `todo.remove.request`, `todo.changed`, `wled.apply.request`, `net.connectivity.changed`, `net.device.unknown`, `device.offline`, `nas.health.changed`, `air.threshold`, `stock.threshold`, `timer.finished`, `focus.phase`, `item.readLater`, `pin.request`, `countdown.request`. Payload shapes: read the zod object in events.ts (also exports `WeatherCondition`, `TodoList`: day|week|month|deadline|shopping|chores). Modules declare in manifest `publishes`/`subscribes`; unknown names fail validateManifest.
 
 ### Core DTOs (contract/api.ts)
 UserDto, MeDto (grants, csrf, totpEnabled, prefs{theme, modePolicy day|night|system|sun, locale, timeZone}), LayoutDto, InstanceDto, PageDto, SnapshotDto `{instanceId, data, updatedAt|null, stale, offlineSince?}`, NotificationDto, StreamEvent (discriminated on `type`: snapshot | notification | layout{pageId} | revoked{moduleId} | ping{at}), ErrorDto.

@@ -19,12 +19,25 @@ export const need = (over: Partial<Need> & Pick<Need, 'key' | 'name'>): Need => 
   ...over,
 });
 
-export async function setup(initial: Need[] = []): Promise<{ host: MockHost; router: MockRouter; needs: { list: Need[]; fail: boolean } }> {
+export type Stock = QueryResult<'pantry.stock'>;
+/** The pantry as the mock provider answers it: `grantedTo` stands in for the grant rule (everyone else gets nothing). */
+export interface PantryMock {
+  list: Stock[];
+  fail: boolean;
+  grantedTo: string[];
+}
+
+export async function setup(
+  initial: Need[] = [],
+): Promise<{ host: MockHost; router: MockRouter; needs: { list: Need[]; fail: boolean }; pantry: PantryMock }> {
   const needs = { list: initial, fail: false };
+  const pantry: PantryMock = { list: [], fail: false, grantedTo: ['u1', 'u2'] };
   const host = createMockHost(manifest, {
     now: NOW,
     providers: {
       'shopping.needs': () => (needs.fail ? Promise.reject(new Error('recipes down')) : Promise.resolve(needs.list)),
+      'pantry.stock': (_args, as) =>
+        pantry.fail ? Promise.reject(new Error('pantry down')) : Promise.resolve(pantry.grantedTo.includes(as) ? pantry.list : []),
     },
   });
   applyMigrations(host, server.migrations ?? []);
@@ -33,7 +46,7 @@ export async function setup(initial: Need[] = []): Promise<{ host: MockHost; rou
     { id: 'u2', name: 'Eli', handle: 'eli', role: 'member', timeZone: 'UTC' },
   ]);
   await server.setup?.(host);
-  return { host, router: createMockRouter(server, host), needs };
+  return { host, router: createMockRouter(server, host), needs, pantry };
 }
 
 export const as = (userId: string, level: 'view' | 'edit' = 'edit') => ({ level, user: { id: userId, name: userId } });

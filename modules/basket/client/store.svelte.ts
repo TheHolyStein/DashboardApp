@@ -96,6 +96,19 @@ export class BasketStore {
     );
   }
 
+  /** "Buy anyway": keeps (or takes back) a row the pantry covers on this trip's list. */
+  setAnyway(row: BasketRow, on: boolean): Promise<boolean> {
+    return this.mutate(
+      () => this.api.post('/anyway', { key: row.key, on }),
+      () => this.patchRow(row.key, { anyway: on, atHome: !on }),
+    );
+  }
+
+  /** Ticked rows go into the pantry and their ticks clear. */
+  putTickedIntoPantry(): Promise<boolean> {
+    return this.mutate(() => this.api.post('/pantry/put', { tz: this.timeZone }));
+  }
+
   newTrip(): Promise<boolean> {
     return this.mutate(() => this.api.post('/trip/new'));
   }
@@ -105,7 +118,10 @@ export class BasketStore {
   }
 }
 
-export const countOpen = (v: BasketView | null | undefined): number => (v ? v.rows.filter((r) => !r.done).length : 0);
+export const countOpen = (v: BasketView | null | undefined): number => (v ? v.rows.filter((r) => !r.done && !r.atHome).length : 0);
+
+/** Rows ticked off that still need buying (rows the pantry covers never go into the pantry). */
+export const tickedCount = (v: BasketView | null | undefined): number => (v ? v.rows.filter((r) => r.done && !r.atHome).length : 0);
 
 /** "2 kg", "2–3 clove", "" for an unquantified row. */
 export function qtyText(row: { qty: number | null; qtyMax: number | null; unit: string | null }, locale: string): string {

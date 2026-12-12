@@ -30,7 +30,8 @@ Rules that apply everywhere: root `CLAUDE.md` (constraints, ownership table, com
 | id | What |
 |---|---|
 | briefing | day summary tile (greeting, next event, due todos, weather, alerts); consumes other modules' events |
-| basket | shared shopping basket: needs from `shopping.needs` providers + manual items, per-trip ticks and recipe on/off; full page |
+| basket | shared shopping basket: needs from `shopping.needs` providers + manual items, pantry stock subtracted ("At home"), per-trip ticks and recipe on/off; full page |
+| pantry | shared household stock (qty, unit, best-before); provides `pantry.stock`, takes `pantry.add.request`; full page |
 | calendar | local calendars + ICS subscriptions, recurrence (RRULE guard + patched ical.js), reminders, CalDAV server; full page that also draws `dated.items` (todos, meals); largest module |
 | clock | time zones, per-user timers, world clocks, next event |
 | countdowns | countdowns and birthdays per owner |
@@ -54,7 +55,7 @@ Rules that apply everywhere: root `CLAUDE.md` (constraints, ownership table, com
 | wled | WLED boards/groups, effects, scenes |
 
 ## Cross-module queries and full pages
-- **Queries** (`packages/contract/src/queries.ts`): a catalog next to the events (`dated.items`, `shopping.needs`; each with zod `args` and `result`). A module lists names it answers in manifest `provides` and implements `ModuleServer.answer`; modules that ask list them in `queries` and call `host.query(name, args, {as: userId})` -> `{items: [... & {source}], failed: moduleId[]}`. Core fans out in-process to all enabled providers in parallel (2 s timeout each), validates results against the result schema, drops providers the user has no grant for, and lists failing ones in `failed`. Providers apply their own visibility rules for `ctx.userId` (the contract suite case `queryPrivacy` checks nothing hidden leaks). Providers publish `query.changed {name, source}` when data behind a query changes; askers subscribe and refresh.
+- **Queries** (`packages/contract/src/queries.ts`): a catalog next to the events (`dated.items`, `shopping.needs`, `pantry.stock`; each with zod `args` and `result`). A module lists names it answers in manifest `provides` and implements `ModuleServer.answer`; modules that ask list them in `queries` and call `host.query(name, args, {as: userId})` -> `{items: [... & {source}], failed: moduleId[]}`. Core fans out in-process to all enabled providers in parallel (2 s timeout each), validates results against the result schema, drops providers the user has no grant for, and lists failing ones in `failed`. Providers apply their own visibility rules for `ctx.userId` (the contract suite case `queryPrivacy` checks nothing hidden leaks). Providers publish `query.changed {name, source}` when data behind a query changes; askers subscribe and refresh.
 - **Pages**: manifest `page: {order, title, icon}` + `ModuleClient.page` (`PageProps` = detail-like props plus `params`, `navigate(params)`, `users`). The shell renders it full-width at `?p=<moduleId>` with params as `pp.<key>=<value>`; top-bar buttons wide, bottom tab bar (Home first, "More") under 900 px; a page is available only with manifest `page` and a grant. Page data comes from the module-wide stream snapshot `m:<id>`; module code calls its own routes via `api`/`page.call`.
 - Shared UI for these: `ChecklistRow`, `TagChip`/`TagPicker`, `RangePicker`, `UserChip`, `CalendarItem` in `@dash/ui`; food helpers (`parseIngredient`, `scale`, `guessCategory`, `normalizeUnit`, `mergeNeeds`) in `@dash/module-kit/food`. Details: `packages.md`, `web-shell.md`.
 

@@ -18,7 +18,7 @@ const marker = (rev = 1): BasketSnapshot => ({ rev, openManual: 0 });
 afterEach(() => cleanup());
 
 const row = (over: Partial<BasketRow> & { key: string; name: string }): BasketRow => ({
-  qty: null, qtyMax: null, unit: null, category: 'other', done: false, doneBy: null, sources: [], createdBy: [], manualId: null, ...over,
+  qty: null, qtyMax: null, unit: null, category: 'other', done: false, doneBy: null, sources: [], createdBy: [], manualId: null, have: null, atHome: false, anyway: false, ...over,
 });
 const need = (key: string, name: string, groupId: string, qty: number | null = null) =>
   ({ key, name, qty, qtyMax: null, unit: null, category: null, groupId, groupTitle: groupId, groupDate: '2026-11-19', createdBy: 'u1' }) as BasketView['groups'][number]['needs'][number];
@@ -37,6 +37,7 @@ const base = (): BasketView => ({
     row({ key: 'soap', name: 'soap', category: 'weird' }),
   ],
   failed: [],
+  pantryFailed: false,
 });
 
 type Get = (path: string, query?: unknown) => Promise<unknown>;
@@ -56,7 +57,7 @@ function harness(view: BasketView = base()): Harness {
   return { server, api };
 }
 const pageProps = (h: Harness, over: Partial<PageProps<BasketSnapshot>> = {}): PageProps<BasketSnapshot> => ({
-  data: marker(), updatedAt: null, stale: false, level: 'edit', api: h.api as unknown as ModuleApi, t: identityT, locale: 'en', timeZone: 'UTC',
+  data: marker(), updatedAt: null, stale: false, level: 'edit', api: h.api as unknown as ModuleApi, t: identityT, locale: 'en', timeZone: 'UTC', now: () => Date.parse('2026-12-11T09:00:00Z'),
   params: {}, navigate: () => undefined, users: [{ id: 'u1', name: 'Dana' }, { id: 'u2', name: 'Eli' }], me: 'u1',
   call: () => Promise.resolve(undefined), ...over,
 });
@@ -272,6 +273,68 @@ describe('api paths', () => {
     const paths = [...h.api.get.mock.calls, ...h.api.post.mock.calls, ...h.api.put.mock.calls, ...h.api.delete.mock.calls].map((c) => String(c[0]));
     expect(paths.length).toBeGreaterThan(4);
     for (const path of paths) expect(path).not.toMatch(/\?|%2f|%2e|%5c/i);
+  });
+});
+
+describe('basket and the pantry', () => {
+  const withHome = (): BasketView => {
+    const v = base();
+    v.rows = [
+      row({ key: 'flour', name: 'flour', qty: 400, unit: 'g', category: 'pantry', have: { qty: 200, unit: 'g' }, sources: [{ groupId: 'p2', title: 'Bread' }] }),
+      row({ key: 'salt', name: 'salt', qty: 2, category: 'spices', have: { qty: null, unit: null }, atHome: true }),
+      row({ key: 'milk', name: 'milk', category: 'dairy', done: true }),
+    ];
+    return v;
+  };
+
+  test('a partly covered row says what is at home; covered rows sit in a collapsed "At home" section', async () => {
+    const h = harness(withHome());
+    render(Page, { props: pageProps(h) });
+    expect((await screen.findByRole('checkbox', { name: '400 g flour' })).closest('.row')!.textContent).toContain('have 200 g');
+    expect(screen.queryByRole('checkbox', { name: '2 salt' })).toBeNull();
+    const fold = screen.getByRole('button', { name: 'At home (1)' });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    await fireEvent.click(fold);
+    expect(screen.getByRole('checkbox', { name: '2 salt' }).closest('.row')!.textContent).toContain('have some at home');
+  });
+
+  test('"Buy anyway" posts the key in the body and the row comes back to the list', async () => {
+    const h = harness(withHome());
+    h.api.post.mockImplementation((path: string): Promise<unknown> => {
+      if (path === '/anyway') h.server.view = { ...h.server.view, rows: h.server.view.rows.map((r) => (r.key === 'salt' ? { ...r, atHome: false, anyway: true } : r)) };
+      return Promise.resolve(undefined);
+    });
+    render(Page, { props: pageProps(h) });
+    await fireEvent.click(await screen.findByRole('button', { name: 'At home (1)' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Buy anyway' }));
+    expect(h.api.post).toHaveBeenCalledWith('/anyway', { key: 'salt', on: true });
+    expect(await screen.findByRole('button', { name: 'Already at home' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^At home/ })).toBeNull();
+  });
+
+  test('"Put ticked into pantry" shows with ticked rows and posts the zone in the body', async () => {
+    const h = harness(withHome());
+    render(Page, { props: pageProps(h) });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Put ticked into pantry (1)' }));
+    expect(h.api.post).toHaveBeenCalledWith('/pantry/put', { tz: 'UTC' });
+  });
+
+  test('no ticked rows, no button; a view-level user has neither button', async () => {
+    const h = harness();
+    render(Page, { props: pageProps(h) });
+    await loaded();
+    expect(screen.queryByRole('button', { name: /Put ticked/ })).toBeNull();
+    cleanup();
+    render(Page, { props: pageProps(harness(withHome()), { level: 'view' }) });
+    await screen.findByRole('checkbox', { name: '400 g flour' });
+    expect(screen.queryByRole('button', { name: /Put ticked/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Buy anyway' })).toBeNull();
+  });
+
+  test('a failed pantry shows a small note', async () => {
+    const h = harness({ ...base(), pantryFailed: true });
+    render(Page, { props: pageProps(h) });
+    expect(await screen.findByText(/pantry could not be loaded/)).toBeTruthy();
   });
 });
 

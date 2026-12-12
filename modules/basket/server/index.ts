@@ -12,13 +12,15 @@ import {
   newTrip,
   patchItem,
   pruneStale,
+  setAnyway,
   setGroupOn,
   setItemDone,
   setNeedDone,
   setTrip,
 } from './items.js';
 import { migrations } from './migrations.js';
-import { fetchNeeds, isDate, PRESETS, safeZone, tripRange } from './needs.js';
+import { fetchNeeds, fetchStock, isDate, PRESETS, safeZone, tripRange } from './needs.js';
+import type { Need } from './needs.js';
 import { buildView, partsOf, type BasketSnapshot, type BasketView } from './snapshot.js';
 
 const Tz = z.object({ tz: z.string().max(64).optional() });
@@ -38,6 +40,7 @@ const PatchItem = z.object({
 const DoneBody = z.object({ done: z.boolean(), tz: z.string().max(64).optional() });
 const KeyDoneBody = DoneBody.extend({ key: z.string().min(1).max(300) });
 const OnBody = z.object({ on: z.boolean() });
+const AnywayBody = z.object({ key: z.string().min(1).max(300), on: z.boolean() });
 const TripBody = z.object({ preset: z.enum(PRESETS), from: z.string().optional(), to: z.string().optional() });
 
 const MAX_TRIP_DAYS = 62;
@@ -55,19 +58,20 @@ function createServer() {
   /** The household reads as its first admin (the one whose zone and grants the module-wide snapshot uses). */
   const householdOf = (users: User[]): User | undefined => users.find((u) => u.role === 'admin');
 
-  async function viewFor(host: HostServices, userId: string, tz: string, prune: boolean): Promise<BasketView> {
+  async function computeFor(host: HostServices, userId: string, tz: string, prune: boolean): Promise<{ view: BasketView; needs: Need[] }> {
     const now = host.now();
     const trip = getTrip(host.store.db, now);
     const range = tripRange(trip, now, tz);
-    const { needs, failed } = await fetchNeeds(host, userId, range);
+    const [{ needs, failed }, pantry] = await Promise.all([fetchNeeds(host, userId, range), fetchStock(host, userId)]);
     // Pruning is household-wide, so only the household snapshot does it (as the first admin, in the household zone):
     // a member without a grant, or in another zone, sees a different answer and would drop ticks that are still valid.
     // A failing provider also skips it.
     if (prune && failed.length === 0) {
       pruneStale(host.store.db, new Set(needs.map((n) => n.key)), new Set(needs.map((n) => n.groupId)));
     }
-    return buildView(host.store.db, trip, range, needs, failed);
+    return { view: buildView(host.store.db, trip, range, needs, failed, pantry.stock, pantry.failed), needs };
   }
+  const viewFor = async (host: HostServices, userId: string, tz: string, prune: boolean): Promise<BasketView> => (await computeFor(host, userId, tz, prune)).view;
 
   /**
    * Module-wide snapshot: a change marker only. It reaches every user granted on basket, including those without a
@@ -96,7 +100,7 @@ function createServer() {
     },
     on: {
       'query.changed': async (payload, host) => {
-        if (payload.name === 'shopping.needs') await pushSnapshot(host);
+        if (payload.name === 'shopping.needs' || payload.name === 'pantry.stock') await pushSnapshot(host);
       },
       'basket.add.request': async (req, host) => {
         const changed = applyAddRequest(
@@ -158,6 +162,33 @@ function createServer() {
         setGroupOn(db, req.params['id']!, req.body.on);
         void pushSnapshot(host); // never blocks the answer (the query can take up to its 2 s timeout)
         return undefined;
+      });
+
+      // "Buy anyway": a row the pantry covers stays on this trip's list. Body variant only (keys hold `|`).
+      r.post('/anyway', { level: 'edit', body: AnywayBody }, (req) => {
+        setAnyway(db, req.body.key, req.body.on);
+        void pushSnapshot(host);
+        return undefined;
+      });
+
+      // Ticked rows go into the pantry (what was bought, after the pantry's own share); the ticks clear, manual rows go.
+      r.post('/pantry/put', { level: 'edit', body: Tz }, async (req) => {
+        const { view, needs } = await computeFor(host, req.user.id, await zoneOf(req.body.tz), false);
+        const bought = view.rows.filter((row) => row.done && !row.atHome);
+        const items = bought.map((row) => ({ name: row.name, qty: row.qty, unit: row.unit }));
+        if (items.length === 0) return { count: 0 };
+        const now = host.now();
+        db.transaction(() => {
+          for (const row of bought) {
+            const parts = partsOf(db, row.key, needs);
+            if (!parts) continue;
+            setNeedDone(db, parts.needKeys, false, req.user.id, now);
+            for (const id of parts.itemIds) deleteItem(db, id);
+          }
+        });
+        host.bus.publish('pantry.add.request', { items, by: req.user.id });
+        void pushSnapshot(host);
+        return { count: items.length };
       });
 
       r.put('/trip', { level: 'edit', body: TripBody }, (req) => {
