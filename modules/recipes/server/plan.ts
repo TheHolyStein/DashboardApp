@@ -91,6 +91,11 @@ export const PlanInput = z.object({
 });
 export const PlanPatch = PlanInput.omit({ recipeId: true }).partial();
 
+/** Whole days from `a` to `b` (both YYYY-MM-DD). */
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
 /** `date` plus `n` calendar days. */
 export function addLocalDays(date: string, n: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -202,7 +207,7 @@ export function addEntry(db: ModuleDb, input: z.infer<typeof PlanInput>, userId:
   return getEntry(db, id) as PlanEntry;
 }
 
-/** Updates an entry. `patch.leftovers` (planned meals only) replaces the whole set of leftover entries; moving a meal keeps them. */
+/** Updates an entry. `patch.leftovers` (planned meals only) replaces the whole set of leftover entries; moving a meal shifts them by the same number of days. */
 export function patchEntry(db: ModuleDb, id: string, patch: z.infer<typeof PlanPatch>, now: Date): PlanEntry {
   const cur = getEntry(db, id);
   if (!cur) throw new DashError('not_found', 'plan entry not found');
@@ -210,8 +215,21 @@ export function patchEntry(db: ModuleDb, id: string, patch: z.infer<typeof PlanP
   const date = patch.date ?? cur.date;
   const note = patch.note === undefined ? cur.note : patch.note || null;
   if (patch.leftovers) checkLeftovers(date, patch.leftovers);
+  if (cur.leftoverOf !== null && patch.date !== undefined && patch.date !== cur.date) {
+    // A leftover's own date must still fall within the window of its original, on a day no sibling uses.
+    const orig = getEntry(db, cur.leftoverOf);
+    if (orig) {
+      const siblings = (orig.leftovers ?? []).filter((l) => l.id !== id).map((l) => ({ day: l.day, servings: 1 }));
+      checkLeftovers(orig.date, [...siblings, { day: patch.date, servings: cur.servings }]);
+    }
+  }
+  const delta = patch.date !== undefined && cur.leftoverOf === null ? daysBetween(cur.date, patch.date) : 0;
   db.transaction(() => {
     db.run('UPDATE m_recipes_plan SET date = ?, slot = ?, servings = ?, note = ? WHERE id = ?', [date, patch.slot ?? cur.slot, patch.servings ?? cur.servings, note, id]);
+    if (delta !== 0 && !patch.leftovers) {
+      // Moving a meal moves its leftovers by the same number of days (offsets and window stay valid).
+      for (const l of cur.leftovers) db.run('UPDATE m_recipes_plan SET date = ? WHERE id = ?', [addLocalDays(l.day, delta), l.id]);
+    }
     if (patch.leftovers) {
       db.run('DELETE FROM m_recipes_plan WHERE leftover_of = ?', [id]);
       insertLeftovers(db, { id, recipeId: cur.recipeId, slot: patch.slot ?? cur.slot }, patch.leftovers, cur.createdBy, now);

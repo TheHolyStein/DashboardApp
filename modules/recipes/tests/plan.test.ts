@@ -68,6 +68,42 @@ describe('leftovers', () => {
     expect((await router.call('PATCH', `/plan/${left.id}`, { ...as(), body: { leftovers: [] } })).status).toBe(422);
   });
 
+  it('moving a meal shifts its leftovers by the same number of days, and they stay valid', async () => {
+    const { router } = await setup();
+    const r = await addRecipe(router);
+    const { body } = await post(router, r.id, [{ day: '2026-12-15', servings: 2 }, { day: '2026-12-21', servings: 1 }]);
+    const id = (body as { id: string }).id;
+    expect((await router.call('PATCH', `/plan/${id}`, { ...as(), body: { date: '2026-12-20' } })).status).toBe(200);
+    const orig = (await week(router)).find((e) => e.id === id) as Entry;
+    expect(orig.date).toBe('2026-12-20');
+    expect(orig.leftovers.map((l) => l.day)).toEqual(['2026-12-21', '2026-12-27']);
+    await router.call('PATCH', `/plan/${id}`, { ...as(), body: { date: '2026-12-10' } });
+    expect(((await week(router)).find((e) => e.id === id) as Entry).leftovers.map((l) => l.day)).toEqual(['2026-12-11', '2026-12-17']);
+  });
+
+  it('moving a meal together with a new leftover set does not shift the new set', async () => {
+    const { router } = await setup();
+    const r = await addRecipe(router);
+    const { body } = await post(router, r.id, [{ day: '2026-12-15', servings: 2 }]);
+    const id = (body as { id: string }).id;
+    await router.call('PATCH', `/plan/${id}`, { ...as(), body: { date: '2026-12-20', leftovers: [{ day: '2026-12-22', servings: 1 }] } });
+    expect(((await week(router)).find((e) => e.id === id) as Entry).leftovers.map((l) => l.day)).toEqual(['2026-12-22']);
+  });
+
+  it('a leftover entry\'s own date is checked against its original (422), including a duplicate day', async () => {
+    const { router } = await setup();
+    const r = await addRecipe(router);
+    await post(router, r.id, [{ day: '2026-12-15', servings: 2 }, { day: '2026-12-16', servings: 1 }]);
+    const all = await week(router);
+    const [a, b] = all.filter((e): e is Entry => e.leftoverOf !== null);
+    const patch = (id: string, date: string) => router.call('PATCH', `/plan/${id}`, { ...as(), body: { date } });
+    expect((await patch(a!.id, '2026-12-14')).status).toBe(422);
+    expect((await patch(a!.id, '2026-12-13')).status).toBe(422);
+    expect((await patch(a!.id, '2026-12-22')).status).toBe(422);
+    expect((await patch(a!.id, b!.date)).status).toBe(422);
+    expect((await patch(a!.id, '2026-12-21')).status).toBe(200);
+  });
+
   it('patch replaces the set, moving keeps it, deleting the original deletes the leftovers', async () => {
     const { router } = await setup();
     const r = await addRecipe(router);
