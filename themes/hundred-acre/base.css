@@ -1,0 +1,94 @@
+@font-face {
+  font-family: 'Patrick Hand';
+  src: url('fonts/patrick-hand-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Libre Caslon Text';
+  src: url('fonts/libre-caslon-text-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Libre Caslon Text';
+  src: url('fonts/libre-caslon-text-latin-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Libre Caslon Text';
+  src: url('fonts/libre-caslon-text-latin-400-italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root[data-theme="hundred-acre"][data-mode="day"] { color-scheme: light; }
+:root[data-theme="hundred-acre"][data-mode="night"] { color-scheme: dark; }
+:root[data-theme="hundred-acre"] { scrollbar-color: var(--db-accent) transparent; scrollbar-width: thin; }
+:root[data-theme="hundred-acre"] :focus-visible { outline: 2.5px solid var(--db-focus); outline-offset: 2px; border-radius: 6px; }
+:root[data-theme="hundred-acre"] ::selection { background: var(--db-accent); color: var(--db-bg); }
+
+/* Text never lies directly on the picture: the bar is a strip of paper with a pen line under it. */
+:root[data-theme="hundred-acre"] [data-part="topbar"] {
+  margin-top: 6px;
+  background: color-mix(in srgb, var(--db-surface) 92%, transparent);
+  border: var(--db-border);
+  border-radius: 16px 12px 18px 11px / 12px 18px 11px 16px;
+  box-shadow: var(--db-shadow);
+}
+
+/* A tile is a paper card whose edge was inked by hand: corners that do not quite agree, and a second, fainter pen line just inside. */
+:root[data-theme="hundred-acre"] [data-part="tile"] {
+  position: relative;
+  background: color-mix(in srgb, var(--db-surface) 94%, transparent);
+  border-radius: 19px 13px 21px 12px / 13px 21px 12px 19px;
+}
+:root[data-theme="hundred-acre"] [data-part="tile"]::before {
+  content: '';
+  position: absolute;
+  inset: 3.5px;
+  pointer-events: none;
+  border: 1px solid var(--db-border-color);
+  opacity: 0.35;
+  border-radius: 13px 19px 11px 21px / 20px 12px 19px 13px;
+}
+:root[data-theme="hundred-acre"] [data-part="tile-title"] {
+  font-size: 1.2rem;
+  line-height: 1.15;
+  color: var(--db-fg);
+  text-decoration: underline wavy color-mix(in srgb, var(--db-accent) 70%, transparent) 1.5px;
+  text-underline-offset: 5px;
+  text-decoration-skip-ink: none;
+}
+:root[data-theme="hundred-acre"] [data-part="tile"]:hover { transform: rotate(-0.15deg); }
+:root[data-theme="hundred-acre"] [data-part="tile"] { transition: transform 160ms ease-out; }
+
+:root[data-theme="hundred-acre"] [data-module-id="daily"] blockquote { font-family: var(--db-font-body); font-style: italic; }
+
+:root[data-theme="hundred-acre"] [data-part="pane"] { border-color: var(--db-border-color); border-radius: 18px 12px 20px 12px / 12px 20px 12px 18px; }
+:root[data-theme="hundred-acre"] [data-part="pane-title"] { color: var(--db-fg); }
+
+/* The pane turns up like a page being laid down. */
+@keyframes ha-pane-in {
+  from { opacity: 0; transform: translateY(12px) rotate(-0.8deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ha-pane-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(8px) rotate(0.6deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="hundred-acre"] *,
+  :root[data-theme="hundred-acre"] *::before,
+  :root[data-theme="hundred-acre"] *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+  :root[data-theme="hundred-acre"] [data-part="tile"]:hover { transform: none; }
+}

@@ -1,0 +1,89 @@
+@font-face {
+  font-family: 'Uncial Antiqua';
+  src: url('fonts/uncial-antiqua-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'EB Garamond';
+  src: url('fonts/eb-garamond-latin-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'EB Garamond';
+  src: url('fonts/eb-garamond-latin-600.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+
+:root[data-theme="middle-earth"][data-mode="day"] { color-scheme: light; }
+:root[data-theme="middle-earth"][data-mode="night"] { color-scheme: dark; }
+:root[data-theme="middle-earth"] { scrollbar-color: var(--db-accent) transparent; scrollbar-width: thin; }
+:root[data-theme="middle-earth"] body { font-size: 1.06rem; }
+:root[data-theme="middle-earth"] :focus-visible { outline: 2px solid var(--db-focus); outline-offset: 2px; }
+:root[data-theme="middle-earth"] ::selection { background: var(--db-accent); color: var(--db-surface); }
+
+/* Text never lies directly on the scene. */
+:root[data-theme="middle-earth"] [data-part="topbar"] {
+  margin-top: 6px;
+  background: color-mix(in srgb, var(--db-surface) 90%, transparent);
+  border: var(--db-border);
+  border-radius: var(--db-radius);
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--db-surface) 90%, transparent), inset 0 0 0 4px color-mix(in srgb, var(--db-border-color) 55%, transparent), var(--db-shadow);
+}
+
+/* Tile: a thin ink frame, a fine inner rule, and a small knot (a ring round a dot) at each corner of the rule. */
+:root[data-theme="middle-earth"] [data-part="tile"] {
+  --knot: radial-gradient(circle, var(--db-accent) 0 1.4px, transparent 1.6px 3px, var(--db-border-color) 3.2px 4px, transparent 4.2px);
+  position: relative;
+  background: color-mix(in srgb, var(--db-surface) 90%, transparent);
+}
+:root[data-theme="middle-earth"] [data-part="tile"]::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--db-border-color) 55%, transparent);
+  border-radius: 1px;
+}
+:root[data-theme="middle-earth"] [data-part="tile"]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    var(--knot) -1px -1px / 10px 10px no-repeat,
+    var(--knot) right -1px top -1px / 10px 10px no-repeat,
+    var(--knot) left -1px bottom -1px / 10px 10px no-repeat,
+    var(--knot) right -1px bottom -1px / 10px 10px no-repeat;
+  opacity: 0.9;
+}
+:root[data-theme="middle-earth"] [data-part="tile-title"] { color: var(--db-accent); font-size: 0.82rem; font-weight: 400; }
+:root[data-theme="middle-earth"] [data-part="tile-head"] { border-bottom: 1px solid color-mix(in srgb, var(--db-border-color) 40%, transparent); padding-bottom: 2px; }
+:root[data-theme="middle-earth"][data-mode="night"] [data-part="tile-title"] { text-shadow: 0 0 8px rgba(226, 184, 88, 0.45); }
+
+:root[data-theme="middle-earth"] [data-module-id="daily"] blockquote { font-style: italic; }
+
+:root[data-theme="middle-earth"] [data-part="pane"] { border-color: var(--db-accent); }
+:root[data-theme="middle-earth"] [data-part="pane-title"] { color: var(--db-accent); }
+
+/* A scroll unrolled: the pane opens from the top edge down, its rule a little brighter for the first moment. */
+@keyframes middle-earth-pane-in {
+  from { opacity: 0; clip-path: inset(0 0 100% 0); }
+  to { opacity: 1; clip-path: inset(0 0 0 0); }
+}
+@keyframes middle-earth-pane-out {
+  from { opacity: 1; clip-path: inset(0 0 0 0); }
+  to { opacity: 0; clip-path: inset(0 0 100% 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="middle-earth"] *,
+  :root[data-theme="middle-earth"] *::before,
+  :root[data-theme="middle-earth"] *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

@@ -1,0 +1,55 @@
+/* Map vellum by day, starlight by night. Surfaces are opaque here (contrast is checked on them); base.css lets the scene shine through a little. */
+
+:root[data-theme="middle-earth"][data-mode="day"] {
+  --db-bg: #ece0c0;
+  --db-fg: #261d14;
+  --db-muted: #5c4a34;
+  --db-accent: #9a2a18;
+  --db-accent-2: #2d5a30;
+  --db-surface: #f6eed4;
+  --db-surface-2: #e8dbb6;
+  --db-border-color: rgba(38, 29, 20, 0.62);
+  --db-shadow: 0 1px 0 rgba(255, 250, 228, 0.7) inset, 0 2px 8px rgba(70, 48, 20, 0.18);
+  --db-ok: #2b6633;
+  --db-warn: #855200;
+  --db-crit: #a4201a;
+  --db-focus: #9a2a18;
+  --db-border: 1px solid var(--db-border-color);
+  --db-radius: 3px;
+  --db-font-body: 'EB Garamond', Garamond, Georgia, serif;
+  --db-font-heading: 'Uncial Antiqua', 'EB Garamond', Georgia, serif;
+  --db-font-mono: ui-monospace, 'Courier New', monospace;
+  --db-font-display: 'Uncial Antiqua', 'EB Garamond', Georgia, serif;
+  --db-tile-pad: 16px;
+  --db-gap: 12px;
+  --db-tile-clip: none;
+  --db-heading-case: none;
+  --db-heading-track: 0.14em;
+}
+
+:root[data-theme="middle-earth"][data-mode="night"] {
+  --db-bg: #070b18;
+  --db-fg: #dde5f2;
+  --db-muted: #9fadc8;
+  --db-accent: #e2b858;
+  --db-accent-2: #b4c6e6;
+  --db-surface: #0f1628;
+  --db-surface-2: #182140;
+  --db-border-color: rgba(180, 198, 230, 0.55);
+  --db-shadow: 0 0 0 1px rgba(226, 184, 88, 0.08), 0 2px 14px rgba(0, 0, 0, 0.5);
+  --db-ok: #7fd09a;
+  --db-warn: #f0c060;
+  --db-crit: #ff8f86;
+  --db-focus: #e2b858;
+  --db-border: 1px solid var(--db-border-color);
+  --db-radius: 3px;
+  --db-font-body: 'EB Garamond', Garamond, Georgia, serif;
+  --db-font-heading: 'Uncial Antiqua', 'EB Garamond', Georgia, serif;
+  --db-font-mono: ui-monospace, 'Courier New', monospace;
+  --db-font-display: 'Uncial Antiqua', 'EB Garamond', Georgia, serif;
+  --db-tile-pad: 16px;
+  --db-gap: 12px;
+  --db-tile-clip: none;
+  --db-heading-case: none;
+  --db-heading-track: 0.14em;
+}

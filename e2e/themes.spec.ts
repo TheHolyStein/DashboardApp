@@ -13,6 +13,8 @@ const THEMES: Record<string, { scenes: [string, string]; title: string }> = {
   space: { scenes: ['planet', 'nebula'], title: 'Mission log' },
   gloomy: { scenes: ['moor', 'city'], title: 'Appointments' },
   medieval: { scenes: ['map', 'hall'], title: 'Chronicle' },
+  'hundred-acre': { scenes: ['wood', 'balloon'], title: 'Little Plans' },
+  'middle-earth': { scenes: ['shire', 'mountains'], title: 'Reckoning of Days' },
 };
 const TILES: Array<[moduleId: string, x: number, y: number, w: number, h: number]> = [
   ['clock', 0, 0, 3, 2], ['weather', 3, 0, 4, 2], ['moon', 7, 0, 2, 2], ['network', 9, 0, 3, 2],

@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@dash/contract": "workspace:*"
+    "@dash/contract": "workspace:*",
+    "@dash/ui": "workspace:*"
   },
   "devDependencies": {
     "@dash/module-kit": "workspace:*",

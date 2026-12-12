@@ -1,0 +1,55 @@
+/* A book page by lamplight. Surfaces are opaque here (contrast is checked on them); base.css lets the scene show through a little. */
+
+:root[data-theme="hundred-acre"][data-mode="day"] {
+  --db-bg: #f8f1df;
+  --db-fg: #3b2d20;
+  --db-muted: #6b5a47;
+  --db-accent: #8a5a00;
+  --db-accent-2: #4f6b2f;
+  --db-surface: #fffaf0;
+  --db-surface-2: #f1e6c9;
+  --db-border-color: rgba(59, 45, 32, 0.6);
+  --db-border: 1.5px solid var(--db-border-color);
+  --db-radius: 14px;
+  --db-shadow: 2px 3px 0 rgba(59, 45, 32, 0.07), 0 6px 16px rgba(59, 45, 32, 0.12);
+  --db-font-body: 'Libre Caslon Text', Georgia, 'Times New Roman', serif;
+  --db-font-heading: 'Patrick Hand', 'Libre Caslon Text', cursive;
+  --db-font-mono: ui-monospace, 'Courier New', monospace;
+  --db-font-display: 'Patrick Hand', 'Libre Caslon Text', cursive;
+  --db-ok: #3f6b2a;
+  --db-warn: #8f4a00;
+  --db-crit: #a3321f;
+  --db-focus: #34607f;
+  --db-tile-pad: 16px;
+  --db-gap: 14px;
+  --db-tile-clip: none;
+  --db-heading-case: none;
+  --db-heading-track: 0.02em;
+}
+
+:root[data-theme="hundred-acre"][data-mode="night"] {
+  --db-bg: #0d1b20;
+  --db-fg: #eadcb6;
+  --db-muted: #b3a88a;
+  --db-accent: #f2b84b;
+  --db-accent-2: #8fbf8f;
+  --db-surface: #14282e;
+  --db-surface-2: #1c3841;
+  --db-border-color: rgba(234, 220, 182, 0.5);
+  --db-border: 1.5px solid var(--db-border-color);
+  --db-radius: 14px;
+  --db-shadow: 2px 3px 0 rgba(0, 0, 0, 0.25), 0 6px 18px rgba(0, 0, 0, 0.4);
+  --db-font-body: 'Libre Caslon Text', Georgia, 'Times New Roman', serif;
+  --db-font-heading: 'Patrick Hand', 'Libre Caslon Text', cursive;
+  --db-font-mono: ui-monospace, 'Courier New', monospace;
+  --db-font-display: 'Patrick Hand', 'Libre Caslon Text', cursive;
+  --db-ok: #9ccf8a;
+  --db-warn: #f0a23c;
+  --db-crit: #f08a73;
+  --db-focus: #f2b84b;
+  --db-tile-pad: 16px;
+  --db-gap: 14px;
+  --db-tile-clip: none;
+  --db-heading-case: none;
+  --db-heading-track: 0.02em;
+}
