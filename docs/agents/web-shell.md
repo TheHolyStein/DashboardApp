@@ -19,7 +19,7 @@ Svelte 5 SPA (runes) that renders the signed-in dashboard: pages of tiles, detai
 | src/lib/stream.svelte.ts | `stream` SSE client store, `createStream(deps)` |
 | src/lib/pages.svelte.ts | `pages` store: list/current/editing, layout save, instance/page mutators |
 | src/lib/offline.svelte.ts | `offline` store: sessionStorage last-known state + restore |
-| src/lib/notifications.svelte.ts | `notifications` store (bell items, toasts), `isSafeAppUrl` |
+| src/lib/notifications.svelte.ts | `notifications` store (bell items, toasts: 6 s auto-dismiss, `pauseToast`/`resumeToast` on hover/focus), `isSafeAppUrl` |
 | src/lib/detail.svelte.ts | `detail` store: `?d=` pane URL state |
 | src/lib/ui-state.svelte.ts | `settingsUi`, `catalogUi`, `settingsArea` (`?s=`), `SETTINGS_SECTIONS` |
 | src/lib/host.ts | tile/detail host helpers: `loadClient`, `baseProps`, `grantLevel`, `lookupIcon`, `userFormat` |
@@ -35,7 +35,7 @@ Svelte 5 SPA (runes) that renders the signed-in dashboard: pages of tiles, detai
 | src/shell/Shell.svelte | signed-in layout: background, banners, TopBar, Pages, hosts, lazy SettingsArea |
 | src/shell/Pages.svelte | loading/error/empty states; picks Grid (>=900px) or MobileStack; reports visible tiles |
 | src/shell/Grid.svelte | desktop gridstack grid (lazy `loadGridstack`), drag/resize when editing |
-| src/shell/MobileStack.svelte | mobile list by `sortForMobile`, swipe between pages |
+| src/shell/MobileStack.svelte | mobile list by `sortForMobile`, swipe between pages; `.cell` uses `content-visibility: auto` (intrinsic size = its explicit height) |
 | src/shell/TileSlot.svelte | one grid cell: TileHost + remove button (edit mode) + Confirm |
 | src/shell/TileHost.svelte | tile frame: lazy client, theme override, error boundary, opens detail on click |
 | src/shell/DetailHost.svelte | `?d=` pane: loads module `Detail`, renders in `Pane` |
@@ -62,7 +62,7 @@ Stores are singletons built by `createX(deps)` factories (DI of timers/history/a
 
 **session**: `me: MeDto|null`, `status: 'loading'|'signedOut'|'signedIn'`; `refresh()` (401 -> signedOut, other errors rethrown), `login(name,pw,totp?)`, `logout()` (drops push device first, <=2 s, then POST), `clear()`. `setMe` connects/disconnects `stream`.
 
-**stream** (`/api/stream` EventSource): `snapshots: Record<InstanceId,Snapshot>`, `status: 'connecting'|'live'|'offline'`, `connect/disconnect`, `setVisible(ids)`, `setInstanceModules(map)`, `on(type, fn)->unsub`. Event types (contract `StreamEvent`): `snapshot{snapshot}`, `notification{notification}`, `layout{pageId}`, `revoked{moduleId}`, `ping{at}`.
+**stream** (`/api/stream` EventSource): `snapshots: Record<InstanceId,Snapshot>` (held in `$state.raw`, replaced immutably on every write; the exported object is a Proxy so reads track and legacy in-place `snapshots[id]=`/`delete` still work), `status: 'connecting'|'live'|'offline'`, `connect/disconnect`, `setVisible(ids)`, `setInstanceModules(map)`, `on(type, fn)->unsub`. Event types (contract `StreamEvent`): `snapshot{snapshot}`, `notification{notification}`, `layout{pageId}`, `revoked{moduleId}`, `ping{at}`.
 
 **pages**: `list, status('idle'|'loading'|'ready'|'error'), currentId, current, editing`; `load, reload(pageId?), select(id), next/prev, saveLayout, addInstance, replaceInstance, removeInstance, replacePage, addPage, removePage, restore, setEditing, clear`. Consts `SAVE_DEBOUNCE_MS=500`.
 

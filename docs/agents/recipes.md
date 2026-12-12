@@ -70,7 +70,7 @@ Tests: <contract test to add>
 The orchestrator applies it; `tools/docs.test.ts` fails if the version and the change log disagree.
 
 ## Add a destructive action
-Use `ConfirmButton` from `@dash/ui` (`label`, `confirmLabel?`, `onconfirm`; two-step inline confirm, disarms after 4 s). Render it only at `level === 'edit'` (wrapper marked `data-edit`), and the route is `level: 'edit'`. Use `api.delete(path, {query})`. Never `window.confirm`. Test: client test clicks once (nothing sent), twice (request sent).
+Use `ConfirmButton` from `@dash/ui` (`label`, `confirmLabel?`, `onconfirm`; two-step inline confirm, disarms after 4 s). Render it only at `level === 'edit'` (pass `data-edit` to it, or mark a wrapper), and the route is `level: 'edit'`. Use `api.delete(path, {query})`. Never `window.confirm`. Test: client test clicks once (nothing sent), twice (request sent).
 
 ## Empty and error states
 `Empty` for "no data yet" (text via `t()`), `InlineError` (`message`, `onretry?`) for a failed load or action; show it where the data would be, not as an alert. `data` undefined renders the empty state (suite case). Stale is shown by `TileHost` automatically: do not add a stale chip. Dates: `formatDateTime(value, {timeZone, locale, style})` with the `timeZone` and `locale` props.

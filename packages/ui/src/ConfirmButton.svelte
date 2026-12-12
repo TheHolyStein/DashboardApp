@@ -12,6 +12,7 @@
     size = 'md',
     disabled = false,
     ariaLabel,
+    ...data
   }: {
     label: string;
     confirmLabel?: string | undefined;
@@ -20,7 +21,11 @@
     size?: 'md' | 'sm' | 'icon';
     disabled?: boolean;
     ariaLabel?: string | undefined;
+    /** `data-*` markers (e.g. `data-edit`) are put on every button this renders. */
+    [key: `data-${string}`]: string | boolean | undefined;
   } = $props();
+  // The armed pair holds words ("Sure?", "Cancel"), so an icon-sized start button confirms at `sm`.
+  const armedSize = $derived(size === 'icon' ? 'sm' : size);
 
   const t = useT();
   let armed = $state(false);
@@ -67,11 +72,11 @@
 {#if armed}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <span class="confirm" role="group" aria-label={ariaLabel ?? label} {onkeydown}>
-    <Button {variant} {size} {busy} onclick={confirm} bind:ref={confirmEl}>{confirmLabel ?? t('ui.confirm.sure', 'Sure?')}</Button>
-    <Button {size} disabled={busy} onclick={() => disarm(true)}>{t('ui.cancel', 'Cancel')}</Button>
+    <Button {variant} size={armedSize} {busy} onclick={confirm} bind:ref={confirmEl} {...data}>{confirmLabel ?? t('ui.confirm.sure', 'Sure?')}</Button>
+    <Button size={armedSize} disabled={busy} onclick={() => disarm(true)} {...data}>{t('ui.cancel', 'Cancel')}</Button>
   </span>
 {:else}
-  <Button {variant} {size} {disabled} aria-label={ariaLabel} onclick={arm} bind:ref={startEl}>{label}</Button>
+  <Button {variant} {size} {disabled} aria-label={ariaLabel} onclick={arm} bind:ref={startEl} {...data}>{label}</Button>
 {/if}
 
 <style>

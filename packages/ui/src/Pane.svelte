@@ -103,6 +103,7 @@
   .title { flex: 1; margin: 0; font-size: 1.1rem; font-family: var(--db-font-heading, inherit); text-transform: var(--db-heading-case, none); letter-spacing: var(--db-heading-track, normal); }
   .content { flex: 1; min-height: 0; padding: 1rem; overflow: auto; }
   .close { padding: 0.25rem 0.5rem; font: inherit; color: inherit; background: transparent; border: 0; border-radius: var(--db-radius, 8px); cursor: pointer; }
+  @media (pointer: coarse) { .close { min-width: 44px; min-height: 44px; } }
   .close:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   @keyframes -global-db-pane-fade { from { opacity: 0; } to { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .pane, .pane.closing { animation: none; } }

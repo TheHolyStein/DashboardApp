@@ -6,6 +6,7 @@
   let { store = notifications }: { store?: typeof notifications } = $props();
 
   const critical = $derived(store.toasts.filter((x) => x.notification.level === 'critical'));
+  // Hover pauses only for a real mouse: touch taps emit mouse/pointer enter without a matching leave.
   const others = $derived(store.toasts.filter((x) => x.notification.level !== 'critical'));
 </script>
 
@@ -13,7 +14,7 @@
 <div class="toasts">
   <div role="alert" class="region">
     {#each critical as toast (toast.key)}
-      <div class="toast crit">
+      <div class="toast crit" role="presentation" onpointerenter={(e) => { if (e.pointerType === 'mouse') store.pauseToast(toast.key, 'hover'); }} onpointerleave={(e) => { if (e.pointerType === 'mouse') store.resumeToast(toast.key, 'hover'); }} onfocusin={() => store.pauseToast(toast.key, 'focus')} onfocusout={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) store.resumeToast(toast.key, 'focus'); }}>
         <span><strong>{titleOf(toast.notification)}</strong>{#if bodyOf(toast.notification)} {bodyOf(toast.notification)}{/if}</span>
         <button type="button" aria-label={t('notifications.dismiss', 'Dismiss')} onclick={() => store.dismissToast(toast.key)}>✕</button>
       </div>
@@ -21,7 +22,7 @@
   </div>
   <div role="status" class="region">
     {#each others as toast (toast.key)}
-      <div class="toast {toast.notification.level === 'warn' ? 'warn' : 'info'}">
+      <div class="toast {toast.notification.level === 'warn' ? 'warn' : 'info'}" role="presentation" onpointerenter={(e) => { if (e.pointerType === 'mouse') store.pauseToast(toast.key, 'hover'); }} onpointerleave={(e) => { if (e.pointerType === 'mouse') store.resumeToast(toast.key, 'hover'); }} onfocusin={() => store.pauseToast(toast.key, 'focus')} onfocusout={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) store.resumeToast(toast.key, 'focus'); }}>
         <span><strong>{titleOf(toast.notification)}</strong>{#if bodyOf(toast.notification)} {bodyOf(toast.notification)}{/if}</span>
         <button type="button" aria-label={t('notifications.dismiss', 'Dismiss')} onclick={() => store.dismissToast(toast.key)}>✕</button>
       </div>
@@ -42,4 +43,5 @@
   .warn { border-left: 3px solid var(--db-warn); }
   .info { border-left: 3px solid var(--db-accent); }
   button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; padding: 0 0.25rem; }
+  @media (pointer: coarse) { button { min-width: 44px; min-height: 44px; } }
 </style>

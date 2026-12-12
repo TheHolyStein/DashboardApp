@@ -11,7 +11,7 @@ Single Node process: config -> SQLite -> module loader/host -> bus/snapshots/str
 | core/compose.ts | composition root `compose()`; builds whole service graph; `lanHostsOf` |
 | core/app.ts | `buildApp(AppDeps)`: Fastify, security headers, route mounting order |
 | core/config.ts | `loadConfig(env)` DASH_* parsing, one aggregated error |
-| core/db.ts | `openDb` (WAL pragmas), `backupTo` |
+| core/db.ts | `openDb` (pragmas: WAL, synchronous NORMAL, journal_size_limit 16 MB, cache_size -4000, temp_store MEMORY, foreign_keys, busy_timeout), `backupTo` |
 | core/migrate.ts | `migrateCore` (drizzle/*.sql), `migrateModule`, SQL tokenizer + scope asserts |
 | core/schema.ts | Drizzle definitions of core tables (types only; SQL is the truth) |
 | core/modules/loader.ts | `loadModules`, `teardownModule(s)`, `withTimeout`, `ROOT_MOUNT_ALLOW` |
@@ -88,7 +88,7 @@ Order per request: `requireUser` (401) -> `requireAvailable` (404 if failed/disa
 
 ### Snapshots (`createSnapshots`)
 - Table `snapshots(id, module_id, instance_id NULL, data json, updated_at ISO, job_ok)`; unique index on `(module_id, coalesce(instance_id,''))` (migration 0001).
-- `push` -> upsert (job_ok=1, updated_at=`now()`), then `onStored` -> `stream.sendSnapshot`. `MAX_SNAPSHOT_BYTES = 256*1024`.
+- `push` -> upsert (job_ok=1, updated_at=`now()`), then `onStored` -> `stream.sendSnapshot` with a `StoredSnapshot` built from the written values (no re-read; `data` is the caller's object, consumers must not keep/mutate it). All statements incl. `moduleWide` are prepared once. `MAX_SNAPSHOT_BYTES = 256*1024`.
 - `forInstance(m, i)` = own row else module-wide row (`instance_id NULL`). Also `get`, `ofModule`, `markJobFailed`, `needsInternet`, `toDto`.
 - `toDto` -> `SnapshotDto {instanceId, data, updatedAt, stale, offlineSince?}`. `stale = !jobOk || age > limit`; limit = `manifest.tile.staleAfterSec` else `2.5 * min(jobs.intervalSec)` else none. If `needsInternet` (any outbound rule not `lanDevice`; module `network` exempt) and offline: `stale:true` + `offlineSince`.
 

@@ -39,7 +39,37 @@ const BACKOFF_BASE = 1000;
 const BACKOFF_MAX = 30_000;
 
 export function createStream(deps: StreamDeps) {
-  const snapshots = $state<Record<InstanceId, Snapshot>>({});
+  // Raw (not deeply proxied): snapshot payloads can be large and are only ever replaced, never mutated in place.
+  // Every write below swaps the whole record, which notifies readers.
+  let current = $state.raw<Record<InstanceId, Snapshot>>({});
+  const put = (id: InstanceId, snap: Snapshot): void => {
+    current = { ...current, [id]: snap };
+  };
+  const drop = (ids: Iterable<InstanceId>): void => {
+    let next: Record<InstanceId, Snapshot> | null = null;
+    for (const id of ids) {
+      if (!(id in current)) continue;
+      next ??= { ...current };
+      delete next[id];
+    }
+    if (next) current = next;
+  };
+  /** Public view: reads track `current`; legacy in-place writes/deletes (offline restore, tests) are turned into immutable replacements. */
+  const snapshots: Record<InstanceId, Snapshot> = new Proxy<Record<InstanceId, Snapshot>>({}, {
+    get: (_t, k) => (typeof k === 'string' ? current[k] : undefined),
+    has: (_t, k) => typeof k === 'string' && k in current,
+    ownKeys: () => Reflect.ownKeys(current),
+    getOwnPropertyDescriptor: (_t, k) =>
+      typeof k === 'string' && k in current ? { value: current[k], enumerable: true, configurable: true, writable: true } : undefined,
+    set: (_t, k, v) => {
+      if (typeof k === 'string') put(k, v as Snapshot);
+      return true;
+    },
+    deleteProperty: (_t, k) => {
+      if (typeof k === 'string') drop([k]);
+      return true;
+    },
+  });
   let status = $state<StreamStatus>('offline');
 
   let active = false;
@@ -138,27 +168,30 @@ export function createStream(deps: StreamDeps) {
     if (!gotEvent) {
       gotEvent = true;
       status = 'live';
-      pending = new Set(Object.keys(snapshots));
+      pending = new Set(Object.keys(current));
       postView();
     }
     switch (ev.type) {
       case 'snapshot':
-        snapshots[ev.snapshot.instanceId] = ev.snapshot;
+        put(ev.snapshot.instanceId, ev.snapshot);
         pending?.delete(ev.snapshot.instanceId);
         break;
       case 'ping':
         if (pending) {
-          for (const id of pending) if (!id.startsWith('core:')) delete snapshots[id];
+          drop([...pending].filter((id) => !id.startsWith('core:')));
           pending = null;
         }
         break;
       case 'revoked':
-        delete snapshots[`m:${ev.moduleId}`]; // the module's full-page data
-        for (const [iid, mid] of Object.entries(instanceModules)) {
-          if (mid === ev.moduleId) {
-            delete snapshots[iid];
-            pending?.delete(iid);
+        {
+          const gone = [`m:${ev.moduleId}`]; // the module's full-page data
+          for (const [iid, mid] of Object.entries(instanceModules)) {
+            if (mid === ev.moduleId) {
+              gone.push(iid);
+              pending?.delete(iid);
+            }
           }
+          drop(gone);
         }
         break;
       default:
@@ -238,7 +271,7 @@ export function createStream(deps: StreamDeps) {
       heartbeat = null;
       deps.window.removeEventListener('online', onOnline);
       deps.document.removeEventListener('visibilitychange', onVisibility);
-      for (const k of Object.keys(snapshots)) delete snapshots[k];
+      current = {};
       pending = null;
       visibleIds = [];
       instanceModules = {};

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Translate } from '@dash/contract';
-  import { UserChip } from '@dash/ui';
+  import { ConfirmButton, UserChip } from '@dash/ui';
   import EditRow from './EditRow.svelte';
   import { AISLES, aisleOf, qtyText, stepOf, type PantryItem } from './store.svelte.js';
 
@@ -72,7 +72,7 @@
                   <button type="button" class="b" data-edit aria-label={t('module.pantry.less', 'Less {name}', { name: i.name })} onclick={() => onadjust(i, -stepOf(i.unit))}>−</button>
                   <button type="button" class="b" data-edit aria-label={t('module.pantry.more', 'More {name}', { name: i.name })} onclick={() => onadjust(i, stepOf(i.unit))}>+</button>
                   <button type="button" class="b txt" data-edit aria-label={t('module.pantry.edit', 'Edit {name}', { name: i.name })} onclick={() => (editing = i.id)}>{t('module.pantry.editShort', 'Edit')}</button>
-                  <button type="button" class="b" data-edit aria-label={t('module.pantry.remove', 'Remove {name}', { name: i.name })} onclick={() => onremove(i.id)}>×</button>
+                  <ConfirmButton size="icon" data-edit label="×" ariaLabel={t('module.pantry.remove', 'Remove {name}', { name: i.name })} onconfirm={() => onremove(i.id)} />
                 </span>
               {/if}
             </div>
