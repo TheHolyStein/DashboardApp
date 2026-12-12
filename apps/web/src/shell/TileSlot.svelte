@@ -90,7 +90,7 @@
   .unavailable { color: var(--db-muted, #4a5260); border-style: dashed; }
   .remove { position: absolute; top: 4px; right: 4px; z-index: 2; }
   .remove-btn { display: inline-flex; }
-  .remove-btn :global(.btn) { min-width: 2rem; min-height: 2rem; padding: 0.1rem 0.5rem; }
+  @media (pointer: fine) { .remove-btn :global(.btn) { min-width: 2rem; min-height: 2rem; padding: 0.1rem 0.5rem; } }
   .name { margin: 0; font-weight: 600; }
   .hint { margin: 0.25rem 0 0; font-size: 0.85em; }
 </style>

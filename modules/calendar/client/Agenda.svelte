@@ -88,7 +88,7 @@
   @media (pointer: coarse) { button.row { min-height: 44px; align-items: center; } }
   .dot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; align-self: center; }
   .when { flex: none; min-width: 4.5em; color: var(--db-muted); font-variant-numeric: tabular-nums; }
-  .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .chips { display: flex; gap: 0.25rem; flex-wrap: wrap; }
   .chip { font-size: 0.75rem; padding: 0 0.4em; border-radius: 999px; background: var(--db-surface-2, rgba(127, 127, 127, 0.15)); }
 </style>

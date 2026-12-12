@@ -68,7 +68,7 @@
               </div>
             {:else}
               <div class="withchip">
-                <button type="button" class="ev" style:border-color={o.color} onclick={() => onselect(o)}><span data-user>{o.displayTitle}</span></button>
+                <button type="button" class="ev" style:border-color={o.color} onclick={() => onselect(o)}><span data-user title={o.displayTitle}>{o.displayTitle}</span></button>
                 {#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}
               </div>
             {/if}

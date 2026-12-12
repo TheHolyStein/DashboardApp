@@ -100,6 +100,8 @@ describe('pantry page', () => {
     const h = harness();
     render(Page, { props: pageProps(h) });
     await fireEvent.click(await screen.findByRole('button', { name: 'Remove Soap' }));
+    expect(h.api.delete).not.toHaveBeenCalled();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Sure?' }));
     expect(h.api.delete).toHaveBeenCalledWith('/items/c');
     cleanup();
     render(Page, { props: pageProps(harness(), { level: 'view' }) });

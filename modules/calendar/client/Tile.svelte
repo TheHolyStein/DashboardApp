@@ -26,7 +26,7 @@
     {@const label = dayLabel(startDay(first, timeZone), today, { locale, t })}
     <div class="next" data-testid="next-event">
       <span class="dot" style:background={first.color} aria-hidden="true"></span>
-      <span class="title" data-user>{first.displayTitle}</span>
+      <span class="title" data-user title={first.displayTitle}>{first.displayTitle}</span>
       <span class="when">
         {#if label.isWord}{label.text}{:else}<span data-value>{label.text}</span>{/if}
         {#if !first.allDay}<span data-value>{formatClock(viewerWall(first, 'start', timeZone), locale)}</span>{/if}

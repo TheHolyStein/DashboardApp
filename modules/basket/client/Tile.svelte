@@ -20,7 +20,7 @@
   <h3>{t('module.basket.title', 'Basket')}</h3>
   {#if view}
     <p class="count"><span data-value>{new Intl.NumberFormat(locale).format(open)}</span> {t('module.basket.open', 'to buy')}</p>
-    {#if names.length > 0}<p class="names" data-user>{names.join(', ')}</p>{/if}
+    {#if names.length > 0}<p class="names" data-user title={names.join(', ')}>{names.join(', ')}</p>{/if}
   {:else}
     <p>{t('module.basket.loading', 'Loading')}</p>
   {/if}

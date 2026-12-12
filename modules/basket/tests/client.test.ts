@@ -269,6 +269,7 @@ describe('api paths', () => {
     await fireEvent.input(input, { target: { value: 'eggs' } });
     await fireEvent.submit(input.closest('form')!);
     await fireEvent.click(screen.getByRole('button', { name: /Remove milk/ }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Sure?' }));
     await waitFor(() => expect(h.api.delete).toHaveBeenCalled());
     const paths = [...h.api.get.mock.calls, ...h.api.post.mock.calls, ...h.api.put.mock.calls, ...h.api.delete.mock.calls].map((c) => String(c[0]));
     expect(paths.length).toBeGreaterThan(4);

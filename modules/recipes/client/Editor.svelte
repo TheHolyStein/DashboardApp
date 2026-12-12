@@ -3,7 +3,7 @@
   import { untrack } from 'svelte';
   import { DashError, type ModuleApi, type Translate } from '@dash/contract';
   import { guessCategory, parseIngredient } from '@dash/module-kit/food';
-  import { Button, Field, TagChip, TagPicker } from '@dash/ui';
+  import { Button, ConfirmButton, Field, TagChip, TagPicker } from '@dash/ui';
   import IngredientLines from './IngredientLines.svelte';
   import { blobOf, uiTags, type Draft, type LineFields, type Nutrition, type Recipe, type RecipesStore } from './store.svelte.js';
 
@@ -195,6 +195,13 @@
     };
   }
 
+  // Unsaved changes: the form's payload is compared with the one it started from.
+  let baseline = $state<string | null>(null);
+  $effect(() => {
+    if (ready && baseline === null) untrack(() => (baseline = JSON.stringify(body())));
+  });
+  const dirty = $derived(baseline !== null && JSON.stringify(body()) !== baseline);
+
   async function save(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     if (title.trim() === '' || busy) return;
@@ -299,7 +306,11 @@
     {#if error}<p role="alert" class="note">{error}</p>{/if}
     <div class="row actions">
       <Button type="submit" variant="primary" {busy} data-edit>{t('module.recipes.save', 'Save')}</Button>
-      <Button onclick={oncancel}>{t('module.recipes.cancel', 'Cancel')}</Button>
+      {#if dirty}
+        <ConfirmButton variant="ghost" label={t('module.recipes.cancel', 'Cancel')} confirmLabel={t('module.recipes.discard', 'Discard changes?')} onconfirm={oncancel} />
+      {:else}
+        <Button onclick={oncancel}>{t('module.recipes.cancel', 'Cancel')}</Button>
+      {/if}
     </div>
   </form>
 {/if}

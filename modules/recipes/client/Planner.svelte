@@ -2,7 +2,7 @@
   // Meal plan: Monday to Sunday. A 7-column grid on wide screens, a day list with "+" per day on narrow ones.
   import { onMount, untrack } from 'svelte';
   import type { ModuleApi, Translate } from '@dash/contract';
-  import { Button, InlineError, UserChip } from '@dash/ui';
+  import { Button, ConfirmButton, InlineError, UserChip } from '@dash/ui';
   import { nutritionTotals, type Totals } from './nutrition.js';
   import { addDays, fmtNum, dayLabel, isDate, localToday, mondayOf, SLOTS, type PlanEntry, type RecipeCard, type Slot } from './store.svelte.js';
 
@@ -109,6 +109,9 @@
     dragging = null;
     if (id && recipes.some((r) => r.id === id)) openNew(day, id);
   }
+
+  // The tray's button plans for today when this week shows it, else for the week's Monday.
+  const trayDay = (): string => (days.includes(today) ? today : monday);
 
   function closeForm(): void {
     form = null;
@@ -237,9 +240,9 @@
   {/if}
 
   {#if canEdit && !narrow && recipes.length > 0}
-    <ul class="tray" aria-label={t('module.recipes.tray', 'Drag a recipe onto a day')}>
+    <ul class="tray" aria-label={t('module.recipes.tray', 'Pick a recipe, or drag it onto a day')}>
       {#each recipes as r (r.id)}
-        <li class="rcard" draggable="true" data-recipe-card={r.id} ondragstart={(e) => dragStart(e, r.id)} data-user>{r.title}</li>
+        <li class="rcard" draggable="true" data-recipe-card={r.id} ondragstart={(e) => dragStart(e, r.id)}><button type="button" class="rbtn" data-user onclick={() => openNew(trayDay(), r.id)}>{r.title}</button></li>
       {/each}
     </ul>
   {/if}
@@ -257,7 +260,11 @@
               <span class="meta"><span data-value>×{e.servings}</span> <UserChip id={e.createdBy} name={nameOf(e.createdBy)} size="sm" /></span>
               {#if canEdit}
                 <Button size="icon" data-edit aria-label={t('module.recipes.editMeal', 'Edit meal')} onclick={() => (form = { id: e.id, recipeId: e.recipeId, date: e.date, slot: e.slot, servings: e.servings, note: e.note ?? '', leftover: !!e.leftoverOf, leftovers: (e.leftovers ?? []).map((l) => ({ day: l.day, servings: l.servings })) })}>✎</Button>
-                <Button size="icon" data-edit aria-label={t('module.recipes.removeMeal', 'Remove meal')} onclick={() => void remove(e)}>×</Button>
+                {#if (e.leftovers?.length ?? 0) > 0}
+                  <Button size="icon" data-edit aria-label={t('module.recipes.removeMeal', 'Remove meal')} onclick={() => void remove(e)}>×</Button>
+                {:else}
+                  <ConfirmButton size="icon" label="×" ariaLabel={t('module.recipes.removeMeal', 'Remove meal')} onconfirm={() => remove(e)} />
+                {/if}
                 {#if confirmId === e.id}
                   <span class="confirm" role="alert">{t('module.recipes.removeWithLeftovers', 'This also removes its leftover days.')}
                     <Button size="sm" variant="danger" data-confirm-remove onclick={() => void remove(e)}>{t('module.recipes.confirmRemove', 'Remove all')}</Button>
@@ -296,7 +303,9 @@
 <style>
   .planner { display: grid; gap: 0.6rem; }
   .tray { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
-  .rcard { padding: 0.3rem 0.7rem; border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); cursor: grab; background: var(--db-surface, #fff); }
+  .rbtn { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; min-height: 44px; padding: 0 0.7rem; }
+  .rbtn:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
+  .rcard { padding: 0; border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); cursor: grab; background: var(--db-surface, #fff); }
   .nav { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
   .week[data-layout='grid'] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; }
   .week[data-layout='list'] { display: grid; gap: 0.5rem; }

@@ -184,6 +184,33 @@ describe('editor and import', () => {
   });
 });
 
+describe('editor unsaved changes', () => {
+  const edit = (root: HTMLElement): void => {
+    const title = root.querySelector('input[required]') as HTMLInputElement;
+    title.value = 'Changed';
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+  };
+  const cancelBtn = (root: HTMLElement): HTMLElement => [...root.querySelectorAll('form.editor button')].find((b) => text(b) === 'Cancel') as HTMLElement;
+
+  test('cancel without changes leaves at once; with changes it asks "Discard changes?"', async () => {
+    const props = pageProps(fakeApi(), { params: { view: 'edit', id: 'r1' } });
+    const root = show(client.page, props);
+    await settle();
+    cancelBtn(root).click();
+    expect(props.navigate).toHaveBeenCalledTimes(1);
+    vi.mocked(props.navigate).mockClear();
+    edit(root);
+    cancelBtn(root).click();
+    await settle();
+    expect(props.navigate).not.toHaveBeenCalled();
+    expect(text(root)).toContain('Discard changes?');
+    [...root.querySelectorAll('form.editor button')].find((b) => text(b) === 'Discard changes?')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(props.navigate).toHaveBeenCalledWith({ view: 'recipe', id: 'r1' });
+  });
+});
+
 describe('fixes', () => {
   const getWith = (r: object) => (p: string) => (p === '/tags' ? tags : p === '/recipes' ? [card] : p === '/plan' ? [] : r);
   const submit = (root: HTMLElement): void => void root.querySelector('form.editor')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -417,6 +444,28 @@ describe('planner leftovers and nutrition', () => {
     (root.querySelector('[data-confirm-remove]') as HTMLElement).click();
     await settle();
     expect(api.delete).toHaveBeenCalledWith('/plan/p1');
+  });
+
+  test('removing a meal without leftovers needs a second tap', async () => {
+    const api = mk({ delete: () => undefined });
+    const root = show(client.page, props(api));
+    await settle();
+    (root.querySelector('[data-entry="p3"] button[aria-label="Remove meal"]') as HTMLElement).click();
+    await settle();
+    expect(api.delete).not.toHaveBeenCalled();
+    [...root.querySelectorAll('[data-entry="p3"] button')].find((b) => text(b) === 'Sure?')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle();
+    expect(api.delete).toHaveBeenCalledWith('/plan/p3');
+  });
+
+  test('a tray card is a button that opens the form with its recipe, today or Monday', async () => {
+    viewport(1200);
+    const root = show(client.page, props(mk()));
+    await settle();
+    (root.querySelector('[data-recipe-card="r1"] button') as HTMLElement).click();
+    flushSync();
+    expect((root.querySelector('.plan-form select') as HTMLSelectElement).value).toBe('r1');
+    expect((root.querySelector('input[type=date]') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });
 

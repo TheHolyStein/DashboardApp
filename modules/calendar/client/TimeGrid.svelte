@@ -127,7 +127,7 @@
             onopen={() => onopen?.(it)}
           />
         {:else}
-          <button type="button" class="chip" style:border-color={o.color} onclick={() => onselect(o)}><span data-user>{o.displayTitle}</span>{#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}</button>
+          <button type="button" class="chip" style:border-color={o.color} onclick={() => onselect(o)}><span data-user title={o.displayTitle}>{o.displayTitle}</span>{#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}</button>
         {/if}
       {/each}
     </div>
@@ -161,7 +161,7 @@
           }}
         >
           <span class="time" data-value>{formatClock(viewerWall(o, 'start', timeZone), locale)}</span>
-          <span data-user>{o.displayTitle}</span>
+          <span data-user title={o.displayTitle}>{o.displayTitle}</span>
           {#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}
           {#if canEdit && o.editable}
             <div

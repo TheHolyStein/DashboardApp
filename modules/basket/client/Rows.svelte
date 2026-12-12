@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Translate } from '@dash/contract';
-  import { Button, ChecklistRow, Empty, UserChip } from '@dash/ui';
+  import { ChecklistRow, Empty, UserChip, ConfirmButton } from '@dash/ui';
   import type { BasketGroup, BasketRow } from '../server/snapshot.js';
   import { AISLES, aisleOf, qtyText, type Grouping } from './store.svelte.js';
 
@@ -72,7 +72,7 @@
       </button>
     {/if}
     {#if editable && r.manualId && r.sources.length === 0}
-      <Button size="icon" aria-label={t('module.basket.remove', 'Remove {name}', { name: r.name })} onclick={() => onremove(r.manualId!)}>×</Button>
+      <ConfirmButton size="icon" label="×" ariaLabel={t('module.basket.remove', 'Remove {name}', { name: r.name })} onconfirm={() => onremove(r.manualId!)} />
     {/if}
   </ChecklistRow>
 {/snippet}

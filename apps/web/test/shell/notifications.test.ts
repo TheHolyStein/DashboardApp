@@ -85,6 +85,34 @@ describe('notifications store', () => {
     expect(store.toasts).toHaveLength(0);
   });
 
+  it('hovering or focusing a toast pauses its auto-dismiss and resumes with the time left', () => {
+    let nowMs = Date.parse('2026-11-17T12:00:00.000Z');
+    const timers = new Map<number, { fn: () => void; ms: number }>();
+    const handlers: Array<(e: { type: 'notification'; notification: Notification }) => void> = [];
+    let seq = 0;
+    server.use(http.get('/api/notifications', () => HttpResponse.json([])));
+    const store = createNotifications({
+      api,
+      stream: { on: (_t, fn) => (handlers.push(fn), () => undefined) },
+      now: () => new Date(nowMs),
+      setTimeout: (fn, ms) => (timers.set(++seq, { fn, ms }), seq),
+      clearTimeout: (h) => void timers.delete(h as number),
+    });
+    store.start();
+    handlers.forEach((h) => h({ type: 'notification', notification: n('n3') }));
+    const key = store.toasts[0]!.key;
+    expect([...timers.values()].map((x) => x.ms)).toEqual([6000]);
+    nowMs += 2000;
+    store.pauseToast(key);
+    expect(timers.size).toBe(0); // paused: nothing can dismiss it
+    expect(store.toasts).toHaveLength(1);
+    nowMs += 60_000;
+    store.resumeToast(key);
+    expect([...timers.values()].map((x) => x.ms)).toEqual([4000]);
+    [...timers.values()][0]!.fn();
+    expect(store.toasts).toHaveLength(0);
+  });
+
   it('mark-all-read is optimistic and rolls back on failure', async () => {
     const { store } = rig([n('n2'), n('n1')]);
     store.start();

@@ -52,6 +52,7 @@
   .picker { border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); padding: 0.5rem; margin: 0 0 var(--db-gap, 8px); }
   .grid { display: flex; flex-wrap: wrap; gap: 0.25rem; }
   .cell { min-width: 2.25rem; min-height: 2.25rem; font: inherit; color: var(--db-fg); background: transparent; border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); cursor: pointer; }
+  @media (pointer: coarse) { .cell { min-width: 44px; min-height: 44px; } }
   .cell[aria-pressed='true'] { border: 2px solid var(--db-accent); }
   .cell:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   .custom { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
