@@ -52,7 +52,7 @@
     background: transparent; color: var(--db-fg, #15181d); cursor: pointer;
   }
   input { background: var(--db-surface, #fff); cursor: text; }
-  .err { color: var(--db-danger, #b3261e); font-size: 0.875rem; }
+  .err { color: var(--db-fg); border-left: 3px solid var(--db-warn); padding-left: 0.4rem; font-size: 0.875rem; }
   .preset.on { background: var(--db-surface-2, #eef0f4); border: 2px solid var(--db-accent); font-weight: 600; }
   .preset:focus-visible, input:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   @media (pointer: coarse), (max-width: 600px) { .preset, input { min-height: 44px; } }
