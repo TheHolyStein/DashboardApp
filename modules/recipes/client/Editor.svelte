@@ -238,7 +238,7 @@
         <input bind:value={title} required maxlength="200" aria-describedby={describedBy} aria-invalid={invalid} />
       {/snippet}
     </Field>
-    <Field label={t('module.recipes.description', 'Description')}>
+    <Field label={t('module.recipes.field.description', 'Description')}>
       <textarea bind:value={description} rows="2" maxlength="5000"></textarea>
     </Field>
     <div class="row">
