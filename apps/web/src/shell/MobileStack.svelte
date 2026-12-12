@@ -99,7 +99,7 @@
     </div>
   {/if}
   {#each ordered as inst, idx (inst.id)}
-    <div class="cell" data-item-id={inst.id} style:height="{Math.max(MIN_TILE_PX, inst.layout.h * GRID_ROW_PX)}px">
+    <div class="cell" data-item-id={inst.id} style:height="{Math.max(MIN_TILE_PX, inst.layout.h * GRID_ROW_PX)}px" style:--cell-h="{Math.max(MIN_TILE_PX, inst.layout.h * GRID_ROW_PX)}px">
       <TileSlot instance={inst} {page} {modules} />
       {#if canReorder}
         <div class="move" data-no-swipe>
@@ -113,7 +113,8 @@
 
 <style>
   .stack { display: flex; flex-direction: column; gap: var(--db-gap, 8px); touch-action: pan-y; min-height: 60vh; }
-  .cell { flex: none; position: relative; }
+  /* Off-screen tiles skip layout/paint; the explicit inline height doubles as the intrinsic size, so scrolling stays stable. */
+  .cell { flex: none; position: relative; content-visibility: auto; contain-intrinsic-size: auto var(--cell-h); }
   .move { position: absolute; bottom: 4px; right: 4px; z-index: 2; display: flex; gap: 4px; }
   .move button {
     font: inherit; min-width: 2.75rem; min-height: 2.75rem; cursor: pointer; color: var(--db-fg, #15181d); background: var(--db-surface, #fff);
