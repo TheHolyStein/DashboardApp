@@ -130,7 +130,6 @@
   ul { list-style: none; margin: 0; padding: 0; }
   h3 { margin: 0.8rem 0 0.2rem; font-size: 0.95em; text-transform: none; }
   .fold { font: inherit; font-weight: 600; background: transparent; border: 0; color: var(--db-fg, #15181d); cursor: pointer; min-height: 44px; padding: 0; }
-  .rm { font: inherit; min-width: 44px; min-height: 44px; background: transparent; border: 0; color: var(--db-muted, #4a5260); cursor: pointer; }
   .anyway { font: inherit; font-size: 0.9em; min-height: 44px; padding: 0 0.7rem; background: transparent; color: var(--db-fg, #15181d); border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); cursor: pointer; }
-  .fold:focus-visible, .rm:focus-visible, .anyway:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
+  .fold:focus-visible, .anyway:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
 </style>

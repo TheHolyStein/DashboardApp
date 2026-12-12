@@ -90,7 +90,8 @@
           : store.failure === 'pantry'
             ? t('module.basket.pantryDenied', 'You cannot change the pantry, so nothing was put there and your ticks stay.')
             : t('module.basket.failed', 'Could not save.')}
-    </p>
+      onretry={() => store.retry()}
+    />
   {/if}
 
   {#if view}

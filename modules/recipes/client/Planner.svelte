@@ -2,7 +2,7 @@
   // Meal plan: Monday to Sunday. A 7-column grid on wide screens, a day list with "+" per day on narrow ones.
   import { onMount, untrack } from 'svelte';
   import type { ModuleApi, Translate } from '@dash/contract';
-  import { Button, UserChip } from '@dash/ui';
+  import { Button, InlineError, UserChip } from '@dash/ui';
   import { nutritionTotals, type Totals } from './nutrition.js';
   import { addDays, fmtNum, dayLabel, isDate, localToday, mondayOf, SLOTS, type PlanEntry, type RecipeCard, type Slot } from './store.svelte.js';
 
@@ -123,6 +123,11 @@
     if (r) form.servings = r.servings;
   }
 
+  let lastAction: (() => Promise<void>) | null = null;
+  const retry = async (): Promise<void> => {
+    await lastAction?.();
+  };
+
   const leftoverBody = (f: Form): LeftoverRow[] =>
     f.leftover ? [] : f.leftovers.filter((l) => isDate(l.day)).map((l) => ({ day: l.day, servings: Math.min(50, Math.max(1, Math.round(l.servings) || 1)) }));
   function addLeftover(): void {
@@ -169,6 +174,8 @@
       return;
     }
     confirmId = null;
+    lastAction = () => remove(entry);
+    error = '';
     try {
       await api.delete(`/plan/${encodeURIComponent(entry.id)}`);
       await load();
@@ -213,7 +220,7 @@
             <div class="row" data-leftover-row>
               <input type="date" required min={addDays(form.date, 1)} max={addDays(form.date, 7)} bind:value={l.day} aria-label={t('module.recipes.leftoverDay', 'Leftovers day')} />
               <input type="number" min="1" max="50" bind:value={l.servings} aria-label={t('module.recipes.leftoverServings', 'Leftover servings')} />
-              <button type="button" class="tap" aria-label={t('module.recipes.removeLeftover', 'Remove this day')} onclick={() => form?.leftovers.splice(i, 1)}>×</button>
+              <Button size="icon" aria-label={t('module.recipes.removeLeftover', 'Remove this day')} onclick={() => form?.leftovers.splice(i, 1)}>×</Button>
             </div>
           {/each}
           {#if form.leftovers.length < MAX_LEFTOVERS}
@@ -249,12 +256,12 @@
               <button type="button" class="title" onclick={() => navigate({ view: 'recipe', id: e.recipeId })} data-user>{e.recipeTitle}</button>
               <span class="meta"><span data-value>×{e.servings}</span> <UserChip id={e.createdBy} name={nameOf(e.createdBy)} size="sm" /></span>
               {#if canEdit}
-                <button type="button" class="tap" data-edit aria-label={t('module.recipes.editMeal', 'Edit meal')} onclick={() => (form = { id: e.id, recipeId: e.recipeId, date: e.date, slot: e.slot, servings: e.servings, note: e.note ?? '', leftover: !!e.leftoverOf, leftovers: (e.leftovers ?? []).map((l) => ({ day: l.day, servings: l.servings })) })}>✎</button>
-                <button type="button" class="tap" data-edit aria-label={t('module.recipes.removeMeal', 'Remove meal')} onclick={() => void remove(e)}>×</button>
+                <Button size="icon" data-edit aria-label={t('module.recipes.editMeal', 'Edit meal')} onclick={() => (form = { id: e.id, recipeId: e.recipeId, date: e.date, slot: e.slot, servings: e.servings, note: e.note ?? '', leftover: !!e.leftoverOf, leftovers: (e.leftovers ?? []).map((l) => ({ day: l.day, servings: l.servings })) })}>✎</Button>
+                <Button size="icon" data-edit aria-label={t('module.recipes.removeMeal', 'Remove meal')} onclick={() => void remove(e)}>×</Button>
                 {#if confirmId === e.id}
                   <span class="confirm" role="alert">{t('module.recipes.removeWithLeftovers', 'This also removes its leftover days.')}
-                    <button type="button" class="tap" data-confirm-remove onclick={() => void remove(e)}>{t('module.recipes.confirmRemove', 'Remove all')}</button>
-                    <button type="button" class="tap" onclick={() => (confirmId = null)}>{t('module.recipes.cancel', 'Cancel')}</button>
+                    <Button size="sm" variant="danger" data-confirm-remove onclick={() => void remove(e)}>{t('module.recipes.confirmRemove', 'Remove all')}</Button>
+                    <Button size="sm" onclick={() => (confirmId = null)}>{t('module.recipes.cancel', 'Cancel')}</Button>
                   </span>
                 {/if}
               {/if}
@@ -321,6 +328,5 @@
   .totals { margin: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 0.5rem; font-size: 0.85em; color: var(--db-muted, #4a5260); }
   .partial { border: 1px solid currentColor; border-radius: 999px; padding: 0 0.4em; font-size: 0.85em; }
   .week-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; }
-  .err { margin: 0; padding-left: 0.5em; border-left: 3px solid var(--db-crit); }
-  @media (pointer: fine) and (min-width: 641px) { .tap { min-width: 2.25rem; min-height: 2.25rem; } .title { min-height: 2.25rem; } }
+  @media (pointer: fine) and (hover: hover) and (min-width: 641px) { .title { min-height: 2.25rem; } }
 </style>
