@@ -3,13 +3,14 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "dash": { "name": "Hundred Acre" },
+  "dash": { "name": "Hundred Acre Wood" },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@dash/contract": "workspace:*"
+    "@dash/contract": "workspace:*",
+    "@dash/ui": "workspace:*"
   },
   "devDependencies": {
     "@dash/module-kit": "workspace:*",

@@ -1,43 +1,33 @@
 import type { ThemeManifest } from '@dash/contract';
+import { icons } from './icons.js';
+import { strings } from './strings.js';
 
-// Themes may import only @dash/contract, @dash/ui and their own files, so this is a typed
-// object instead of `defineTheme(...)` from @dash/module-kit (which defineTheme only types).
 const theme: ThemeManifest = {
   id: 'hundred-acre',
-  name: 'Hundred Acre',
-  version: '0.1.0',
-  description: 'TODO: one sentence about the look of Hundred Acre.',
-  css: ['tokens.css'],
+  name: 'Hundred Acre Wood',
+  version: '1.0.0',
+  description: 'A storybook from the 1920s: cream paper, scratchy ink lines and pale watercolour washes by day, a lantern in the wood by night.',
+  css: ['tokens.css', 'base.css'],
   backgrounds: [
-    {
-      id: 'plain',
-      name: 'Plain',
-      component: () => import('./background/Plain.svelte'),
-      staticImage: 'background/plain.webp',
-    },
+    { id: 'wood', name: 'The wood', component: () => import('./background/Wood.svelte'), staticImage: 'background/wood-day.webp', staticImageNight: 'background/wood-night.webp' },
+    { id: 'map', name: 'Map of the wood', component: () => import('./background/Map.svelte'), staticImage: 'background/map-day.webp', staticImageNight: 'background/map-night.webp' },
+    { id: 'balloon', name: 'Balloon', component: () => import('./background/Balloon.svelte'), staticImage: 'background/balloon-day.webp', staticImageNight: 'background/balloon-night.webp' },
   ],
-  clockFaces: [{ id: 'digital', name: 'Digital', component: () => import('./clock/Digital.svelte') }],
-  icons: {},
-  strings: {},
+  clockFaces: [
+    { id: 'honeypot', name: 'Honey pot', component: () => import('./clock/Honeypot.svelte') },
+    { id: 'storybook', name: 'Storybook', component: () => import('./clock/Storybook.svelte') },
+  ],
+  icons,
+  strings,
   chart: {
-    day: {
-      series: ['#1d4ed8', '#b45309', '#047857', '#be123c', '#6d28d9', '#0e7490'],
-      grid: '#d5d9e0',
-      axis: '#4a5160',
-      fill: 0.15,
-      lineWidth: 2,
-      glow: false,
-    },
-    night: {
-      series: ['#7aa2ff', '#fbbf24', '#34d399', '#fb7185', '#a78bfa', '#22d3ee'],
-      grid: '#2a303c',
-      axis: '#a3aab8',
-      fill: 0.2,
-      lineWidth: 2,
-      glow: false,
-    },
+    day: { series: ['#8a5a00', '#4f6b2f', '#34607f', '#a3321f', '#7a4a6a', '#6b5a47'], grid: '#e4d8b8', axis: '#6b5a47', fill: 0.18, lineWidth: 2.25, glow: false },
+    night: { series: ['#f2b84b', '#8fbf8f', '#7fb3d5', '#f08a73', '#c9a0c0', '#d8c9a0'], grid: '#26424a', axis: '#b3a88a', fill: 0.18, lineWidth: 2.25, glow: true },
   },
-  pane: { durationMs: 250, in: 'db-pane-in', out: 'db-pane-out' },
+  pane: { durationMs: 280, in: 'ha-pane-in', out: 'ha-pane-out' },
+  tiles: {
+    clock: () => import('./tiles/clock.svelte'),
+    weather: () => import('./tiles/weather.svelte'),
+  },
 };
 
 export default theme;
