@@ -263,7 +263,7 @@
                 {#if (e.leftovers?.length ?? 0) > 0}
                   <Button size="icon" data-edit aria-label={t('module.recipes.removeMeal', 'Remove meal')} onclick={() => void remove(e)}>×</Button>
                 {:else}
-                  <ConfirmButton size="icon" label="×" ariaLabel={t('module.recipes.removeMeal', 'Remove meal')} onconfirm={() => remove(e)} />
+                  <ConfirmButton size="icon" data-edit label="×" ariaLabel={t('module.recipes.removeMeal', 'Remove meal')} onconfirm={() => remove(e)} />
                 {/if}
                 {#if confirmId === e.id}
                   <span class="confirm" role="alert">{t('module.recipes.removeWithLeftovers', 'This also removes its leftover days.')}

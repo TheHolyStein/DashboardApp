@@ -41,6 +41,19 @@ describe('ConfirmButton', () => {
     expect(onconfirm).not.toHaveBeenCalled();
   });
 
+  it('puts data-* markers on every button and confirms an icon start at sm size', async () => {
+    const user = userEvent.setup();
+    render(ConfirmButton, { props: { label: '×', ariaLabel: 'Remove', size: 'icon', 'data-edit': true, onconfirm: vi.fn() } });
+    const start = screen.getByRole('button', { name: 'Remove' });
+    expect(start.hasAttribute('data-edit')).toBe(true);
+    await user.click(start);
+    for (const name of ['Sure?', 'Cancel']) {
+      const b = screen.getByRole('button', { name });
+      expect(b.hasAttribute('data-edit')).toBe(true);
+      expect(b.classList.contains('sm')).toBe(true);
+    }
+  });
+
   it('reverts after 4 s', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

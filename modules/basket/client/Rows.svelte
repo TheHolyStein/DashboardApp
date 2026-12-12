@@ -72,7 +72,7 @@
       </button>
     {/if}
     {#if editable && r.manualId && r.sources.length === 0}
-      <ConfirmButton size="icon" label="×" ariaLabel={t('module.basket.remove', 'Remove {name}', { name: r.name })} onconfirm={() => onremove(r.manualId!)} />
+      <ConfirmButton size="icon" data-edit label="×" ariaLabel={t('module.basket.remove', 'Remove {name}', { name: r.name })} onconfirm={() => onremove(r.manualId!)} />
     {/if}
   </ChecklistRow>
 {/snippet}
