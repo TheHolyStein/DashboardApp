@@ -80,6 +80,7 @@ export function createSnapshots(deps: SnapshotsDeps): Snapshots {
     `SELECT * FROM snapshots WHERE module_id = ? AND coalesce(instance_id, '') = coalesce(?, '')`,
   );
   const selModule = db.prepare('SELECT * FROM snapshots WHERE module_id = ?');
+  const selWide = db.prepare('SELECT * FROM snapshots WHERE instance_id IS NULL');
   const failJob = db.prepare(
     `UPDATE snapshots SET job_ok = 0 WHERE module_id = ? AND coalesce(instance_id, '') = coalesce(?, '')`,
   );
@@ -109,9 +110,11 @@ export function createSnapshots(deps: SnapshotsDeps): Snapshots {
       deps.logger.warn({ module: moduleId, bytes, max: MAX_SNAPSHOT_BYTES }, 'snapshot rejected: too large');
       throw new DashError('invalid', 'Snapshot exceeds 256 KB');
     }
-    upsert.run(moduleId, instanceId, json, deps.now().toISOString());
-    const stored = get(moduleId, instanceId);
-    if (stored) deps.onStored(moduleId, instanceId, stored);
+    const updatedAt = deps.now().toISOString();
+    upsert.run(moduleId, instanceId, json, updatedAt);
+    // Same shape `get` returns, built from what was just written (no re-read/re-parse). `data` is the caller's
+    // object: `onStored` consumers (stream) serialise it synchronously and never keep or mutate it.
+    deps.onStored(moduleId, instanceId, { moduleId, instanceId, data, updatedAt, jobOk: true });
   }
 
   function staleThresholdSec(moduleId: ModuleId): number | undefined {
@@ -142,7 +145,7 @@ export function createSnapshots(deps: SnapshotsDeps): Snapshots {
     push,
     get,
     forInstance: (moduleId, instanceId) => get(moduleId, instanceId) ?? get(moduleId, null),
-    moduleWide: () => (db.prepare('SELECT * FROM snapshots WHERE instance_id IS NULL').all() as Row[]).map(fromRow),
+    moduleWide: () => (selWide.all() as Row[]).map(fromRow),
     ofModule: (moduleId) => (selModule.all(moduleId) as Row[]).map(fromRow),
     toDto,
     needsInternet,
