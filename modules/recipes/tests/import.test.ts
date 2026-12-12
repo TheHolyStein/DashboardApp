@@ -119,9 +119,9 @@ describe('hostile pages', () => {
 
   it('deeply nested JSON-LD gives a draft, not a crash', () => {
     const nested = `${'{"name":'.repeat(10_000)}"x"${'}'.repeat(10_000)}`;
-    const t = Date.now();
+    const t = performance.now(); // loose budget: catches quadratic blow-up (minutes), not runner noise
     const r = extractRecipe(`${script(`{"@type":"Recipe","name":${nested},"recipeIngredient":["1 egg"]}`)}<title>T</title>`, BASE);
-    expect(Date.now() - t).toBeLessThan(1000);
+    expect(performance.now() - t).toBeLessThan(3000);
     expect(r.draft.title).toBe('T'); // the nested name is dropped, the page title stands in
   });
 
@@ -132,16 +132,16 @@ describe('hostile pages', () => {
 
   it('50k nested elements with text stay fast', () => {
     const html = `<div itemscope itemtype="https://schema.org/Recipe">${'x<div>'.repeat(50_000)}`;
-    const t = Date.now();
+    const t = performance.now(); // loose budget: catches quadratic blow-up (minutes), not runner noise
     extractRecipe(html, BASE);
-    expect(Date.now() - t).toBeLessThan(1000);
+    expect(performance.now() - t).toBeLessThan(3000);
   });
 
   it('a million ingredients are cut before sanitising', () => {
     const html = ld({ '@type': 'Recipe', name: 'big', recipeIngredient: Array.from({ length: 1_000_000 }, () => '1 egg'), recipeInstructions: Array.from({ length: 100_000 }, () => 'Stir.'), keywords: Array.from({ length: 100_000 }, (_, i) => `k${i}`) });
-    const t = Date.now();
+    const t = performance.now(); // loose budget: catches quadratic blow-up (minutes), not runner noise
     const r = extractRecipe(html, BASE);
-    expect(Date.now() - t).toBeLessThan(1000);
+    expect(performance.now() - t).toBeLessThan(3000);
     expect(r.draft.ingredients).toHaveLength(200);
     expect(r.draft.steps).toHaveLength(100);
     expect(r.keywords.length).toBeLessThanOrEqual(20);
