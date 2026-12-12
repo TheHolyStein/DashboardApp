@@ -62,6 +62,5 @@
   fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; border: 0; margin: 0; padding: 0; }
   legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   label { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 1.5rem; }
-  input:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   @media (pointer: coarse), (max-width: 600px) { label { min-height: 44px; } }
 </style>

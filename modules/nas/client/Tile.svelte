@@ -2,6 +2,7 @@
   // NAS tile. At the minimum size (2x1) the badge and usage bar show; from two rows up come free space,
   // temperature and the disks. Nothing here is interactive: the shell's tile frame opens the detail view.
   import type { TileProps } from '@dash/contract';
+  import { Empty } from '@dash/ui';
   import type { Snapshot } from '../server/adapter.js';
   import { formatBytes, formatPct, formatTemp, hintLabel, statusLabel, TOKEN } from './format.js';
 
@@ -15,7 +16,7 @@
 
 <div class="nas" class:stale>
   {#if setup}
-    <p class="hint">{hintLabel(t, setup.hint, isOwner)}</p>
+    <Empty text={hintLabel(t, setup.hint, isOwner)} />
   {:else if snap}
     <div class="row">
       <span class="badge" data-status={badge} style:--badge={TOKEN[badge]}>
@@ -44,7 +45,7 @@
       </ul>
     {/if}
   {:else}
-    <p class="hint">{t('m.nas.loading', 'Loading')}</p>
+    <Empty text={t('m.nas.loading', 'Loading')} />
   {/if}
 </div>
 
@@ -57,7 +58,7 @@
     border: 2px solid var(--badge, var(--db-border)); border-radius: 999px; font-weight: 600;
   }
   .badge::before { content: ''; inline-size: 0.55rem; block-size: 0.55rem; border-radius: 50%; background: var(--badge, var(--db-muted)); }
-  .temp, .muted, .hint { color: var(--db-muted); }
+  .temp, .muted { color: var(--db-muted); }
   .bar { block-size: 0.6rem; border-radius: 999px; background: var(--db-surface-2, var(--db-border)); overflow: hidden; }
   .fill { display: block; block-size: 100%; background: var(--db-accent); }
   .disks { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; font-size: 0.9rem; }

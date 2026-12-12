@@ -2,6 +2,7 @@
   // The moon tile. At the minimum size (1x1) only the disc and the phase name show; from 2x2 come the lit share,
   // the next full moon and, when a tide point is set, the next high or low tide.
   import type { TileProps } from '@dash/contract';
+  import { Empty } from '@dash/ui';
   import type { Snapshot } from '../manifest.js';
   import MoonDisc from './MoonDisc.svelte';
   import { formatDateTime, formatDay, formatPercent, phaseLabel, tideKindLabel } from './labels.js';
@@ -35,7 +36,7 @@
       {/if}
     {/if}
   {:else}
-    <p class="muted">{t('m.moon.loading', 'Loading')}</p>
+    <Empty text={t('m.moon.loading', 'Loading')} />
   {/if}
 </div>
 

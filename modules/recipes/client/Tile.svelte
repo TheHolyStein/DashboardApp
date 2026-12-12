@@ -35,5 +35,4 @@
   ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; }
   .slot { color: var(--db-muted, #4a5260); font-size: 0.85em; }
   .open { color: var(--db-fg, #15181d); display: inline-flex; align-items: center; min-height: 44px; }
-  .open:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
 </style>

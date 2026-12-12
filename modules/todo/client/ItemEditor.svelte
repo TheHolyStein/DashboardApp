@@ -2,7 +2,7 @@
   // Editor for a new or existing item. It only collects values: the parent calls the API and handles conflicts.
   import { untrack } from 'svelte';
   import type { Translate } from '@dash/contract';
-  import { Button, Field } from '@dash/ui';
+  import { Button, ConfirmButton, Field, InlineError } from '@dash/ui';
   import type { RepeatUnit, TodoListId, WireItem } from '../manifest.js';
   import { formatDue, localDay } from './format.js';
   import IconPicker from './IconPicker.svelte';
@@ -26,8 +26,9 @@
     onsave: (v: EditorValues) => void;
     oncancel: () => void;
     ondelete?: () => void;
+    onretry?: () => void | Promise<void>;
   };
-  let { item, list, users, t, timeZone, locale, current = null, subs = [], onaddsub, busy, error, onsave, oncancel, ondelete }: Props = $props();
+  let { item, list, users, t, timeZone, locale, current = null, subs = [], onaddsub, busy, error, onsave, oncancel, ondelete, onretry }: Props = $props();
 
   const nameOf = (id: string | null): string => (id === null ? '' : (users.find((u) => u.id === id)?.name ?? ''));
 
@@ -168,11 +169,11 @@
     </fieldset>
   {/if}
 
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}<InlineError message={error} {...onretry ? { onretry } : {}} />{/if}
   <div class="actions">
     <Button data-edit type="submit" variant="primary" {busy}>{t('m.todo.save', 'Save')}</Button>
     <Button data-edit onclick={oncancel}>{t('m.todo.cancel', 'Cancel')}</Button>
-    {#if ondelete}<Button data-edit variant="danger" onclick={ondelete}>{t('m.todo.delete', 'Delete')}</Button>{/if}
+    {#if ondelete}<ConfirmButton label={t('m.todo.delete', 'Delete')} confirmLabel={t('m.todo.deleteSure', 'Delete item?')} onconfirm={ondelete} />{/if}
   </div>
 </form>
 
@@ -184,7 +185,6 @@
   .check { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; }
   .num { width: 4.5rem; }
   fieldset { border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); margin: 0 0 var(--db-gap, 8px); }
-  .error { margin: 0; border-left: 3px solid var(--db-crit); padding-left: 0.5em; }
   .conflict { margin-bottom: 0.5rem; border-left: 3px solid var(--db-warn, var(--db-accent)); padding-left: 0.5em; }
   .conflict dl { display: grid; grid-template-columns: auto 1fr; gap: 0 0.75rem; margin: 0.25rem 0 0; }
   .conflict dt { color: var(--db-muted); }

@@ -34,11 +34,18 @@ afterAll(() => {
 
 test('new:module creates a module whose own tests pass', { timeout: 240_000 }, () => {
   run(`node tools/new-module.ts ${ID}`);
-  expect(readFileSync(path.join(REPO_ROOT, 'modules', ID, 'manifest.ts'), 'utf8')).toContain(`id: '${ID}'`);
+  const read = (f: string): string => readFileSync(path.join(REPO_ROOT, 'modules', ID, f), 'utf8');
+  expect(read('manifest.ts')).toContain(`id: '${ID}'`);
+  // Commented stubs agents copy from: settings, jobs, page, queries (manifest); jobs, answer, on (server); page (client); detail fixture (test).
+  for (const stub of ['// settings:', '// jobs:', '// page:', '// provides:']) expect(read('manifest.ts')).toContain(stub);
+  for (const stub of ['// jobs:', '// answer:', 'on: {', 'migrations:']) expect(read('server/index.ts')).toContain(stub);
+  expect(read('client/index.ts')).toContain('page: Page');
+  expect(read('tests/client.test.ts')).toContain('detailFixture');
   run(LINK);
   const out = run(`pnpm --filter @dash/module-${ID} test`);
   expect(out).toMatch(/passed/);
   run(`pnpm --filter @dash/module-${ID} typecheck`);
+  run(`pnpm --filter @dash/module-${ID} typecheck:svelte`);
   run(`pnpm exec eslint modules/${ID}`);
 });
 

@@ -339,6 +339,21 @@ describe('Detail', () => {
     expect(root.querySelector('form')).toBeNull(); // editor closed
   });
 
+  test('delete confirms first, then sends the version as a query option', async () => {
+    const milk = wire({ id: 'm1', title: 'Milk', version: 3 });
+    const del = vi.fn(() => Promise.resolve(itemList([])));
+    const root = show(client.Detail, detailProps(detailApi(itemList([milk]), { delete: del }), { params: { list: 'week' } }));
+    await settle();
+    root.querySelector<HTMLElement>('li[data-id="m1"] button[aria-label^="Edit"]')!.click();
+    await settle();
+    byText(root, 'button', 'Delete').click();
+    await settle();
+    expect(del).not.toHaveBeenCalled();
+    byText(root, 'button', 'Delete item?').click();
+    await settle();
+    expect(del).toHaveBeenCalledWith('/items/m1', { version: 3 });
+  });
+
   test('404 on an item somebody deleted: the list reloads and the hint shows', async () => {
     const milk = wire({ id: 'm1', title: 'Milk' });
     const get = vi.fn()

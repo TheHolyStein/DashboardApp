@@ -4,7 +4,7 @@
   // (`isOwner` false) the routes would answer for the viewer, so only the owner's snapshot is shown, read-only.
   import { untrack } from 'svelte';
   import type { DetailProps } from '@dash/contract';
-  import { Button, Empty } from '@dash/ui';
+  import { Button, Empty, InlineError } from '@dash/ui';
   import type { ListPage, MutesState, NotificationItem, Snapshot } from '../manifest.js';
   import { formatClock, formatDateTime, formatDay, groupByDay, levelClass, levelName } from './format.js';
 
@@ -29,6 +29,11 @@
 
   const fresh = (held: { epoch: string; rev: number }, got: { epoch: string; rev: number }): boolean =>
     got.epoch !== held.epoch || got.rev >= held.rev;
+
+  const loadFailedText = $derived(t('m.notifications.loadFailed', 'Could not load your notifications.'));
+  async function retryLoad(): Promise<void> {
+    await Promise.all([fetchPage(false), fetchMutes()]);
+  }
 
   function remember(ids: string[]): void {
     const merged = [...new Set([...known, ...ids])].sort();
@@ -140,7 +145,7 @@
 </script>
 
 <div class="notifications-detail">
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}<InlineError message={error} onretry={error === loadFailedText ? retryLoad : undefined} />{/if}
 
   {#if !isOwner}
     <section aria-labelledby="notif-latest">
@@ -190,7 +195,7 @@
       </div>
 
       {#if !loaded}
-        <p class="muted" aria-busy="true">{t('m.notifications.loading', 'Loading…')}</p>
+        <Empty text={t('m.notifications.loading', 'Loading…')} />
       {:else if groups.length === 0}
         <Empty text={t('m.notifications.empty', 'No notifications.')} />
       {:else}
@@ -259,7 +264,6 @@
   }
   h3,
   h4,
-  p,
   ul {
     margin: 0;
     padding: 0;
@@ -321,14 +325,5 @@
   }
   .time {
     font-variant-numeric: tabular-nums;
-  }
-  select:focus-visible,
-  input:focus-visible {
-    outline: 2px solid var(--db-focus);
-    outline-offset: 2px;
-  }
-  .error {
-    border-inline-start: 4px solid var(--db-crit);
-    padding-inline-start: 0.5rem;
   }
 </style>

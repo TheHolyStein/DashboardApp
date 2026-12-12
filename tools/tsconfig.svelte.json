@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "allowImportingTsExtensions": true
+  },
+  "include": ["../modules/*/client/**/*.svelte", "../modules/*/client/**/*.ts", "../themes/*/**/*.svelte", "../themes/*/**/*.ts", "../modules/*/env.d.ts", "svelte-assets.d.ts"],
+  "exclude": ["../**/node_modules", "../**/tests"]
+}

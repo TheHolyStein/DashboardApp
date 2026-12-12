@@ -27,3 +27,7 @@ export type { RangePreset, ResolvedRange } from './range.js';
 export { default as UserChip } from './UserChip.svelte';
 export { USER_PALETTE, userColor, initials } from './user-color.js';
 export { default as CalendarItem } from './CalendarItem.svelte';
+export { default as ConfirmButton } from './ConfirmButton.svelte';
+export { default as InlineError } from './InlineError.svelte';
+export { formatDateTime } from './format.js';
+export type { DateTimeStyle, FormatDateTimeOptions } from './format.js';

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DetailProps } from '@dash/contract';
-  import { Button } from '@dash/ui';
+  import { Button, Empty, InlineError } from '@dash/ui';
   import type { Config, Patch, Settings, Snapshot } from '../manifest.js';
   import BoardCard from './BoardCard.svelte';
   import { createOptimistic, sendPatch } from './optimistic.svelte.js';
@@ -20,14 +20,19 @@
   let scenesFailed = $state(false);
   let sceneTarget = $state('all');
 
-  $effect(() => {
-    if (!canEdit) return;
-    api
+  function loadScenes(): Promise<void> {
+    scenesFailed = false;
+    return api
       .get<Scene[]>('/presets')
-      .then((list) => (scenes = list))
+      .then((list) => void (scenes = list))
       .catch(() => {
         scenesFailed = true; // a svelte:boundary does not catch async errors
       });
+  }
+
+  $effect(() => {
+    if (!canEdit) return;
+    void loadScenes();
   });
 
   async function send(target: Target, patch: Patch): Promise<void> {
@@ -50,9 +55,9 @@
   <h2>{t('m.wled.detail', 'Lights')}</h2>
 
   {#if !data || data.boards.length === 0}
-    <p>{canEdit ? t('m.wled.setup', 'Open settings to set up') : t('m.wled.notSetUp', 'Not set up yet')}</p>
+    <Empty text={canEdit ? t('m.wled.setup', 'Open settings to set up') : t('m.wled.notSetUp', 'Not set up yet')} />
   {:else}
-    {#if error}<p role="alert">{t('m.wled.failed', 'Could not reach every light.')}</p>{/if}
+    {#if error}<InlineError message={t('m.wled.failed', 'Could not reach every light.')} />{/if}
 
     {#if canEdit && scenes.length > 0}
       <section class="scenes" aria-label={t('m.wled.scenes', 'Scenes')}>
@@ -73,7 +78,7 @@
         </ul>
       </section>
     {:else if canEdit && scenesFailed}
-      <p role="alert">{t('m.wled.scenesFailed', 'Could not load the scenes.')}</p>
+      <InlineError message={t('m.wled.scenesFailed', 'Could not load the scenes.')} onretry={loadScenes} />
     {/if}
 
     {#if all.groups.length > 0}
@@ -102,6 +107,4 @@
   .scenes { display: grid; gap: 0.5rem; }
   .scenes ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem; }
   select { font: inherit; padding: 0.3rem; border: var(--db-border); border-radius: var(--db-radius); background: var(--db-surface); color: var(--db-fg); }
-  select:focus-visible { outline: 2px solid var(--db-focus); outline-offset: 2px; }
-  p { margin: 0; }
 </style>

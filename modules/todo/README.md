@@ -32,7 +32,7 @@ Settings only shape the tile snapshot; the detail pane has its own tabs.
 ## Routes
 
 `GET /items?list&show` (view), `GET /users` (view), `POST /items`, `PATCH /items/:id`, `POST /items/:id/done`,
-`DELETE /items/:id` (version in the body or `?version=`), `POST /items/clear-done`, `PUT /order` (the caller's own order
+`DELETE /items/:id` (version in the body or query `version`), `POST /items/clear-done`, `PUT /order` (the caller's own order
 of one list, stored in `host.store`; raises `rev` so the answer is newer than what the client holds, pushes nothing). All except the two `GET`s are `edit`.
 Every items answer is `{ epoch, rev, userId, items, order }`; clients apply it when the epoch differs or `rev` is at
 least what they hold.
@@ -55,5 +55,6 @@ older than 30 days (request items stay as tombstones).
 
 ## Shared pages
 
-A snapshot is built from the instance owner's point of view and every viewer of the page sees it, including the owner's
-private items. Viewers who are not the owner see it read-only and never call the item routes.
+A snapshot is built from the instance owner's point of view and every viewer of the page sees it, so it carries shared
+items only (`server/snapshot.ts`). The owner's tile loads their private items through `GET /items`. Viewers who are not the
+owner see the snapshot read-only and never call the item routes.

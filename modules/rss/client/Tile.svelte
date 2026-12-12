@@ -3,6 +3,7 @@
   // A headline click marks it read and opens the detail pane on that item. On a shared page (not the owner) the
   // headlines are plain text: read state is the owner's, shown read-only from the snapshot.
   import type { TileProps } from '@dash/contract';
+  import { Empty, InlineError } from '@dash/ui';
   import { untrack } from 'svelte';
   import type { ItemsData, Settings, Snapshot } from '../manifest.js';
   import { accepts, imageSrc, relativeTime } from './format.js';
@@ -49,10 +50,10 @@
 
 <div class="rss" class:stale>
   {#if needsSetup}
-    <p class="hint">{isOwner ? t('m.rss.setup', 'Open settings to add feeds') : t('m.rss.notSetUp', 'Not set up yet')}</p>
+    <Empty text={isOwner ? t('m.rss.setup', 'Open settings to add feeds') : t('m.rss.notSetUp', 'Not set up yet')} />
   {:else if items}
     {#if items.length === 0}
-      <p class="hint">{t('m.rss.empty', 'No headlines yet')}</p>
+      <Empty text={t('m.rss.empty', 'No headlines yet')} />
     {:else}
       <ul>
         {#each shown as item (item.id)}
@@ -76,10 +77,10 @@
           </li>
         {/each}
       </ul>
-      {#if failed}<p class="hint" role="alert">{t('m.rss.markFailed', 'Could not mark as read.')}</p>{/if}
+      {#if failed}<InlineError message={t('m.rss.markFailed', 'Could not mark as read.')} />{/if}
     {/if}
   {:else}
-    <p class="hint">{t('m.rss.loading', 'Loading')}</p>
+    <Empty text={t('m.rss.loading', 'Loading')} />
   {/if}
 </div>
 
@@ -90,9 +91,6 @@
     height: 100%;
     overflow: hidden;
     color: var(--db-fg);
-  }
-  p {
-    margin: 0;
   }
   ul {
     display: grid;
@@ -133,9 +131,11 @@
   .headline.plain {
     cursor: default;
   }
-  .headline:focus-visible {
-    outline: 2px solid var(--db-focus, currentColor);
-    outline-offset: 2px;
+  @media (pointer: coarse) {
+    button.headline {
+      min-height: 44px;
+      align-items: center;
+    }
   }
   li.read .headline {
     font-weight: 400;
@@ -167,8 +167,5 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
-  }
-  .hint {
-    color: var(--db-muted);
   }
 </style>

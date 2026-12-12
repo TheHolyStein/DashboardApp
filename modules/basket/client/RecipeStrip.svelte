@@ -65,7 +65,6 @@
     min-height: 44px; padding: 0 0.7rem 0 0.1rem; text-align: start;
   }
   .day { color: var(--db-muted, #4a5260); font-size: 0.85em; }
-  input:focus-visible, button:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   .needs { padding: 0.4rem 0.2rem 0; }
   .needs li { padding: 0.15rem 0; }
 </style>

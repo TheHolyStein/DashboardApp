@@ -4,7 +4,7 @@
   // (`isOwner` false) the route would answer for the viewer, so only the owner's snapshot is shown.
   import { untrack } from 'svelte';
   import type { DetailProps } from '@dash/contract';
-  import { Button, Empty } from '@dash/ui';
+  import { Button, Empty, InlineError } from '@dash/ui';
   import type { AgendaEvent, DayDetail, Settings, Snapshot } from '../manifest.js';
   import { alertKey, alertText, formatClock, formatDay, greetingText, hintText, levelText, listName } from './format.js';
 
@@ -24,16 +24,20 @@
     void data?.epoch;
     void data?.rev;
     if (!isOwner) return;
-    untrack(() => {
-      api.get<DayDetail>('/day').then(
-        (answer) => {
-          error = '';
-          applyDay(answer);
-        },
-        () => (error = t('m.briefing.loadFailed', 'Could not load your agenda.')),
-      );
-    });
+    untrack(load);
   });
+
+  function load(): Promise<void> {
+    return api.get<DayDetail>('/day').then(
+      (answer) => {
+        error = '';
+        applyDay(answer);
+      },
+      () => {
+        error = t('m.briefing.loadFailed', 'Could not load your agenda.');
+      },
+    );
+  }
 
   // Todos and alerts come from the agenda answer when there is one, else from the snapshot.
   const todos = $derived(day?.todos ?? data?.todos ?? { due: [], overdue: 0 });
@@ -60,7 +64,7 @@
 {/snippet}
 
 <div class="briefing-detail">
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}<InlineError message={error} onretry={load} />{/if}
 
   {#if data}
     <header>
@@ -174,11 +178,6 @@
     padding-inline-start: 0.5rem;
   }
   li.critical {
-    border-inline-start: 4px solid var(--db-crit);
-    padding-inline-start: 0.5rem;
-  }
-  .error {
-    color: var(--db-fg);
     border-inline-start: 4px solid var(--db-crit);
     padding-inline-start: 0.5rem;
   }

@@ -38,7 +38,7 @@ HTTP (all `instance: 'required'`, all under instance header):
 | `GET /notes` | view | `NoteList` `{epoch, rev, board, notes[]}`; 404 if instance missing or private board not owned by caller |
 | `POST /notes` body `{text, color?}` | edit | `NoteList`; 422 bad text; 404 as above; 403 for view level |
 | `PATCH /notes/:id` body `{version, text?, color?, pinned?}` | edit | `NoteList`; 404 note not found; 409 `conflict` with `details.note` (current WireNote) |
-| `DELETE /notes/:id?version=N` | edit | `NoteList`; 404 not found; 409 stale version with `details.note` |
+| `DELETE /notes/:id` (query `version`) | edit | `NoteList`; 404 not found; 409 stale version with `details.note` |
 
 `WireNote`: `{id, text, color, pinned, authorId, authorName, version, createdAt, updatedAt}`.
 

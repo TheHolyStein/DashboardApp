@@ -69,7 +69,6 @@
   .menu { position: absolute; inset-inline-end: 0; z-index: 5; display: grid; gap: 0.25rem; min-width: 10rem; margin-top: 0.25rem; padding: 0.4rem; background: var(--db-surface); border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); }
   .menu button, .menu a { font: inherit; text-align: start; color: inherit; text-decoration: none; padding: 0.35rem 0.5rem; background: none; border: 0; border-radius: var(--db-radius, 6px); cursor: pointer; }
   .menu button:hover, .menu a:hover { background: var(--db-surface-2, rgba(127, 127, 127, 0.15)); }
-  .menu button:focus-visible, .menu a:focus-visible, input:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   input { font: inherit; width: 100%; box-sizing: border-box; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   @media (pointer: coarse), (max-width: 600px) { .menu button, .menu a { min-height: 44px; display: flex; align-items: center; } }

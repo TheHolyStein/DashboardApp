@@ -17,7 +17,8 @@ for everything that changes state (naming devices, running a speed test).
   online. Only a flip publishes `net.connectivity.changed`; outages go to `m_network_outages(start, end)`.
 - Gateway: `/proc/net/route` gives the default-route interface and gateway; reachability is a TCP connect (80/443/53, a
   refusal also counts as up). DNS time: `dns.resolve(dnsName)`. Throughput: `/sys/class/net/<if>/statistics/{rx,tx}_bytes`
-  between two probe runs (32-bit and 64-bit wrap handled). No raw sockets in the server process.
+  between two probe runs (32-bit and 64-bit wrap handled). The gateway check is the only raw socket use in the server process
+  (`server/sys.ts`, a reviewed lint exception); LAN scanning is done by the helper below.
 - Speed test: downloads at most `maxMb` (capped at 20 MB, the host limit) from `speed.cloudflare.com`; the 6-hourly job runs only
   when `speedtest.enabled`; "Run now" needs `speedtest.enabled` too, at most once per 30 s.
 - Devices: see below.

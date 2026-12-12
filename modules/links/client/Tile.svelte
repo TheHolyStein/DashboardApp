@@ -3,6 +3,7 @@
   // Nothing in the tile is interactive on its own: the links are the tile's content and the frame opens the detail pane.
   import type { TileProps } from '@dash/contract';
   import type { Settings } from '../manifest.js';
+  import { Empty } from '@dash/ui';
   import LinkGrid from './LinkGrid.svelte';
 
   let { settings, size, level, isOwner, t }: TileProps<unknown, Settings> = $props();
@@ -14,11 +15,11 @@
 
 <div class="tile">
   {#if links.length === 0}
-    <p class="empty">
-      {level === 'edit' && isOwner
+    <Empty
+      text={level === 'edit' && isOwner
         ? t('m.links.setup', 'No links yet. Open settings to add some.')
         : t('m.links.none', 'No links yet.')}
-    </p>
+    />
   {:else}
     <LinkGrid {links} {layout} {iconsOnly} />
   {/if}
@@ -29,8 +30,5 @@
     height: 100%;
     color: var(--db-fg, inherit);
     overflow: auto;
-  }
-  .empty {
-    margin: 0;
   }
 </style>

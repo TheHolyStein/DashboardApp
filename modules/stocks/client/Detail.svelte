@@ -1,7 +1,7 @@
 <script lang="ts">
   // Stocks detail: pick a symbol and a range for its chart, look symbols up, and (owner with edit) manage price alerts.
   import type { DetailProps } from '@dash/contract';
-  import { Button, Chart, serial } from '@dash/ui';
+  import { Button, Chart, ConfirmButton, Empty, InlineError, serial } from '@dash/ui';
   import { RANGES, SYMBOL_RE } from '../manifest.js';
   import type { Direction, HistoryData, Range, SearchData, Settings, Snapshot, ThresholdRow, ThresholdsData } from '../manifest.js';
 
@@ -12,6 +12,7 @@
   let range = $state<Range>('1d');
   let points = $state.raw<Array<[number, number]>>([]);
   let chartFailed = $state(false);
+  let chartTry = $state(0);
 
   let term = $state('');
   let results = $state.raw<SearchData['results']>([]);
@@ -42,6 +43,7 @@
   $effect(() => {
     const symbol = selected;
     const r = range;
+    void chartTry;
     if (!symbol) return;
     let live = true;
     api.get<HistoryData>('/history', { symbol, range: r }).then(
@@ -85,7 +87,13 @@
     }
   }
 
+  let lastAction = $state<(() => Promise<void>) | null>(null);
+  const retryAlert = async (): Promise<void> => {
+    await lastAction?.();
+  };
+
   const save = serial(async (): Promise<void> => {
+    lastAction = save;
     const price = Number(thPrice.replace(',', '.'));
     const symbol = thSymbol.trim().toUpperCase();
     if (!SYMBOL_RE.test(symbol) || !(price > 0)) {
@@ -105,6 +113,7 @@
   });
 
   const remove = serial(async (row: ThresholdRow): Promise<void> => {
+    lastAction = () => remove(row);
     thFailed = false;
     try {
       await api.post('/thresholds/remove', { symbol: row.symbol, direction: row.direction });
@@ -124,6 +133,9 @@
   {:else if data.needsSetup}
     <p>{t('m.stocks.needsSetup', 'Not set up yet. An admin needs to add the Finnhub API key.')}</p>
   {:else}
+    {#if quotes.length === 0}
+      <Empty text={t('m.stocks.noQuotes', 'No symbols yet.')} />
+    {/if}
     <ul class="list">
       {#each quotes as q (q.symbol)}
         <li>
@@ -142,7 +154,7 @@
           <button type="button" aria-pressed={range === r} onclick={() => (range = r)}>{rangeLabel(r)}</button>
         {/each}
       </div>
-      {#if chartFailed}<p role="alert">{t('m.stocks.loadFailed', 'Could not load the chart.')}</p>{/if}
+      {#if chartFailed}<InlineError message={t('m.stocks.loadFailed', 'Could not load the chart.')} onretry={() => void chartTry++} />{/if}
       <Chart kind="line" series={chartSeries} height={180} {locale} {timeZone} ariaLabel={t('m.stocks.chart', 'Price history')} />
     {:else}
       <p class="muted">{t('m.stocks.pick', 'Select a symbol to see its history.')}</p>
@@ -159,8 +171,8 @@
     <label>{t('m.stocks.search', 'Look up a symbol')}<input bind:value={term} maxlength="40" /></label>
     <Button type="submit">{t('m.stocks.find', 'Find')}</Button>
   </form>
-  {#if searchFailed}<p role="alert">{t('m.stocks.searchFailed', 'The lookup failed.')}</p>{/if}
-  {#if searched && results.length === 0}<p class="muted">{t('m.stocks.noResults', 'No matches')}</p>{/if}
+  {#if searchFailed}<InlineError message={t('m.stocks.searchFailed', 'The lookup failed.')} onretry={search} />{/if}
+  {#if searched && results.length === 0}<Empty text={t('m.stocks.noResults', 'No matches')} />{/if}
   {#if results.length > 0}
     <ul class="list">
       {#each results as r (r.symbol)}
@@ -171,6 +183,9 @@
 
   {#if canEdit}
     <h3>{t('m.stocks.alerts', 'Price alerts')}</h3>
+    {#if thresholds.length === 0 && !thFailed}
+      <Empty text={t('m.stocks.noAlerts', 'No price alerts yet.')} />
+    {/if}
     <ul class="list">
       {#each thresholds as row (row.symbol + row.direction)}
         <li class="alert">
@@ -178,7 +193,7 @@
           <span>{row.direction === 'above' ? t('m.stocks.above', 'Above') : t('m.stocks.below', 'Below')}</span>
           <span data-value>{number.format(row.price)}</span>
           {#if !row.armed}<span class="muted">{t('m.stocks.fired', 'Fired')}</span>{/if}
-          <Button data-edit onclick={() => void remove(row)}>{t('m.stocks.remove', 'Remove')}</Button>
+          <ConfirmButton size="sm" label={t('m.stocks.remove', 'Remove')} confirmLabel={t('m.stocks.removeSure', 'Remove alert?')} ariaLabel={`${t('m.stocks.remove', 'Remove')} ${row.symbol}`} onconfirm={() => remove(row)} />
         </li>
       {/each}
     </ul>
@@ -200,7 +215,7 @@
       <label>{t('m.stocks.price', 'Price')}<input bind:value={thPrice} inputmode="decimal" required data-edit /></label>
       <Button type="submit" {busy} data-edit>{t('m.stocks.save', 'Save alert')}</Button>
     </form>
-    {#if thFailed}<p role="alert">{t('m.stocks.alertFailed', 'Could not save the alert.')}</p>{/if}
+    {#if thFailed}<InlineError message={t('m.stocks.alertFailed', 'Could not save the alert.')} onretry={lastAction ? retryAlert : undefined} />{/if}
   {/if}
   <Button onclick={() => close()}>{t('m.stocks.close', 'Close')}</Button>
 </section>
@@ -251,6 +266,12 @@
   }
   .ranges button[aria-pressed='true'] {
     outline: 2px solid var(--db-accent);
+  }
+  @media (pointer: coarse) {
+    .row,
+    .ranges button {
+      min-height: 44px;
+    }
   }
   .search,
   .alert-form {

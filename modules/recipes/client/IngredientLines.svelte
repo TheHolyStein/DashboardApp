@@ -37,5 +37,4 @@
   summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
   .fix { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   input, select { font: inherit; min-height: 44px; padding: 0.2rem 0.5rem; border-radius: var(--db-radius, 8px); border: var(--db-border, 1px solid #c9ced6); background: var(--db-surface, #fff); color: var(--db-fg, #15181d); max-width: 12rem; }
-  input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
 </style>

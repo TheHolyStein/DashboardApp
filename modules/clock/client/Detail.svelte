@@ -3,7 +3,7 @@
   // are not rendered at level `view`; the stopwatch is local to this pane, so everyone may use it.
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { DashError, type DetailProps } from '@dash/contract';
-  import { Button, Empty, Field, serial } from '@dash/ui';
+  import { Button, ConfirmButton, Empty, Field, InlineError, serial } from '@dash/ui';
   import type { Settings, Snapshot, TimerList } from '../manifest.js';
   import { formatRemaining, formatStopwatch, formatTime } from './format.js';
   import { createStopwatch } from './stopwatch.svelte.js';
@@ -57,8 +57,9 @@
     if (data) untrack(() => applyList(data));
   });
 
+  const loadFailedText = $derived(t('m.clock.loadFailed', 'Could not load the saved data.'));
   function loadFailed(): void {
-    error = t('m.clock.loadFailed', 'Could not load the saved data.');
+    error = loadFailedText;
   }
 
   /** Reads the list again; an answer that is older than what the pane holds is simply ignored. */
@@ -186,7 +187,7 @@
 </script>
 
 <div class="clock-detail">
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error}<InlineError message={error} onretry={error === loadFailedText ? loadTimers : undefined} />{/if}
 
   <section aria-labelledby="clock-zones">
     <h3 id="clock-zones" tabindex="-1" bind:this={zonesHeading}>{t('m.clock.worldClocks', 'World clocks')}</h3>
@@ -203,13 +204,15 @@
             <span class="name" data-value>{zone}</span>
             <time class="value" data-value>{formatTime(now, { locale, timeZone: zone, hour12: settings.hour12, seconds: false })}</time>
             {#if canEdit}
-              <Button
-                data-edit
-                variant="danger"
-                aria-label={t('m.clock.removeZone', 'Remove {zone}', { zone })}
-                busy={removing[zone] === true}
-                onclick={() => removeZone(zone)}
-              >{t('m.clock.remove', 'Remove')}</Button>
+              <span data-edit>
+                <ConfirmButton
+                  size="sm"
+                  label={t('m.clock.remove', 'Remove')}
+                  ariaLabel={t('m.clock.removeZone', 'Remove {zone}', { zone })}
+                  disabled={removing[zone] === true}
+                  onconfirm={() => removeZone(zone)}
+                />
+              </span>
             {/if}
           </li>
         {/each}
@@ -244,13 +247,15 @@
             <span class="name">{#if timer.label}<span data-user>{timer.label}</span>{:else}{t('m.clock.timer', 'Timer')}{/if}</span>
             <span class="value" data-value>{formatRemaining(Date.parse(timer.endsAt) - now.getTime())}</span>
             {#if canEdit}
-              <Button
-                data-edit
-                variant="danger"
-                aria-label={t('m.clock.cancelTimer', 'Cancel {label}', { label: timer.label || t('m.clock.timer', 'Timer') })}
-                busy={cancelling[timer.id] === true}
-                onclick={() => cancelTimer(timer.id)}
-              >{t('m.clock.cancel', 'Cancel')}</Button>
+              <span data-edit>
+                <ConfirmButton
+                  size="sm"
+                  label={t('m.clock.cancel', 'Cancel')}
+                  ariaLabel={t('m.clock.cancelTimer', 'Cancel {label}', { label: timer.label || t('m.clock.timer', 'Timer') })}
+                  disabled={cancelling[timer.id] === true}
+                  onconfirm={() => cancelTimer(timer.id)}
+                />
+              </span>
             {/if}
           </li>
         {/each}
@@ -309,10 +314,6 @@
   h3 {
     margin: 0 0 var(--db-gap, 8px);
   }
-  h3:focus-visible {
-    outline: 2px solid var(--db-focus, currentcolor);
-    outline-offset: 2px;
-  }
   .rows {
     display: grid;
     gap: 0.25rem;
@@ -354,10 +355,5 @@
   .loading {
     margin: 0;
     color: var(--db-muted);
-  }
-  .error {
-    margin: 0;
-    padding-left: 0.5em;
-    border-left: 3px solid var(--db-crit);
   }
 </style>

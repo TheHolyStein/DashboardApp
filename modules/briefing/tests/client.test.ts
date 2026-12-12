@@ -206,7 +206,7 @@ describe('Detail', () => {
   test('a rejected fetch shows an error line and keeps the snapshot content', async () => {
     const get = apiGet(() => Promise.reject(new DashError('internal', 'boom')));
     render(client.Detail, { props: detailProps({}, { get }) });
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not load your agenda.'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not load your agenda.'));
     expect(screen.getByText('Team standup')).toBeTruthy(); // the next event from the snapshot
     expect(screen.getByText('Pay rent')).toBeTruthy();
   });

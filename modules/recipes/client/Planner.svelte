@@ -2,7 +2,7 @@
   // Meal plan: Monday to Sunday. A 7-column grid on wide screens, a day list with "+" per day on narrow ones.
   import { onMount, untrack } from 'svelte';
   import type { ModuleApi, Translate } from '@dash/contract';
-  import { Button, UserChip } from '@dash/ui';
+  import { Button, InlineError, UserChip } from '@dash/ui';
   import { addDays, dayLabel, isDate, localToday, mondayOf, SLOTS, type PlanEntry, type RecipeCard, type Slot } from './store.svelte.js';
 
   type Props = {
@@ -114,8 +114,14 @@
     if (r) form.servings = r.servings;
   }
 
+  let lastAction: (() => Promise<void>) | null = null;
+  const retry = async (): Promise<void> => {
+    await lastAction?.();
+  };
+
   async function submit(e: SubmitEvent): Promise<void> {
     e.preventDefault();
+    lastAction = () => submit(e);
     if (!form || form.recipeId === '' || busy) return;
     busy = true;
     error = '';
@@ -142,6 +148,8 @@
   }
 
   async function remove(entry: PlanEntry): Promise<void> {
+    lastAction = () => remove(entry);
+    error = '';
     try {
       await api.delete(`/plan/${encodeURIComponent(entry.id)}`);
       await load();
@@ -155,13 +163,13 @@
 
 <div class="planner">
   <div class="nav">
-    <button type="button" class="tap" aria-label={t('module.recipes.prevWeek', 'Previous week')} onclick={() => (monday = addDays(monday, -7))}>‹</button>
+    <Button size="icon" aria-label={t('module.recipes.prevWeek', 'Previous week')} onclick={() => (monday = addDays(monday, -7))}>‹</Button>
     <strong data-value>{range}</strong>
-    <button type="button" class="tap" aria-label={t('module.recipes.nextWeek', 'Next week')} onclick={() => (monday = addDays(monday, 7))}>›</button>
+    <Button size="icon" aria-label={t('module.recipes.nextWeek', 'Next week')} onclick={() => (monday = addDays(monday, 7))}>›</Button>
     <Button onclick={() => (monday = mondayOf(today))}>{t('module.recipes.thisWeek', 'This week')}</Button>
   </div>
 
-  {#if error}<p role="alert" class="err">{error}</p>{/if}
+  {#if error}<InlineError message={error} onretry={retry} />{/if}
 
   {#if form && canEdit}
     <form class="plan-form" aria-label={t('module.recipes.planMeal', 'Plan a meal')} onsubmit={submit}>
@@ -205,14 +213,14 @@
               <button type="button" class="title" onclick={() => navigate({ view: 'recipe', id: e.recipeId })} data-user>{e.recipeTitle}</button>
               <span class="meta"><span data-value>×{e.servings}</span> <UserChip id={e.createdBy} name={nameOf(e.createdBy)} size="sm" /></span>
               {#if canEdit}
-                <button type="button" class="tap" data-edit aria-label={t('module.recipes.editMeal', 'Edit meal')} onclick={() => (form = { id: e.id, recipeId: e.recipeId, date: e.date, slot: e.slot, servings: e.servings, note: e.note ?? '' })}>✎</button>
-                <button type="button" class="tap" data-edit aria-label={t('module.recipes.removeMeal', 'Remove meal')} onclick={() => void remove(e)}>×</button>
+                <Button size="icon" data-edit aria-label={t('module.recipes.editMeal', 'Edit meal')} onclick={() => (form = { id: e.id, recipeId: e.recipeId, date: e.date, slot: e.slot, servings: e.servings, note: e.note ?? '' })}>✎</Button>
+                <Button size="icon" data-edit aria-label={t('module.recipes.removeMeal', 'Remove meal')} onclick={() => void remove(e)}>×</Button>
               {/if}
             </li>
           {/each}
         </ul>
         {#if canEdit}
-          <button type="button" class="tap add" data-add data-edit aria-label={t('module.recipes.addMeal', 'Add a meal on {day}', { day: dayLabel(day, locale) })} onclick={() => openNew(day)}>+</button>
+          <span class="add"><Button size="icon" data-add data-edit aria-label={t('module.recipes.addMeal', 'Add a meal on {day}', { day: dayLabel(day, locale) })} onclick={() => openNew(day)}>+</Button></span>
         {/if}
       </section>
     {/each}
@@ -234,13 +242,10 @@
   .slot { font-size: 0.8em; color: var(--db-muted, #4a5260); }
   .title { font: inherit; text-align: start; background: transparent; border: 0; padding: 0; color: var(--db-fg, #15181d); cursor: pointer; text-decoration: underline; min-height: 44px; flex: 1 1 6rem; }
   .meta { display: inline-flex; align-items: center; gap: 0.3rem; }
-  .tap { font: inherit; min-width: 44px; min-height: 44px; border-radius: var(--db-radius, 8px); border: var(--db-border, 1px solid #c9ced6); background: transparent; color: var(--db-fg, #15181d); cursor: pointer; }
   .add { justify-self: start; }
-  .tap:focus-visible, .title:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   .plan-form { display: grid; gap: 0.5rem; padding: 0.8rem; border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); background: var(--db-surface, #fff); max-width: 30rem; }
   .plan-form label { display: grid; gap: 0.2rem; font-weight: 600; }
   select, input { font: inherit; min-height: 44px; padding: 0.3rem 0.6rem; border-radius: var(--db-radius, 8px); border: var(--db-border, 1px solid #c9ced6); background: var(--db-surface, #fff); color: var(--db-fg, #15181d); }
   .row { display: flex; gap: 0.5rem; }
-  .err { margin: 0; padding-left: 0.5em; border-left: 3px solid var(--db-crit); }
-  @media (pointer: fine) and (min-width: 641px) { .tap { min-width: 2.25rem; min-height: 2.25rem; } .title { min-height: 2.25rem; } }
+  @media (pointer: fine) and (hover: hover) and (min-width: 641px) { .title { min-height: 2.25rem; } }
 </style>

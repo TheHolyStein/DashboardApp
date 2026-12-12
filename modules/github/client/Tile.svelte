@@ -1,7 +1,7 @@
 <script lang="ts">
   // GitHub repo of the day. Nothing here is interactive: the shell's tile frame opens the detail pane.
   import type { TileProps } from '@dash/contract';
-  import { Icon } from '@dash/ui';
+  import { Empty, Icon } from '@dash/ui';
   import type { Settings, Snapshot } from '../manifest.js';
 
   let { data, size, t, locale, stale }: TileProps<Snapshot, Settings> = $props();
@@ -12,7 +12,7 @@
 
 <div class="gh" class:stale>
   {#if !data}
-    <p class="muted">{t('m.github.empty', 'No repository yet')}</p>
+    <Empty text={t('m.github.empty', 'No repository yet')} />
   {:else}
     <h3 data-user>{data.fullName}</h3>
     {#if data.description}<p class="desc" data-user>{data.description}</p>{/if}
@@ -59,9 +59,6 @@
     display: flex;
     gap: 0.75rem;
     flex-wrap: wrap;
-  }
-  .muted {
-    opacity: 0.8;
   }
   .topics {
     display: flex;

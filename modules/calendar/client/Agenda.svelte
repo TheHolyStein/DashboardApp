@@ -85,7 +85,7 @@
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
   .row { display: flex; align-items: baseline; gap: 0.5rem; width: 100%; padding: 0.15rem 0; font: inherit; color: inherit; background: none; border: 0; text-align: start; }
   button.row { cursor: pointer; border-radius: var(--db-radius, 6px); }
-  button.row:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
+  @media (pointer: coarse) { button.row { min-height: 44px; align-items: center; } }
   .dot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; align-self: center; }
   .when { flex: none; min-width: 4.5em; color: var(--db-muted); font-variant-numeric: tabular-nums; }
   .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

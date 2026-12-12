@@ -1,6 +1,6 @@
-# Tooling, build, CI, deploy
+# Tooling, build, CI
 
-Root scripts, registry generation, scaffolding, lint boundaries, Vitest/Playwright config, CI, and the Debian deploy kit (install, systemd, Caddy, backup, launcher, bats). Ops prose lives in `docs/ops/` (linked below, not repeated).
+Root scripts, fast loops, registry generation, scaffolding, lint rules, Vitest/Playwright config, CI. Deploy kit: `deploy.md`.
 
 ## Files
 
@@ -32,19 +32,9 @@ Paths relative to repo root.
 | `e2e/themes.spec.ts` | Per theme (space, gloomy, medieval): all tiles day/night desktop+phone |
 | `e2e/tsconfig.json` | e2e typecheck config |
 | `.github/workflows/ci.yml` | Single job `check` on push + pull_request |
-| `config/launcher.example.yaml` | Example `/etc/dashboard/launcher.yaml` (`apps: []`, commented entry) |
-| `deploy/install.sh` | Ordered idempotent root installer; sources `lib/*.sh` |
-| `deploy/lib/*.sh` | `checks packages node users-dirs secret build backup migrate services launcher nightly-backup health admin` + `common` (wrappers, `DASH_DRY_RUN`, `rp`) + `net` |
-| `deploy/doctor.sh` | Read-only health check; runs `apps/server/dist/cli.js doctor` as `dashboard` (logic in `apps/server/src/core/doctor.ts`) |
-| `deploy/ufw.sh` | Firewall: `--dry-run --yes --force --lan <cidr>`; refuses to cut off SSH |
-| `deploy/ssh/60-dashboard.conf` | sshd drop-in: no passwords, no root |
-| `deploy/tailscale-acl.example.jsonc` | Example ACL |
-| `deploy/systemd/*` | `dashboard.service`, `dashboard-backup.{service,timer}`, `dashboard-netscan.{socket,service}`, `caddy-dashboard.conf` |
-| `deploy/caddy/Caddyfile.tmpl` | Rendered to `/etc/caddy/Caddyfile` |
-| `deploy/backup/` | `backup.sh`, `restore.sh`, `env.sh`, `backup.env.example` |
-| `deploy/launcher/` | `gen-units.sh`, `dashboard-app@.service.tmpl`, `caddy-apps.tmpl`, `90-dashboard-launcher.rules` (polkit) |
-| `deploy/test/` | bats: `install`, `install-update`, `units`, `caddy`, `launcher`, `backup`; `helpers.bash`; `Dockerfile` |
-| `docs/ops/` | Owner guides (below) |
+| `tools/svelte-check.ts` | svelte-check over module + theme `.svelte` files using `apps/web`'s binary and `tools/tsconfig.svelte.json` (+ `tools/svelte-assets.d.ts`); `node tools/svelte-check.ts [dir]` |
+| `tools/check-module.ts` | `pnpm check:module <id>`: gen once, then tsc + svelte-check + eslint on `modules/<id>` + its vitest |
+| `tools/docs.test.ts` | Docs staleness: contract-changes number == CONTRACT_VERSION, one `docs/agents/modules/<id>.md` per module, backticked repo paths and `.md` links in `docs/agents` exist |
 
 ## Interfaces
 
@@ -54,16 +44,22 @@ Paths relative to repo root.
 |---|---|
 | `dev` | `node tools/dev.ts` (predev: `pnpm gen`) |
 | `gen` | `node tools/gen-registry.ts` |
-| `lint` | `eslint . --ignore-pattern tools/lint-fixtures` (prelint: gen) |
-| `typecheck` | `pnpm -r --if-present typecheck && tsc --noEmit -p tsconfig.json` (pretypecheck: gen) |
-| `test` | `vitest run` (pretest: gen) |
-| `check` | `pnpm lint && pnpm typecheck && pnpm test` |
+| `lint` / `typecheck` / `test` | `pnpm gen` then the matching `*:run` script |
+| `lint:run` | `eslint . --ignore-pattern tools/lint-fixtures` (no gen) |
+| `typecheck:run` | `pnpm -r --if-present typecheck && tsc --noEmit -p tsconfig.json && pnpm typecheck:svelte` (no gen) |
+| `typecheck:svelte` | svelte-check over modules + themes (`tools/svelte-check.ts`); per module: `pnpm --filter @dash/module-<id> typecheck:svelte` |
+| `test:run` | `vitest run` (no gen) |
+| `check` | `pnpm gen && lint:run && typecheck:run && test:run` (gen runs once). No bundle budget, no prettier, no e2e |
+| `check:module <id>` | fast loop for one module (see above) |
 | `build` | `pnpm -r --if-present build` (prebuild: gen) |
-| `e2e` | `playwright test` |
-| `new:module <id>` / `new:theme <id>` | scaffold |
+| `e2e` | `playwright test` (needs a prior `pnpm build`; see Playwright) |
+| `new:module <id>` / `new:theme <id>` | scaffold (both already run `gen`) |
+| `theme:stills <theme> [scene...]` | `node tools/theme-stills.ts` |
+| `seed:demo` | demo data via `tools/seed-demo.ts` |
 | `dev:admin` | CLI `user:create --role admin` via `apps/server/src/auth/cli.ts` with `register-ts.ts` |
+| `gen:contract-docs` | regenerates `docs/dev/contract.md` from `packages/contract/src` |
 
-All `pre*` hooks run `pnpm gen`, so registries exist before lint/typecheck/test/build.
+Only `dev` and `build` keep `pre` hooks; `lint`, `typecheck`, `test` call `pnpm gen` explicitly, so `check` generates once. Use the `*:run` forms when registries are fresh.
 
 ### `pnpm dev` (`tools/dev.ts`)
 - Env: `NODE_ENV=development`, `DASH_DATA_DIR=./.data`, `DASH_CONFIG_DIR=./.data/config`, `DASH_PORT=8787`.
@@ -103,34 +99,15 @@ All `pre*` hooks run `pnpm gen`, so registries exist before lint/typecheck/test/
 
 ### Playwright (`playwright.config.ts`, `e2e/`)
 - Runs against production build: `globalSetup` runs `pnpm build` only if `apps/server/dist/main.js` or `apps/web/dist/index.html` is missing (a stale dist is reused: rebuild manually after changes).
+- Run one spec: `pnpm e2e e2e/clock.spec.ts`; one test: `pnpm e2e --grep "<title>"`. First time: `pnpm exec playwright install chromium`. After code changes run `pnpm build` yourself (stale dist is reused).
 - Setup: temp dir with `data/`, `config/`, random 32-byte `secret.key`; env `NODE_ENV=production`, `DASH_DATA_DIR`, `DASH_CONFIG_DIR`, `DASH_SECRET_KEY_FILE`, `DASH_PORT=<free>`; creates users via `node apps/server/dist/cli.js user:create --name --role` with `DASH_PASSWORD`; waits for `/api/health` (30 s); sets `E2E_BASE_URL`. Teardown SIGTERM, deletes temp.
 - Users: `ADMIN e2e-admin`, `MEMBER e2e-member`.
 - `expectNoProblems` fails on console errors (except the 401 from `/api/me` before sign-in), page errors, CSP violations.
 - `DASH_THEME_SHOTS=1` writes screenshots to `docs/themes/<id>/`. One theme: `pnpm e2e --grep theme:<id>`. Themes list is hard-coded in `e2e/themes.spec.ts` `THEMES` (scenes + title); tiles in `TILES` use `modules/<id>/fixtures/tile.json`.
 - Tests use `Date.now()` of the real clock (e2e only).
 
-### Env vars (deploy and tooling)
-`DASH_DATA_DIR`, `DASH_CONFIG_DIR`, `DASH_PORT` (default 8787), `DASH_SECRET_KEY_FILE`, `DASH_PASSWORD` (CLI user:create), `DASH_ROOT` (deploy path prefix, test seam), `DASH_DRY_RUN=1` (print mutating commands), `DASH_TS_HOSTNAME`/`DASH_TS_ADDR` (override Tailscale detection), `DASH_HEALTH_TIMEOUT` (s, default 30), `DASH_ENV_FILE` (doctor), `DASH_BACKUP_ENV`, `DASH_BACKUP_CLI`, `DASH_BACKUP_OFFBOX_TIMEOUT` (default 3600), `NODE_OPTIONS=--max-old-space-size=1536` set for the build in `install.sh`.
-
-### Deploy layout
-- Code `/opt/dashboard` (root-owned), data `/var/lib/dashboard`, config `/etc/dashboard` (`env`, `secret.key`, `launcher.yaml`, `backup.env`). User `dashboard`, no login.
-- `dashboard.service`: `ExecStart=/usr/bin/node apps/server/dist/main.js`, `EnvironmentFile=/etc/dashboard/env`, `MemoryHigh=300M`/`MemoryMax=400M`, strict sandbox (`ProtectSystem=strict`, `ReadWritePaths=/var/lib/dashboard`, no MemoryDenyWriteExecute, no IPAddressDeny).
-- `dashboard-backup.timer`: 03:30 + up to 15 min random, `Persistent=true`.
-- Caddy (`Caddyfile.tmpl`, only `${TS_HOSTNAME} ${TS_BIND_ADDR} ${DASH_PORT} ${APPS_PORT}` substituted): `admin off` (use `systemctl restart caddy`), TLS via `get_certificate tailscale`, binds Tailscale address only, `X-Forwarded-For {remote_host}` set once, `/api/stream` unbuffered (`flush_interval -1`, excluded from compression), `request_body max_size 25MB`, `/.well-known/caldav` -> `/dav/`, second site `${TS_HOSTNAME}:${APPS_PORT}` (default 8443, env `DASH_APPS_PORT`) is the launcher apps origin and alone imports `/etc/caddy/dashboard-apps/*.caddy` (forward_auth + `dash_sid` stripping, nosniff, Referrer-Policy); the dashboard site 307-redirects `/apps/*` there and adds `frame-src` for it; `ufw.sh` opens the apps port on tailscale0 only, one `handle_errors` block (502 text for apps and dashboard).
-- Launcher (`config/launcher.example.yaml`): per app `id name icon workdir start stop port health startTimeoutSec user memoryMax cpuQuota minimalMode stripPrefix allowedUsers`. `install.sh` validates via `node apps/server/dist/cli.js launcher:render` before any unit/Caddy/firewall change, then `deploy/launcher/gen-units.sh` writes units, start scripts, Caddy snippets, polkit rule `/etc/polkit-1/rules.d/90-dashboard-launcher.rules`.
-- Backup: archive `backups/dash-<UTC>.tar.zst` (DB + blobs, never `secret.key`); with `BACKUP_TARGET` (`rsync` | `path`) also age-encrypted (`BACKUP_AGE_RECIPIENT`, `BACKUP_RSYNC_DEST`, `BACKUP_SSH_KEY`, `BACKUP_KNOWN_HOSTS`, `BACKUP_MOUNT_PATH` + marker `.dashboard-backup-target`). Failure notifies admins via `dash_cli notify`. `restore.sh [--identity <age id>] <archive>`: root, stages in the parent of the data dir, moves old data to `dashboard-pre-restore-<stamp>/`, never deletes.
-
-## Flow
-
-### `install.sh` (idempotent; flags `--no-firewall --allow-audit --yes --rebuild`)
-1. checks (root, Debian >=12, amd64/arm64, >=2 GB disk, >=1 GB RAM, Tailscale up) -> 2. apt packages + unattended-upgrades -> 3. Node 24 (NodeSource, pinned key) + corepack -> 4. user/dirs -> 5. `secret.key` and `env` (written once, never overwritten; modes fixed to `root:dashboard 0640`) -> 6. `pnpm install --frozen-lockfile --ignore-scripts`, `pnpm rebuild better-sqlite3 @node-rs/argon2 sharp`, `pnpm audit --prod --audit-level high` -> 7. `pnpm build` -> 8. DB backup `pre-<version>-<prev rev>-<ts>.{sqlite,rev}` (renamed `*.done.*` after success; rollback block printed on failure) -> 9. migrations happen on server start -> 10. validate launcher, units, backup timer, Caddyfile render+validate, tailscale certs, SSH drop-in, `ufw.sh` -> 11. restart changed units, wait for `http://127.0.0.1:8787/api/health` -> 12. prompt first admin if none -> 13. summary.
-Steps 6-9 skipped when checkout equals deployed revision (unless `--rebuild`). Full detail: `deploy/README.md`.
-
 ### CI (`.github/workflows/ci.yml`)
 checkout@v7 -> pnpm/action-setup@v6 -> setup-node@v7 (node 24, `cache: pnpm`) -> `pnpm install --frozen-lockfile` -> `pnpm check` -> `pnpm build`. No e2e, no bats, no bundle-budget step in CI.
-
-### Update
-`git pull` in `/opt/dashboard`, run `install.sh` (see `docs/ops/update-and-rollback.md`).
 
 ## Invariants / gotchas
 
@@ -140,13 +117,10 @@ checkout@v7 -> pnpm/action-setup@v6 -> setup-node@v7 (node 24, `cache: pnpm`) ->
 - `tools` vitest project runs files serially (`fileParallelism:false`) because they touch the shared tree.
 - Import boundaries live in the eslint config; `tools/templates/**` is lint-ignored, `tools/lint-fixtures/**` is excluded from `pnpm lint` and linted only by `tools/boundaries.test.ts`.
 - `pnpm-workspace.yaml` `allowBuilds`: `esbuild` and `msw` false (no postinstall); `install.sh` rebuilds only `better-sqlite3 @node-rs/argon2 sharp`. A new native dependency needs adding there and in `deploy/lib/build.sh`/`packages.sh` flow. Patched dep `ical.js@2.2.1`: bumping the version requires renaming key and patch file and regenerating the patch.
-- Generated registries are not committed; after adding/removing a module or theme run `pnpm gen` (hooks do it) and `pnpm install` to link a new package.
-- Caddy `admin off`: reload does not work, restart. Only one `handle_errors` block (Caddy 2.6 on Debian 13).
-- Server binds 127.0.0.1; Caddy is the only listener on the Tailscale address. Do not widen.
-- Deploy scripts honour `DASH_ROOT` and `DASH_DRY_RUN`; new mutating commands must go through the `common.sh` wrappers or tests (fake root) will touch the real system.
-- `secret.key` is never in backups, snapshots or logs.
-- Locally without a container only `bash -n deploy/install.sh deploy/ufw.sh deploy/lib/*.sh` and `deploy/ufw.sh --dry-run --lan 192.168.1.0/24` are safe.
-- Items verifiable only on the device (systemd-analyze score <= 2.5, real certs, restore drill) are listed in `deploy/README.md`.
+- Generated registries are not committed; `pnpm new:module|new:theme` already run `gen`, then `pnpm install` links the package. After deleting a module/theme run `pnpm gen`. `pnpm lint|typecheck|test|check` and `dev|build` generate for you; `*:run` scripts do not.
+- The `tools` vitest project is serial (`fileParallelism:false`) and slow (`new-module.test.ts` installs and runs a scaffold, ~25 s+). Run single files: `pnpm vitest run --project tools tools/<file>.test.ts`; never the whole project in a fast loop.
+- `pnpm new:module` already runs `gen`; only `pnpm install` is needed afterwards (to link the package).
+- Lint rule `no-restricted-syntax` in `modules/**` (not tests/server) flags a `?` inside the first argument of `api.get|delete|post|patch|put`: `moduleApi` rejects it client-side. Fix: `api.get(path, {query})`. Its fixture-free test is in `tools/boundaries.test.ts`.
 
 ## Tests
 
@@ -157,11 +131,11 @@ checkout@v7 -> pnpm/action-setup@v6 -> setup-node@v7 (node 24, `cache: pnpm`) ->
 | `tools/new-module.test.ts` | Real scaffold + install + own tests for module and theme; invalid id exit 1 | same (slow, needs pnpm store) |
 | `tools/theme-rules.test.ts` | Per theme: text colours reach 4.5:1 on surface (day/night) from `tokens.css` `--db-*`; theme `strings` only rename existing keys with same `{placeholders}`; no fixed text colour on `--db-accent` backgrounds | same |
 | `e2e/*.spec.ts` | Playwright on prod build | `pnpm e2e` (needs `pnpm exec playwright install chromium`) |
-| `deploy/test/*.bats` | Fake-root tests with stubbed externals (`stub`, `make_env` in `helpers.bash`); `install`, `install-update`, `units`, `caddy`, `launcher`, `backup` (largest, 619 lines) | `docker build -f deploy/test/Dockerfile -t dashboard-deploy-test . && docker run --rm dashboard-deploy-test` (debian stable-slim; runs as root) |
+| `tools/docs.test.ts` | docs staleness (see Files) | same |
 
-- Test files must live in `deploy/test` (`helpers.bash` refuses otherwise; `make_env` copies the deploy dir).
 - Vitest everywhere is deterministic and offline; e2e is the only suite on a real clock.
 - Single package: `pnpm --filter @dash/module-<id> test`; one root project: `pnpm vitest run --project <name>`.
+- Single root vitest project: `pnpm vitest run --project <package name, e.g. @dash/module-basket>`; single file: `pnpm vitest run <path>`.
 
 ## Extend here
 
@@ -172,20 +146,3 @@ checkout@v7 -> pnpm/action-setup@v6 -> setup-node@v7 (node 24, `cache: pnpm`) ->
 - New theme in e2e: add to `THEMES` in `e2e/themes.spec.ts` (scenes + title); every `TILES` module needs `fixtures/tile.json`.
 - New e2e spec: `e2e/<name>.spec.ts`, import `test`, `expect`, `expectNoProblems`, `signIn` from `./fixtures`.
 - New CI step (e2e, bats, budget): edit `.github/workflows/ci.yml`; e2e needs `playwright install chromium` and a prior `pnpm build`.
-- Installer step: add `deploy/lib/<concern>.sh` (source only, `# shellcheck shell=bash`), call from `deploy/install.sh` in order, add a case to `deploy/test/install*.bats` using `stub`; update `deploy/README.md`.
-- New systemd unit: add to `deploy/systemd/`, install in `lib/services.sh`, assert in `deploy/test/units.bats`.
-- Caddy change: edit `deploy/caddy/Caddyfile.tmpl` (only the three `${}` vars are substituted), assert in `deploy/test/caddy.bats`.
-- Launcher field: server schema in `apps/server/src/core/launcher/`, `config/launcher.example.yaml`, `deploy/launcher/gen-units.sh` + templates, `deploy/test/launcher.bats`, `docs/ops/launcher.md`.
-- Backup change: `deploy/backup/{backup,restore,env}.sh`, `deploy/test/backup.bats`, `docs/ops/backup-restore.md`.
-
-## Ops docs (`docs/ops/`)
-
-| File | Covers |
-|---|---|
-| `setup-guide.md` | Futro to running dashboard: Debian, SSH keys, Tailscale+ACL, installer, first sign-in, phone app |
-| `update-and-rollback.md` | 3-command update, pre-update backups, rollback after failed or bad update |
-| `backup-restore.md` | Nightly backup, age + NAS target (rsync/path), restore, restore drill |
-| `launcher.md` | launcher.yaml apps, same-origin security warning, requirements, troubleshooting |
-| `second-person.md` | Tailscale access, user creation, module grants, 2FA, app passwords |
-| `calendar-sync.md` | CalDAV clients (Apple, DAVx5, Thunderbird), URL layout, troubleshooting |
-| `troubleshooting.md` | doctor checks, disk space, DB-only restore, lost secret.key, lockout |

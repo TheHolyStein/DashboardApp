@@ -1,7 +1,7 @@
 <script lang="ts">
   // Network detail: range picker, charts (latency, loss, throughput, DNS), outages, devices, speed tests.
   import type { DetailProps } from '@dash/contract';
-  import { Button, Chart, serial } from '@dash/ui';
+  import { Button, Chart, Empty, InlineError, serial } from '@dash/ui';
   import type { HistoryResponse, SeriesName, Snapshot } from '../manifest.js';
   import DeviceList from './DeviceList.svelte';
   import { formatDateTime, formatMs, formatRate, RANGES, type RangeId } from './format.js';
@@ -84,7 +84,7 @@
       <button type="button" aria-pressed={range === r.id} onclick={() => (range = r.id)}>{t(r.key, r.label)}</button>
     {/each}
   </div>
-  {#if failed}<p role="alert">{t('m.network.historyFailed', 'Could not load the history.')}</p>{/if}
+  {#if failed}<InlineError message={t('m.network.historyFailed', 'Could not load the history.')} onretry={() => void reload++} />{/if}
 
   {#if bucket !== null}
     {#each charts as c (c.id)}
@@ -107,12 +107,12 @@
       <Chart kind="line" series={[line('speed_down', t('m.network.down', 'Download'))]} unit=" Mbit/s" height={100} {locale} {timeZone} ariaLabel={t('m.network.chartSpeed', 'Speed test downloads')} />
       {#if lastSpeed}<p class="muted">{t('m.network.lastTest', 'Latest')} <span data-value>{formatRate(lastSpeed[1], locale)}</span></p>{/if}
     {:else}
-      <p class="muted">{t('m.network.noSpeed', 'No speed tests in this range.')}</p>
+      <Empty text={t('m.network.noSpeed', 'No speed tests in this range.')} />
     {/if}
     {#if canEdit}
       <Button busy={testing} onclick={() => void runNow()} data-edit>{t('m.network.runNow', 'Run now')}</Button>
     {/if}
-    {#if testFailed}<p role="alert">{t('m.network.testFailed', 'The speed test failed.')}</p>{/if}
+    {#if testFailed}<InlineError message={t('m.network.testFailed', 'The speed test failed.')} onretry={runNow} />{/if}
   </section>
 
   <Button onclick={() => close()}>{t('m.network.close', 'Close')}</Button>
@@ -125,5 +125,4 @@
   .ranges { display: flex; gap: 0.25rem; flex-wrap: wrap; }
   .ranges button { font: inherit; padding: 0.3rem 0.7rem; border-radius: var(--db-radius, 8px); border: var(--db-border, 1px solid currentColor); background: transparent; color: var(--db-fg); cursor: pointer; }
   .ranges button[aria-pressed='true'] { border: 2px solid var(--db-accent); font-weight: 600; }
-  .ranges button:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
 </style>

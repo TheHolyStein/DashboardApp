@@ -304,7 +304,7 @@ interface ModuleApi {
   post<T>(path: string, body?: unknown): Promise<T>;
   put<T>(path: string, body?: unknown): Promise<T>;
   patch<T>(path: string, body?: unknown): Promise<T>;
-  delete<T>(path: string): Promise<T>;
+  delete<T>(path: string, query?: Record<string, string | number | boolean>): Promise<T>;
 }
 
 type Translate = (key: string, fallback: string, vars?: Record<string, string | number>) => string;

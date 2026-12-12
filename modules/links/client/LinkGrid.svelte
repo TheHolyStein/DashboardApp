@@ -79,10 +79,6 @@
   a:hover .label {
     text-decoration: underline;
   }
-  a:focus-visible {
-    outline: 2px solid var(--db-focus, #1d4ed8);
-    outline-offset: 2px;
-  }
   .label {
     min-width: 0;
     overflow-wrap: anywhere;

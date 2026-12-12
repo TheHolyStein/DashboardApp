@@ -2,7 +2,7 @@
   // NAS detail: health, volumes with RAID type and usage history, the disk table and system info.
   // Read-only: nothing here changes the NAS, so there are no edit controls.
   import type { DetailProps } from '@dash/contract';
-  import { Chart } from '@dash/ui';
+  import { Button, Chart, Empty, InlineError } from '@dash/ui';
   import type { NasReading, Snapshot } from '../server/adapter.js';
   import DiskRow from './DiskRow.svelte';
   import { formatBytes, formatPct, formatTemp, formatUptime, hintLabel, statusLabel, TOKEN } from './format.js';
@@ -18,6 +18,7 @@
 
   let reading = $state<NasReading | undefined>();
   let failed = $state(false);
+  let attempt = $state(0);
   let range = $state<(typeof RANGES)[number]['key']>('7d');
   let history = $state<Record<string, Array<[number, number]>>>({});
 
@@ -28,6 +29,7 @@
   let generation = 0;
   $effect(() => {
     void updatedAt; // a new snapshot means a new reading
+    void attempt;
     if (setup) return;
     const mine = ++generation;
     api.get<NasReading>('/detail').then(
@@ -66,7 +68,7 @@
 
 <section class="nas">
   {#if setup}
-    <p>{hintLabel(t, setup.hint, isOwner)}</p>
+    <Empty text={hintLabel(t, setup.hint, isOwner)} />
   {:else if snap}
     <header>
       <span class="badge" data-status={badge} style:--badge={TOKEN[badge]}>
@@ -92,9 +94,9 @@
         <h4 id="nas-vol">{t('m.nas.volumes', 'Volumes')}</h4>
         <div class="ranges" role="group" aria-label={t('m.nas.range', 'History range')}>
           {#each RANGES as r (r.key)}
-            <button type="button" aria-pressed={range === r.key} onclick={() => (range = r.key)}>
+            <Button size="sm" variant={range === r.key ? 'primary' : 'ghost'} aria-pressed={range === r.key} onclick={() => (range = r.key)}>
               {t(`m.nas.range.${r.key}`, r.label)}
-            </button>
+            </Button>
           {/each}
         </div>
         {#each reading.volumes as v (v.id)}
@@ -131,14 +133,14 @@
         </table>
       </section>
     {:else if failed}
-      <p role="status">{t('m.nas.noReading', 'No reading yet')}</p>
+      <InlineError message={t('m.nas.noReading', 'No reading yet')} onretry={() => { attempt++; }} />
     {:else}
-      <p>{t('m.nas.loading', 'Loading')}</p>
+      <Empty text={t('m.nas.loading', 'Loading')} />
     {/if}
   {:else}
-    <p>{t('m.nas.loading', 'Loading')}</p>
+    <Empty text={t('m.nas.loading', 'Loading')} />
   {/if}
-  <button type="button" onclick={() => close()}>{t('m.nas.close', 'Close')}</button>
+  <Button onclick={() => close()}>{t('m.nas.close', 'Close')}</Button>
 </section>
 
 <style>
@@ -151,7 +153,6 @@
   dt, .muted { color: var(--db-muted); }
   dd { margin: 0; }
   .ranges { display: flex; gap: 0.25rem; margin-block: 0.5rem; }
-  .ranges button[aria-pressed='true'] { border-color: var(--db-accent); font-weight: 600; }
   article { margin-block: 0.75rem; }
   table { border-collapse: collapse; inline-size: 100%; }
   thead th { text-align: start; color: var(--db-muted); font-weight: normal; padding: 0.25rem 0.5rem; }

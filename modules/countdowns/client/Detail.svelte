@@ -3,7 +3,7 @@
   // for the owner). On a shared page (`isOwner` false) only the owner's snapshot is shown and no caller route is called.
   import { onMount, untrack } from 'svelte';
   import type { DetailProps } from '@dash/contract';
-  import { Button, serial } from '@dash/ui';
+  import { Button, ConfirmButton, Empty, InlineError, serial } from '@dash/ui';
   import type { ItemList, Settings, Snapshot } from '../manifest.js';
   import { countdownWords, formatDay, newer } from './format.js';
 
@@ -43,7 +43,13 @@
   }
 
   // serial(): adds and removals run one after another, so the list is never read and written out of order.
+  let lastAction: (() => Promise<void>) | null = null;
+  const retry = async (): Promise<void> => {
+    await lastAction?.();
+  };
+
   const add = serial(async (): Promise<void> => {
+    lastAction = add;
     busy = true;
     failed = false;
     try {
@@ -59,6 +65,7 @@
   });
 
   const remove = serial(async (id: string): Promise<void> => {
+    lastAction = () => remove(id);
     failed = false;
     try {
       await api.delete(`/items/${id}`);
@@ -91,13 +98,13 @@
         {/each}
       </ul>
     {:else}
-      <p>{t('m.countdowns.empty', 'Nothing coming up')}</p>
+      <Empty text={t('m.countdowns.empty', 'Nothing coming up')} />
     {/if}
   {:else}
     {#if !loaded}
       <p>{t('m.countdowns.loading', 'Loading')}</p>
     {:else if items.length === 0}
-      <p>{t('m.countdowns.empty', 'Nothing coming up')}</p>
+      <Empty text={t('m.countdowns.empty', 'Nothing coming up')} />
     {:else}
       <ul>
         {#each items as item (item.id)}
@@ -113,7 +120,7 @@
             {/if}
             {#if !item.mine}<span>{t('m.countdowns.sharedBy', 'Shared')}</span>{/if}
             {#if canEdit && item.mine}
-              <button type="button" data-edit onclick={() => void remove(item.id)}>{t('m.countdowns.delete', 'Delete')}</button>
+              <ConfirmButton size="sm" label={t('m.countdowns.delete', 'Delete')} confirmLabel={t('m.countdowns.deleteSure', 'Delete?')} ariaLabel={t('m.countdowns.deleteItem', 'Delete countdown')} onconfirm={() => remove(item.id)} />
             {/if}
           </li>
         {/each}
@@ -149,7 +156,7 @@
         <Button type="submit" {busy} data-edit>{t('m.countdowns.add', 'Add')}</Button>
       </form>
     {/if}
-    {#if failed}<p role="alert">{t('m.countdowns.failed', 'Could not save.')}</p>{/if}
+    {#if failed}<InlineError message={t('m.countdowns.failed', 'Could not save.')} onretry={retry} />{/if}
   {/if}
 </section>
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   // GitHub detail: the repo, its README excerpt as plain text, the recent history, and "read later" for editors.
   import type { DetailProps } from '@dash/contract';
-  import { Button } from '@dash/ui';
+  import { Button, Empty, InlineError } from '@dash/ui';
   import type { HistoryData, ReadmeData, Settings, Snapshot } from '../manifest.js';
 
   let { data, level, isOwner, api, t, locale, close }: DetailProps<Snapshot, Settings> = $props();
@@ -51,7 +51,7 @@
 <section class="gh-detail">
   <h2>{t('m.github.detail', 'Repository of the day')}</h2>
   {#if !data}
-    <p>{t('m.github.empty', 'No repository yet')}</p>
+    <Empty text={t('m.github.empty', 'No repository yet')} />
   {:else}
     <h3 data-user>{data.fullName}</h3>
     {#if data.description}<p data-user>{data.description}</p>{/if}
@@ -66,7 +66,7 @@
       <Button {busy} data-edit onclick={() => void later()}>{t('m.github.later', 'Read later')}</Button>
       {#if saved}<span role="status">{t('m.github.saved', 'Saved for later')}</span>{/if}
     {/if}
-    {#if failed}<p role="alert">{t('m.github.failed', 'Could not load or save.')}</p>{/if}
+    {#if failed}<InlineError message={t('m.github.failed', 'Could not load or save.')} />{/if}
     {#if readme && readme.text}
       <h3>{t('m.github.readme', 'README')}</h3>
       <pre class="readme" data-user>{readme.text}</pre>

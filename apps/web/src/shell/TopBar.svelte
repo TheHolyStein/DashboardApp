@@ -163,6 +163,7 @@
     font: inherit; color: var(--db-fg, #15181d); background: transparent; cursor: pointer; padding: 0.4rem 0.6rem;
     border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px);
   }
+  @media (pointer: coarse) { .icon, .menu button { min-height: 44px; } .icon { min-width: 44px; } }
   .name { margin-left: 0.4rem; }
   .err { color: var(--db-fg); font-size: 0.85em; border-left: 3px solid var(--db-crit); padding-left: 0.5em; }
   .user { position: relative; }

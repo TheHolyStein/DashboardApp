@@ -12,6 +12,12 @@ import { reactiveTheme } from './theme.svelte.js';
 import UseNowProbe from './UseNowProbe.svelte';
 import { settings as settingsSchema, type Settings, type Snapshot, type TimerList } from '../manifest.js';
 
+/** Removing a zone or cancelling a timer asks "Sure?" first. */
+async function confirmClick(button: HTMLElement): Promise<void> {
+  await fireEvent.click(button);
+  await fireEvent.click(screen.getByRole('button', { name: 'Sure?' }));
+}
+
 const moduleDir = import.meta.dirname + '/..';
 runClientContractSuite(client, { moduleDir, tileFixture: 'tile', detailFixture: 'detail' });
 
@@ -339,7 +345,7 @@ describe('Detail', () => {
     expect(post).toHaveBeenCalledWith('/timers', { label: 'Tea', durationSec: 90 });
     expect(screen.getByText('1:30')).toBeTruthy();
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Cancel Tea' }));
+    await confirmClick(screen.getByRole('button', { name: 'Cancel Tea' }));
     await vi.advanceTimersByTimeAsync(0);
     expect(del).toHaveBeenCalledWith('/timers/new');
     expect(screen.queryByRole('button', { name: 'Cancel Tea' })).toBeNull();
@@ -368,7 +374,7 @@ describe('Detail', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(put).toHaveBeenLastCalledWith('/zones', { zones: [...ZONES, 'UTC'] });
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Remove Asia/Tokyo' }));
+    await confirmClick(screen.getByRole('button', { name: 'Remove Asia/Tokyo' }));
     await vi.advanceTimersByTimeAsync(0);
     expect(put).toHaveBeenLastCalledWith('/zones', { zones: ['Europe/Berlin', 'America/New_York', 'UTC'] });
   });
@@ -380,7 +386,8 @@ describe('Detail', () => {
     );
     render(client.Detail, { props: props({ api: emptyApi({ delete: del as ModuleApi['delete'] }) }) });
     await vi.advanceTimersByTimeAsync(0);
-    const button = screen.getByRole('button', { name: 'Cancel Pasta' });
+    await confirmClick(screen.getByRole('button', { name: 'Cancel Pasta' }));
+    const button = screen.getByRole('button', { name: 'Sure?' });
     await fireEvent.click(button);
     await fireEvent.click(button);
     expect(del).toHaveBeenCalledTimes(1);
@@ -417,7 +424,7 @@ describe('Detail', () => {
     await vi.advanceTimersByTimeAsync(0);
     await fireEvent.change(container.querySelector('select')!, { target: { value: 'UTC' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Remove Asia/Tokyo' })); // before the add has answered
+    await confirmClick(screen.getByRole('button', { name: 'Remove Asia/Tokyo' })); // before the add has answered
     await vi.advanceTimersByTimeAsync(200);
     expect(calls).toEqual([[...ZONES, 'UTC'], ['Europe/Berlin', 'America/New_York', 'UTC']]);
     expect(screen.queryByRole('button', { name: 'Remove Asia/Tokyo' })).toBeNull();
@@ -437,7 +444,7 @@ describe('Detail', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await vi.advanceTimersByTimeAsync(0);
     expect(screen.getByRole('alert').textContent).toContain('Could not save');
-    await fireEvent.click(screen.getByRole('button', { name: 'Remove Asia/Tokyo' }));
+    await confirmClick(screen.getByRole('button', { name: 'Remove Asia/Tokyo' }));
     await vi.advanceTimersByTimeAsync(0);
     expect(calls).toEqual([[...ZONES, 'UTC'], ['Europe/Berlin', 'America/New_York']]); // the failed add left no trace
     expect(screen.queryByRole('button', { name: 'Remove Asia/Tokyo' })).toBeNull();
@@ -500,7 +507,7 @@ describe('Detail', () => {
       // The pane opens from a snapshot at rev 5; its own GET is still in flight.
       render(client.Detail, { props: props({ api }) });
       await vi.advanceTimersByTimeAsync(0);
-      await fireEvent.click(screen.getByRole('button', { name: 'Cancel Pasta' }));
+      await confirmClick(screen.getByRole('button', { name: 'Cancel Pasta' }));
       await vi.advanceTimersByTimeAsync(0);
       expect(screen.queryByRole('button', { name: 'Cancel Pasta' })).toBeNull();
       lateGet.resolve(detailList); // rev 5: older than the DELETE response (rev 6)
@@ -618,10 +625,10 @@ describe('Detail', () => {
     const put = vi.fn((_p: string, body: unknown) => Promise.resolve((body as { zones: string[] }).zones));
     render(client.Detail, { props: props({ api: emptyApi({ put: put as ModuleApi['put'] }) }) });
     await vi.advanceTimersByTimeAsync(0);
-    await fireEvent.click(screen.getByRole('button', { name: 'Remove Asia/Tokyo' }));
+    await confirmClick(screen.getByRole('button', { name: 'Remove Asia/Tokyo' }));
     await vi.advanceTimersByTimeAsync(0);
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'World clocks' }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Cancel Pasta' }));
+    await confirmClick(screen.getByRole('button', { name: 'Cancel Pasta' }));
     await vi.advanceTimersByTimeAsync(0);
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Timers' }));
   });
@@ -633,7 +640,7 @@ describe('Detail', () => {
     await fireEvent.change(container.querySelector('select')!, { target: { value: 'UTC' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(screen.getByRole('alert').textContent).toBe('unknown time zone: Mars/Base');
+    expect(screen.getByRole('alert').textContent?.trim()).toBe('unknown time zone: Mars/Base');
   });
 
   test('a saved zone the runtime does not know renders in UTC instead of crashing', async () => {

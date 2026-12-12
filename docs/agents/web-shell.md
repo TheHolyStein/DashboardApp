@@ -101,7 +101,7 @@ Server SPA fallback (`apps/server/src/core/static.ts` not-found handler) serves 
 - Client-side hiding is cosmetic: owner-only/edit-only checks (`canConfigure`, `saveLayout` owner check, admin sections) are mirrored by server enforcement; never rely on them.
 - Module client code only via `loadClient`; modules never imported statically (per-module chunk budget < 60 KB gzip; settings sections and gridstack are lazy chunks too). Shell JS < 150 KB gzip.
 - All user text through `t(key, fallback)`; `t` is also injected into modules (`props.t`) so themes can override module strings.
-- `ModuleApi` path guard is security-relevant; keep `checkModulePath` strict.
+- `ModuleApi` path guard is security-relevant; keep `checkModulePath` strict. GOTCHA for module code: a `?`/`#` in the path rejects the call client-side with no request (`invalid`, message says to use the query argument). `get`/`delete` take `query` as 2nd arg (encoded via `URLSearchParams`); post/put/patch send a body. Never concatenate query strings.
 - Stores read `window`/`history` at import time (`pages`, `detail`, `settingsArea`): tests construct fresh instances with `createX(deps)` or call `.sync()`/`.clear()`.
 - `pages.apply` keeps local copy of pages with pending/saving layout so refetches do not clobber edits; `clear()` bumps `generation` so in-flight saves are ignored after sign-out.
 - Stream `snapshots` for `core:*` ids (e.g. `core:launcher`) are shell-level, not tied to instances; they survive `ping` pruning and are excluded from offline storage. Launcher store refetches `/launcher` when `core:launcher` changes.

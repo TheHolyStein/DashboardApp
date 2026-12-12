@@ -78,6 +78,25 @@ describe('api', () => {
     expect(url).toBe('/api/m/xx/a?q=1');
   });
 
+  it('moduleApi delete encodes the query string; a ? in the path still rejects without a request', async () => {
+    let url = '';
+    server.use(
+      http.delete('/api/m/xx/a/7', ({ request }) => {
+        url = new URL(request.url).pathname + new URL(request.url).search;
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    await moduleApi('xx').delete('/a/7', { version: 3 });
+    expect(url).toBe('/api/m/xx/a/7?version=3');
+    const spy = vi.spyOn(globalThis, 'fetch');
+    await expect(moduleApi('xx').delete('/a/7?version=3')).rejects.toMatchObject({
+      code: 'invalid',
+      message: expect.stringContaining('query argument') as unknown,
+    });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
   it('moduleApi bound to an instance sends x-dash-instance on every method; unbound sends none', async () => {
     signIn({ csrf: 'tok' });
     const seen: Array<string | null> = [];

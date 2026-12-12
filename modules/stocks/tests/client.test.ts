@@ -153,6 +153,10 @@ describe('Detail', () => {
     el.querySelector<HTMLButtonElement>('li.alert button')?.click();
     await tick();
     await tick();
+    expect(calls.at(-1)?.method).toBe('PUT'); // armed only: nothing removed yet
+    [...el.querySelectorAll<HTMLButtonElement>('li.alert button')].find((b) => b.textContent === 'Remove alert?')?.click();
+    await tick();
+    await tick();
     expect(calls.at(-1)).toEqual({ method: 'POST', path: '/thresholds/remove', body: { symbol: 'MSFT', direction: 'below' } });
     // The shell refuses module API paths with '?' (apps/web/src/lib/api.ts checkModulePath).
     expect(calls.every((c) => !c.path.includes('?'))).toBe(true);

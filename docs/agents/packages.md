@@ -2,6 +2,8 @@
 
 Shared platform packages: `@dash/contract` (types, zod schemas, validators), `@dash/module-kit` (module authoring helpers + contract test suites + mock host), `@dash/ui` (Svelte components, charts, theme scenes). Shared files: change only via the orchestrator.
 
+Sections: [contract](#interfaces) (manifest, server, host, events, client) | [module-kit](#module-kit-runtime-dashmodule-kit) (runtime, testing, suites) | [ui](#dashui-exports) (components) | [gotchas](#invariants--gotchas) | [tests](#tests) | [extend](#extend-here). Task checklists: `recipes.md`.
+
 ## Files
 
 | Path | Role |
@@ -43,7 +45,7 @@ Shared platform packages: `@dash/contract` (types, zod schemas, validators), `@d
 | ui/src/scene/{index,kit,runner}.ts, Scene.svelte | `@dash/ui/scene` and `/scene-kit`: canvas background scenes |
 | ui/src/theme-tiles/* | `@dash/ui/theme-tiles`: shared clock/weather/moon/art override parts |
 | ui/test/ | components, chart, relative, scene, theme-tiles tests (jsdom; setup.ts polyfills `<dialog>`, cleanup) |
-| docs/contract-changes/00N-*.md | Change logs per contract version (002 v2, 003 v3, 004 v4) |
+| docs/contract-changes/00N-*.md | Change logs per contract version (002 v2 ... 005 v5) |
 
 package.json exports: kit `.`, `./testing`, `./client`, `./theme`, `./vitest`; ui `.`, `./scene`, `./scene-kit`, `./theme-tiles`.
 
@@ -94,7 +96,7 @@ UserDto, MeDto (grants, csrf, totpEnabled, prefs{theme, modePolicy day|night|sys
 - ModuleClient `{manifest, Tile, Detail, Settings?, page?, icons?, detail? (false = tile does not open detail)}`. `PageProps<D>` = full-page props (data from the `m:<id>` snapshot, `level`, `api`, `t`, `locale`, `timeZone`, `params`, `navigate(params)`, `users`).
 - Queries: `ModuleServer.answer?: {[Q]: (ctx: QueryCtx, args, host) => Promise<QueryResult<Q>[]>}`; `HostServices.query(name, args, {as})` -> `QueryAnswer` (`items` with `source`, `failed`). MockHost supports registered fake providers.
 - TileProps: `data|undefined, updatedAt, stale, settings, instanceId, level, size, mode, api, t, locale, timeZone, isOwner, openDetail(params?)`. DetailProps: same minus size/openDetail, plus `params, close`. SettingsProps: `instanceId, value, onChange, api, t, locale, timeZone, isOwner`.
-- ModuleApi: get/post/put/patch/delete bound to `/api/m/<id>/`; sends CSRF + `x-dash-instance`; throws DashError.
+- ModuleApi: `get(path, query?)`, `delete(path, query?)`, `post/put/patch(path, body?)`, bound to `/api/m/<id>/`; sends CSRF + `x-dash-instance`; throws DashError. **GOTCHA: never put `?` or `#` in `path`.** The client rejects it before any request is sent (a rejected promise; silently broke basket, notes and todo deletes). Pass `api.get('/view', {tz})` / `api.delete('/items/x', {force: 1})`; post/put/patch carry values in the body. Lint rule `no-restricted-syntax` in `modules/**` flags the literal. Docs: write "query `tz`", not `/view?tz=`.
 - `Translate = (key, fallback, vars?)`. Use `locale`/`timeZone` props for all Intl; shared page (`isOwner` false): show snapshot read-only, no caller-scoped calls.
 
 ### Theme contract (contract/theme.ts, tokens.ts)
@@ -120,7 +122,7 @@ ThemeManifest `{id,name,version,description,css[] (css[0] tokens.css), backgroun
 5. Contract change: edit contract, bump `CONTRACT_VERSION`, add `docs/contract-changes/00N-<name>.md`, tag `contract-vN`.
 
 ## Invariants / gotchas
-- Contract versioning: `CONTRACT_VERSION` is an integer in ids.ts, currently 5. Additive changes bump it; breaking = required new member (e.g. v3 `HostServices.paths`) needs migration notes. Each bump gets `docs/contract-changes/00N-*.md` (format: problem / change / affected / migration) and tag `contract-vN`. Only docs for 002-004 exist (v5 has none). Contract/kit edits go through the orchestrator.
+- Contract versioning: `CONTRACT_VERSION` is an integer in ids.ts, currently 5. Additive changes bump it; breaking = required new member (e.g. v3 `HostServices.paths`) needs migration notes. Each bump gets `docs/contract-changes/00N-*.md` (format: problem / change / affected / migration) and tag `contract-vN`. `tools/docs.test.ts` fails when the highest entry number differs from `CONTRACT_VERSION`. Contract/kit edits go through the orchestrator.
 - Import boundaries: modules import only contract, module-kit, ui. Themes only contract, ui. Import test helpers only from `/testing`, `/client`, `/theme`; root `@dash/module-kit` is prod-safe (never import mock-host in prod code).
 - Time: use `host.now()`, never `Date.now()`; pass `locale`/`timeZone` to Intl; server TZ is UTC.
 - All visible text via `t(key, fallback)`; module keys use `m.<id>.*`, module name `module.<id>.name`. Client suite fails on bare text (exempt: `[data-value]` formatted data, `[data-user]` user content; prose inside data-value is an offender).
@@ -133,6 +135,7 @@ ThemeManifest `{id,name,version,description,css[] (css[0] tokens.css), backgroun
 - `@dash/ui/scene` is a separate entry so the shell does not load it; Chart lazy-loads uPlot. Budgets: module chunk < 60 KB gzip (charts excluded), shell < 150 KB.
 
 ## @dash/ui exports
+- Main (QoL): `Button` prop `size?: 'md'|'sm'|'icon'` (`sm`/`icon` still reach 44 px under `pointer:coarse`); `ConfirmButton` (`label`, `confirmLabel?`, `onconfirm`, `variant`=danger, `size`, `disabled`, `ariaLabel?`; two-step inline confirm that disarms after 4 s) for every destructive action; `InlineError` (`message`, `onretry?`; `role=alert`); `formatDateTime(value, {timeZone, locale?, style})`, style `date|dateLong|time|datetime|weekday|weekdayDate` (use instead of hand-rolled Intl). `TileHost` (shell) already shows the stale chip generically; modules do not render their own.
 - Main (kitchen additions): `ChecklistRow` (checked, label, meta, progress, children, 44 px box), `TagChip`, `TagPicker` (mode `pick|filter`, `oncreate`), `RangePicker` + `resolveRange` (today/thisWeek/nextWeek/thisMonth/custom), `UserChip` (+ `userColor`, `initials`, `USER_PALETTE`), `CalendarItem`, `scrollFocus`.
 - Main: `Tile` (props title, icon?, stale?, offlineSince?, updatedAt?, now?, onSettings?, onOpen?, actions?, children), `TileHeader`, `Pane` (title, onClose, returnFocus?, children; `<dialog>`), `Icon` (name, size=20, label?), `Button` (variant primary|ghost|danger, busy, native attrs), `Field` (label, help?, error?, children snippet gets `{describedBy, invalid}`), `Empty` (text), `Stale` (text?), `Chart` (kind line|area|bar|spark, series[{label, points [t,v|null][]}], unit?, height?, maxPoints=300, ariaLabel?, locale?, timeZone?), `downsample`, types ChartKind/ChartSeries, `formatRelative(date, now, t)`, `serial(fn)`, `T_KEY`, `ICONS_KEY`, `identityT`, type IconSource.
 - Context helpers `useT()`, `useIcons()` in context.ts (not re-exported from main; theme-tiles re-exports `useT`).

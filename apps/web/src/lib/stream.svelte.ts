@@ -224,6 +224,10 @@ export function createStream(deps: StreamDeps) {
       open();
       syncHeartbeat();
     },
+    /** Retry now instead of waiting for the backoff (no-op unless offline and connected). */
+    reconnect(): void {
+      reconnectNow();
+    },
     disconnect(): void {
       active = false;
       closeSource();

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Instance settings: where the weather is for (search a place, or fall back to the home location) and what to show.
   import type { SettingsProps } from '@dash/contract';
-  import { Button, Field } from '@dash/ui';
+  import { Button, Field, InlineError } from '@dash/ui';
   import { POLLEN_TYPES, type Place, type PollenType, type Settings } from '../manifest.js';
   import { pollenLabel } from './format.js';
 
@@ -77,7 +77,7 @@
     </Field>
     <Button type="submit" {busy}>{t('m.weather.searchButton', 'Search')}</Button>
   </form>
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if error}<InlineError message={error} onretry={query.trim().length >= 2 ? search : undefined} />{/if}
 
   {#if results}
     {#if results.length === 0}

@@ -1,4 +1,5 @@
 import type { Translate } from '@dash/contract';
+import { formatDateTime as formatInstant } from '@dash/ui';
 import type { PhaseName, TideExtreme } from '../manifest.js';
 
 export const PHASE_FALLBACK: Record<PhaseName, string> = {
@@ -19,7 +20,7 @@ export const tideKindLabel = (t: Translate, kind: TideExtreme['kind']): string =
 
 // Times and dates are shown in the user's own zone; numbers use the user's locale. Never the browser's defaults.
 export const formatTime = (iso: string, locale: string, timeZone: string): string =>
-  new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(iso));
+  formatInstant(iso, { locale, timeZone, style: 'time' });
 
 export const formatDateTime = (iso: string, locale: string, timeZone: string): string =>
   new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone }).format(

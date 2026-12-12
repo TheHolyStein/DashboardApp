@@ -92,5 +92,6 @@
   .withchip { display: flex; align-items: center; gap: 0.15rem; min-width: 0; }
   .withchip :global(.chip) { width: 1.1rem; height: 1.1rem; font-size: 0.55rem; }
   .more { font-size: 0.7rem; color: var(--db-muted); }
-  button:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 1px; }
+  .num { min-height: 1.5rem; }
+  @media (pointer: coarse) { .num, .ev { min-height: 44px; display: inline-flex; align-items: center; } }
 </style>

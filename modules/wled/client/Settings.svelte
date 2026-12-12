@@ -1,6 +1,7 @@
 <script lang="ts">
   // Instance settings: which boards or groups this tile shows, and whether it has brightness sliders.
   import type { SettingsProps } from '@dash/contract';
+  import { InlineError } from '@dash/ui';
   import type { Settings, Snapshot } from '../manifest.js';
   import AdminSettings from './AdminSettings.svelte';
 
@@ -42,7 +43,7 @@
     <legend>{t('m.wled.targets', 'Buttons on the tile')}</legend>
     <p class="help">{t('m.wled.targetsHelp', 'Leave all unticked to show every group, then every board.')}</p>
     {#if failed}
-      <p role="alert">{t('m.wled.stateFailed', 'Could not load the lights.')}</p>
+      <InlineError message={t('m.wled.stateFailed', 'Could not load the lights.')} />
     {/if}
     {#each options as o (o.id)}
       <label>

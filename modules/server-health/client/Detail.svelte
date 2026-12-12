@@ -2,7 +2,7 @@
   // Server health detail: the live figures from the snapshot, and one history chart per series from GET /history.
   // Nothing here changes stored data, so there are no edit controls.
   import type { DetailProps } from '@dash/contract';
-  import { Button, Chart } from '@dash/ui';
+  import { Button, Chart, Empty, InlineError } from '@dash/ui';
   import { SERIES, type History, type SeriesName, type Snapshot } from '../manifest.js';
   import { formatDateTime, formatNumber, formatPct, formatTemp, formatUptime } from './format.js';
 
@@ -36,10 +36,12 @@
   let range = $state<(typeof RANGES)[number]['id']>('24h');
   let history = $state.raw<Partial<Record<SeriesName, History>>>({});
   let failed = $state(false);
+  let attempt = $state(0);
 
   // Reload when the range changes or a fresh snapshot arrives. The end of the range is the snapshot's own time
   // (the server's clock); without one the server's default of the last 24 hours applies.
   $effect(() => {
+    void attempt;
     const ms = RANGES.find((r) => r.id === range)?.ms ?? 24 * HOUR;
     const end = updatedAt ? Date.parse(updatedAt) : NaN;
     const query = Number.isFinite(end) ? { from: end - ms, to: end } : {};
@@ -77,15 +79,15 @@
       </li>
     </ul>
   {:else}
-    <p>{t('m.server-health.loading', 'Loading')}</p>
+    <Empty text={t('m.server-health.loading', 'Loading')} />
   {/if}
 
   <div class="ranges" role="group" aria-label={t('m.server-health.range', 'History range')}>
     {#each RANGES as r (r.id)}
-      <Button aria-pressed={range === r.id} onclick={() => (range = r.id)}><span data-value>{r.id}</span></Button>
+      <Button size="sm" aria-pressed={range === r.id} onclick={() => (range = r.id)}><span data-value>{r.id}</span></Button>
     {/each}
   </div>
-  {#if failed}<p role="alert">{t('m.server-health.loadFailed', 'Could not load the history.')}</p>{/if}
+  {#if failed}<InlineError message={t('m.server-health.loadFailed', 'Could not load the history.')} onretry={() => { attempt++; }} />{/if}
 
   {#each SERIES as series (series)}
     {@const h = history[series]}
@@ -113,8 +115,7 @@
     color: var(--db-fg);
   }
   h3,
-  h4,
-  p {
+  h4 {
     margin: 0;
   }
   .facts {

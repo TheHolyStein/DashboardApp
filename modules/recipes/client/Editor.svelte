@@ -264,9 +264,9 @@
         <div class="step">
           <textarea bind:value={step.text} rows="2" aria-label={t('module.recipes.stepN', 'Step {n}', { n: i + 1 })}></textarea>
           <span class="ctl">
-            <button type="button" class="tap" aria-label={t('module.recipes.up', 'Move step up')} disabled={i === 0} onclick={() => move(i, -1)}>↑</button>
-            <button type="button" class="tap" aria-label={t('module.recipes.down', 'Move step down')} disabled={i === steps.length - 1} onclick={() => move(i, 1)}>↓</button>
-            <button type="button" class="tap" aria-label={t('module.recipes.removeStep', 'Remove step')} onclick={() => (steps = steps.filter((_, k) => k !== i))}>×</button>
+            <Button size="icon" aria-label={t('module.recipes.up', 'Move step up')} disabled={i === 0} onclick={() => move(i, -1)}>↑</Button>
+            <Button size="icon" aria-label={t('module.recipes.down', 'Move step down')} disabled={i === steps.length - 1} onclick={() => move(i, 1)}>↓</Button>
+            <Button size="icon" aria-label={t('module.recipes.removeStep', 'Remove step')} onclick={() => (steps = steps.filter((_, k) => k !== i))}>×</Button>
           </span>
         </div>
       {/each}
@@ -311,12 +311,9 @@
   .row { display: flex; flex-wrap: wrap; gap: 0.6rem; }
   .row :global(.field) { flex: 1 1 7rem; }
   input, textarea { font: inherit; padding: 0.4rem 0.7rem; min-height: 44px; border-radius: var(--db-radius, 8px); border: var(--db-border, 1px solid #c9ced6); background: var(--db-surface, #fff); color: var(--db-fg, #15181d); width: 100%; box-sizing: border-box; }
-  input:focus-visible, textarea:focus-visible, .tap:focus-visible, .sugbtn:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   fieldset { border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); display: grid; gap: 0.5rem; }
   .step { display: flex; gap: 0.4rem; align-items: start; }
   .ctl { display: flex; gap: 0.2rem; }
-  .tap { font: inherit; min-width: 44px; min-height: 44px; border-radius: var(--db-radius, 8px); border: var(--db-border, 1px solid #c9ced6); background: transparent; color: var(--db-fg, #15181d); cursor: pointer; }
-  .tap:disabled { opacity: 0.55; cursor: not-allowed; }
   .sug { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0; }
   .sugbtn { background: transparent; border: 0; padding: 0; cursor: pointer; min-height: 44px; }
   .note { margin: 0; padding-left: 0.5em; border-left: 3px solid var(--db-accent); }

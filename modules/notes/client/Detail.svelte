@@ -4,7 +4,7 @@
   // shared page (`isOwner` false) only the pushed snapshot is shown, read-only: no route is called.
   import { onMount, untrack } from 'svelte';
   import { DashError, type DetailProps } from '@dash/contract';
-  import { Button, serial } from '@dash/ui';
+  import { Button, ConfirmButton, Empty, InlineError, formatDateTime, serial } from '@dash/ui';
   import { NOTE_COLORS, type NoteColor, type NoteList, type Settings, type Snapshot, type WireNote } from '../manifest.js';
   import NoteCard from './NoteCard.svelte';
   import { newer } from './model.js';
@@ -13,8 +13,7 @@
 
   const COLOR_LABEL: Record<NoteColor, string> = { default: 'Plain', accent: 'Accent', ok: 'Green', warn: 'Amber' };
   const canEdit = $derived(level === 'edit' && isOwner);
-  const stamp = (iso: string): string =>
-    new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso));
+  const stamp = (iso: string): string => formatDateTime(iso, { locale, timeZone, style: 'datetime' });
 
   // The owner's one source of truth: only data at least as new as what is held replaces it.
   let held = $state.raw<NoteList | null>(null);
@@ -53,7 +52,9 @@
   });
 
   /** One change at a time; each answer replaces the held list when it is newer. */
+  let lastCall: (() => Promise<NoteList>) | null = null;
   const change = serial(async (call: () => Promise<NoteList>): Promise<boolean> => {
+    lastCall = call;
     busy = true;
     error = '';
     hint = '';
@@ -75,6 +76,10 @@
       busy = false;
     }
   });
+
+  const retry = async (): Promise<void> => {
+    if (lastCall) await change(lastCall);
+  };
 
   const current = (id: string): WireNote | undefined => held?.notes.find((n) => n.id === id);
 
@@ -106,7 +111,7 @@
   async function remove(note: WireNote): Promise<void> {
     const cur = current(note.id);
     if (!cur) return;
-    await change(() => api.delete<NoteList>(`/notes/${cur.id}?version=${cur.version}`));
+    await change(() => api.delete<NoteList>(`/notes/${cur.id}`, { version: cur.version }));
   }
 
   const startEdit = (note: WireNote): void => {
@@ -124,7 +129,7 @@
     {:else if pushed.hidden}
       <p class="muted">{t('m.notes.privateOther', 'This is a private board.')}</p>
     {:else if pushed.notes.length === 0}
-      <p class="muted">{t('m.notes.empty', 'No notes yet.')}</p>
+      <Empty text={t('m.notes.empty', 'No notes yet.')} />
     {:else}
       <ul class="list">
         {#each pushed.notes as note (note.id)}
@@ -159,7 +164,7 @@
     {/if}
 
     {#if held.notes.length === 0}
-      <p class="muted">{t('m.notes.empty', 'No notes yet.')}</p>
+      <Empty text={t('m.notes.empty', 'No notes yet.')} />
     {:else}
       <ul class="list">
         {#each held.notes as note (note.id)}
@@ -188,7 +193,7 @@
                   <Button onclick={() => togglePin(note)} {busy} data-edit>
                     {note.pinned ? t('m.notes.unpin', 'Unpin') : t('m.notes.pin', 'Pin')}
                   </Button>
-                  <Button onclick={() => remove(note)} {busy} data-edit>{t('m.notes.delete', 'Delete')}</Button>
+                  <ConfirmButton label={t('m.notes.delete', 'Delete')} confirmLabel={t('m.notes.deleteSure', 'Delete note?')} onconfirm={() => remove(note)} disabled={busy} />
                 </div>
               {/if}
             {/if}
@@ -198,7 +203,7 @@
     {/if}
   {/if}
 
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if error}<InlineError message={error} onretry={retry} />{/if}
   {#if hint}<p role="status">{hint}</p>{/if}
 </section>
 

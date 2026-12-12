@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { DetailProps } from '@dash/contract';
-  import { Button } from '@dash/ui';
+  import { Button, InlineError } from '@dash/ui';
   import AddItem from './AddItem.svelte';
   import Rows from './Rows.svelte';
   import { BasketStore, type BasketSnapshot } from './store.svelte.js';
@@ -22,7 +22,7 @@
   {#if view && view.failed.length > 0}
     <p role="status">{t('module.basket.partial', 'Some sources could not be loaded')}</p>
   {/if}
-  {#if store.failure}<p role="alert">{t('module.basket.failed', 'Could not save.')}</p>{/if}
+  {#if store.failure}<InlineError message={t('module.basket.failed', 'Could not save.')} onretry={() => store.retry()} />{/if}
   {#if editable}<AddItem {t} onadd={(item) => store.addItem(item)} />{/if}
   {#if view}
     <Rows

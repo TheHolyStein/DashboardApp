@@ -40,7 +40,7 @@ Place: `{ name: 1-80 trimmed, lat -90..90, lon -180..180 }`.
 Module config (`config`, admin): `home?` Place (label "Home location"); `units` `'metric'|'imperial'` default metric (label "Units").
 
 Routes (all `level: 'view'`):
-- `GET /geocode?q=` (q 2-80 chars, no control chars; else 422) → `GeoPlace[]` `{ name, lat, lon, detail }`, max 5. Upstream failure → 502 (`DashError('upstream')`).
+- `GET /geocode` (query `q`, 2-80 chars, no control chars; else 422) → `GeoPlace[]` `{ name, lat, lon, detail }`, max 5. Upstream failure → 502 (`DashError('upstream')`).
 - `GET /detail` (`instance: 'required'`, header `x-dash-instance`) → `DetailData`. 404 `not_found` when no instance, not visible to caller, or no place. Upstream failure → 502.
 
 Snapshot (`Snapshot` = `{needsSetup: true}` | `Forecast`):
@@ -71,7 +71,7 @@ i18n keys (`t(key, fallback)`): prefix `m.weather.` with families `condition.<co
 5. If `isHome`: `weatherEvent(input)` (full data, ignores `show`) → `publish('weather.updated')` only if JSON differs from `state.lastEvent`.
 6. Sun job: `readConfig` → no home, return. Else `isDayAt(home, host.now())`; skip if same `isDay` and spot as `state.sun`; else `sunTimes` → `publish('time.sun')`.
 7. Detail pane: on mount and each `updatedAt` change, `GET /detail` with instance header. Server: `resolve` → `loadWeather(pollen||air)` → `mapDetail`. Failure sets local `failed` flag.
-8. Settings search: `GET /geocode?q=` → pick → `onChange({location:{name,lat,lon}})`.
+8. Settings search: `GET /geocode` (query `q`) → pick → `onChange({location:{name,lat,lon}})`.
 
 ## Invariants / gotchas
 

@@ -38,6 +38,5 @@
   .bri { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
   .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   input { flex: 1; min-width: 0; accent-color: var(--db-accent); }
-  input:focus-visible { outline: 2px solid var(--db-focus); outline-offset: 2px; }
   .pct { min-width: 3ch; text-align: end; color: var(--db-muted); font-variant-numeric: tabular-nums; }
 </style>

@@ -81,6 +81,19 @@
     window.addEventListener('pointerup', up);
   }
 
+  const endOf = (o: OccLike, date: string): number => {
+    const b = block(o, date);
+    return Math.round((b.top + b.height) / PX_PER_MIN);
+  };
+
+  /** Keyboard alternative to dragging the bottom edge: Arrow Up/Down moves the end by one grid step. */
+  function resizeKey(e: KeyboardEvent, o: OccLike): void {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    e.stopPropagation();
+    onmove(o, 0, e.key === 'ArrowDown' ? SNAP : -SNAP);
+  }
+
   function slotClick(e: MouseEvent, date: string): void {
     if (!canEdit) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -151,8 +164,21 @@
           <span data-user>{o.displayTitle}</span>
           {#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}
           {#if canEdit && o.editable}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="resize" data-testid="resize" onpointerdown={(e) => down(e, o, 'resize')}></div>
+            <div
+              class="resize"
+              data-testid="resize"
+              role="slider"
+              tabindex="0"
+              aria-orientation="vertical"
+              aria-label={t('m.calendar.resize', 'Event end time')}
+              aria-valuemin={0}
+              aria-valuemax={1440}
+              aria-valuenow={endOf(o, d)}
+              aria-valuetext={formatClock(viewerWall(o, 'end', timeZone), locale)}
+              onpointerdown={(e) => down(e, o, 'resize')}
+              onclick={(e) => e.stopPropagation()}
+              onkeydown={(e) => resizeKey(e, o)}
+            ></div>
           {/if}
         </div>
       {/each}
@@ -172,8 +198,10 @@
   .col { position: relative; border-left: 1px solid var(--db-line, rgba(127, 127, 127, 0.25)); background-image: linear-gradient(var(--db-line, rgba(127, 127, 127, 0.2)) 1px, transparent 1px); background-size: 100% 48px; cursor: cell; }
   .ev { position: absolute; left: 2px; right: 2px; overflow: hidden; font-size: 0.75rem; padding: 0.1rem 0.25rem; border-left: 3px solid; border-radius: 4px; background: var(--db-surface-2, rgba(127, 127, 127, 0.2)); cursor: pointer; touch-action: none; box-sizing: border-box; }
   .ev.dragging { opacity: 0.8; z-index: 3; }
-  .ev:focus-visible, .chip:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 1px; }
+  @media (pointer: coarse) { .chip { min-height: 44px; } }
   .time { display: block; color: var(--db-muted); }
-  .resize { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; }
+  .resize { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; cursor: ns-resize; touch-action: none; }
+  .resize::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 24px; }
+  .resize:focus-visible { outline-offset: -2px; background: var(--db-accent, currentcolor); }
   @media (prefers-reduced-motion: no-preference) { .ev { transition: opacity 120ms; } }
 </style>

@@ -178,4 +178,12 @@
   .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .editable :global(.grid-stack-item:focus-within > .grid-stack-item-content) { outline: 3px solid var(--db-focus, #1f5fd1); }
   .editable :global(.grid-stack-item-content) { outline: 2px dashed var(--db-focus, #1f5fd1); outline-offset: -2px; cursor: grab; }
+  /* Visible resize handle on a contrasting chip; at least 24px to hit on touch screens. */
+  .editable :global(.grid-stack-item > .ui-resizable-se) {
+    background-color: var(--db-surface, #fff); border-radius: 4px; outline: 2px solid var(--db-focus, #1f5fd1);
+  }
+  @media (pointer: coarse) {
+    .editable :global(.grid-stack-item > .ui-resizable-se) { width: 28px; height: 28px; }
+    .editable :global(.grid-stack-item > .ui-resizable-handle) { min-width: 24px; min-height: 24px; }
+  }
 </style>

@@ -4,7 +4,7 @@
   // page (`isOwner` false) the owner's snapshot is all there is: no caller-scoped routes are called.
   import { onMount, tick, untrack } from 'svelte';
   import { DashError, type DetailProps } from '@dash/contract';
-  import { Button, Empty, serial } from '@dash/ui';
+  import { Button, ConfirmButton, Empty, InlineError, serial } from '@dash/ui';
   import type { ItemList, Settings, Snapshot, TodoListId, WireItem } from '../manifest.js';
   import ItemEditor from './ItemEditor.svelte';
   import ItemRow from './ItemRow.svelte';
@@ -80,7 +80,9 @@
   }
 
   // Calls run one after another, each against the list the previous one produced.
+  let lastCall: (() => Promise<ItemList>) | null = null;
   const send = serial(async (call: () => Promise<ItemList>): Promise<Outcome> => {
+    lastCall = call;
     try {
       apply(await call());
       return { ok: true, conflict: null, gone: false };
@@ -88,6 +90,14 @@
       return handleError(err);
     }
   });
+
+  async function retry(): Promise<void> {
+    const call = lastCall;
+    if (!call) return;
+    reset();
+    const res = await send(call);
+    if (editing) await afterEdit(res);
+  }
 
   function reset(): void {
     error = '';
@@ -242,7 +252,7 @@
     saving = true;
     reset();
     try {
-      const res = await send(() => api.delete<ItemList>(`/items/${item.id}?version=${item.version}`));
+      const res = await send(() => api.delete<ItemList>(`/items/${item.id}`, { version: item.version }));
       await afterEdit(res);
     } finally {
       saving = false;
@@ -265,7 +275,7 @@
 </script>
 
 <div class="todo-detail">
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if error && !editing}<InlineError message={error} onretry={retry} />{/if}
   {#if hint}<p class="hint" role="status">{hint}</p>{/if}
 
   <div class="tabs" role="tablist" aria-label={t('m.todo.lists', 'Lists')}>
@@ -300,6 +310,7 @@
         current={conflict}
         busy={saving}
         {error}
+        onretry={retry}
         onsave={save}
         oncancel={closeEditor}
         {...editing.item ? { ondelete: remove } : {}}
@@ -311,7 +322,7 @@
             <Button data-edit variant="primary" onclick={() => { reset(); editing = { item: null }; }}>{t('m.todo.addItem', 'Add item')}</Button>
           </span>
           {#if hasDone}
-            <Button data-edit onclick={clearDone}>{t('m.todo.clearDone', 'Clear done')}</Button>
+            <ConfirmButton label={t('m.todo.clearDone', 'Clear done')} confirmLabel={t('m.todo.clearDoneSure', 'Clear all done?')} onconfirm={clearDone} variant="ghost" />
           {/if}
         </div>
       {/if}
@@ -357,5 +368,4 @@
   .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
   .rows { margin: 0; padding: 0; }
   .muted, .hint { margin: 0; color: var(--db-muted); }
-  .error { margin: 0; border-left: 3px solid var(--db-crit); padding-left: 0.5em; }
 </style>

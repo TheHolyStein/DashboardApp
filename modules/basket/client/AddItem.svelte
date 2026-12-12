@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button } from '@dash/ui';
+  import { Button, InlineError } from '@dash/ui';
   import { parseIngredient } from '@dash/module-kit/food';
   import type { Translate } from '@dash/contract';
 
@@ -38,15 +38,13 @@
   />
   <Button type="submit" variant="primary" {busy} data-edit>{t('module.basket.add', 'Add')}</Button>
 </form>
-{#if failed}<p class="err" role="alert">{t('module.basket.addFailed', 'Could not add item')}</p>{/if}
+{#if failed}<InlineError message={t('module.basket.addFailed', 'Could not add item')} onretry={() => submit(new Event('retry'))} />{/if}
 
 <style>
-  .err { margin: 0.3rem 0 0; }
   .add { display: flex; gap: 0.4rem; }
   input {
     flex: 1; min-width: 0; font: inherit; padding: 0.45rem 0.7rem; border-radius: var(--db-radius, 8px);
     border: var(--db-border, 1px solid #c9ced6); background: var(--db-surface, #fff); color: var(--db-fg, #15181d); min-height: 44px;
   }
-  input:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   .add :global(.btn) { min-height: 44px; }
 </style>

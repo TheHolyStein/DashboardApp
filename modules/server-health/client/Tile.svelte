@@ -2,6 +2,7 @@
   // Server health tile. At 2x1 only the four headline figures show; from two rows up come uptime, load and the backup age.
   // Nothing in the tile is interactive: the shell's tile frame opens the detail pane.
   import type { TileProps } from '@dash/contract';
+  import { Empty } from '@dash/ui';
   import type { Snapshot } from '../manifest.js';
   import { formatDateTime, formatNumber, formatPct, formatTemp, formatUptime } from './format.js';
 
@@ -32,7 +33,7 @@
       </p>
     {/if}
   {:else}
-    <p>{t('m.server-health.loading', 'Loading')}</p>
+    <Empty text={t('m.server-health.loading', 'Loading')} />
   {/if}
 </div>
 

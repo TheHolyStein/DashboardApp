@@ -42,7 +42,7 @@ Snapshot (pushed to each placed instance of the owner, also returned by `POST /a
 
 HTTP (mounted under the module's route prefix):
 - `POST /action`, level `edit`. Body `{ type: 'start'|'pause'|'resume'|'skip'|'reset' }` (zod enum; `tick` rejected 422). Returns Snapshot. Viewer gets 403.
-- `GET /stats?days=N`, level `view`. `days` coerced int 1-90, default 14. Returns `{ epoch, rev, days: [{date:'YYYY-MM-DD', minutes}] }`, oldest first, zero-filled, owner-zone local days.
+- `GET /stats`, level `view`, query `days`. `days` coerced int 1-90, default 14. Returns `{ epoch, rev, days: [{date:'YYYY-MM-DD', minutes}] }`, oldest first, zero-filled, owner-zone local days.
 
 Bus:
 - publishes `focus.phase` `{ phase }` on every phase change (not on no-op actions).

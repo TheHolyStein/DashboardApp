@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/svelte';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createOffline, MAX_BYTES, OFFLINE_KEY, serialize, WRITE_EVERY_MS, type OfflineDeps, type StoredState } from '../../src/lib/offline.svelte.js';
+import { createOffline, LAST_USER_KEY, MAX_BYTES, offlineKey, serialize, WRITE_EVERY_MS, type OfflineDeps, type StoredState } from '../../src/lib/offline.svelte.js';
 import { offline } from '../../src/lib/offline.svelte.js';
 import { pages } from '../../src/lib/pages.svelte.js';
 import { session } from '../../src/lib/session.svelte.js';
@@ -36,7 +36,7 @@ function rig(over: Partial<OfflineDeps> = {}) {
       snapshots: { i1: snap('i1', { a: 1 }), 'core:sun': snap('core:sun') },
       on: (t, fn) => ((streamHandlers[t] ??= []).push(fn), () => void (streamHandlers[t] = (streamHandlers[t] ?? []).filter((f) => f !== fn))),
     },
-    session: { me: null, status: 'loading', refresh: () => Promise.reject(new Error('offline')) },
+    session: { me: { id: 'u1', prefs: { locale: 'en-GB', timeZone: 'Europe/Berlin' } }, status: 'loading', refresh: () => Promise.reject(new Error('offline')) },
     ...over,
   };
   return {
@@ -51,7 +51,7 @@ function rig(over: Partial<OfflineDeps> = {}) {
   };
 }
 
-const read = (store: Map<string, string>): StoredState => JSON.parse(store.get(OFFLINE_KEY) ?? 'null') as StoredState;
+const read = (store: Map<string, string>): StoredState => JSON.parse(store.get(offlineKey('u1')) ?? 'null') as StoredState;
 
 describe('offline store', () => {
   it('writes the layout and snapshots at most once every 10 s, and on pagehide', () => {
@@ -81,10 +81,10 @@ describe('offline store', () => {
     const r = rig();
     r.off.start();
     r.runTimers();
-    const text = r.store.get(OFFLINE_KEY) ?? '';
+    const text = r.store.get(offlineKey('u1')) ?? '';
     expect(text).not.toContain('csrf-token');
     expect(text).not.toContain('Alice');
-    expect(Object.keys(JSON.parse(text) as object).sort()).toEqual(['pages', 'snapshots', 'v']);
+    expect(Object.keys(JSON.parse(text) as object).sort()).toEqual(['locale', 'pages', 'savedAt', 'snapshots', 'timeZone', 'v']);
   });
 
   it('drops the largest snapshots to stay under the size cap and keeps the layout', () => {
@@ -107,9 +107,43 @@ describe('offline store', () => {
     const r = rig();
     r.off.start();
     r.runTimers();
-    expect(r.store.has(OFFLINE_KEY)).toBe(true);
+    expect(r.store.has(offlineKey('u1'))).toBe(true);
     r.off.clear();
-    expect(r.store.has(OFFLINE_KEY)).toBe(false);
+    expect(r.store.has(offlineKey('u1'))).toBe(false);
+    expect(r.store.has(LAST_USER_KEY)).toBe(false);
+  });
+
+  it('stores savedAt and the display prefs; restore exposes them', () => {
+    const r = rig();
+    r.off.start();
+    r.runTimers();
+    expect(read(r.store).savedAt).toBe(1_000_000);
+    const target = rig({ storage: r.deps.storage, stream: { snapshots: {}, on: () => () => {} } });
+    target.off.restore();
+    expect(target.off.savedAt).toBe(1_000_000);
+    expect((target.deps.session.me as { prefs: { timeZone: string } }).prefs.timeZone).toBe('Europe/Berlin');
+  });
+
+  it('a different user writing removes the previous user state', () => {
+    const r = rig();
+    r.off.start();
+    r.runTimers();
+    expect(r.store.has(offlineKey('u1'))).toBe(true);
+    (r.deps.session as { me: unknown }).me = { id: 'u2', prefs: {} };
+    r.off.markDirty();
+    r.advance(WRITE_EVERY_MS);
+    r.runTimers();
+    expect(r.store.has(offlineKey('u1'))).toBe(false);
+    expect(r.store.has(offlineKey('u2'))).toBe(true);
+    expect(r.store.get(LAST_USER_KEY)).toBe('u2');
+  });
+
+  it('a quota error on write is swallowed', () => {
+    const r = rig();
+    r.deps.storage = { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => {} };
+    const off = createOffline(r.deps);
+    off.start();
+    expect(() => r.runTimers()).not.toThrow();
   });
 
   it('restore() marks every snapshot stale, derives view-only grants and shows the layout', () => {
@@ -132,9 +166,10 @@ describe('offline store', () => {
   it('nothing stored, or junk stored: restore() is false', () => {
     const r = rig();
     expect(r.off.restore()).toBe(false);
-    r.store.set(OFFLINE_KEY, '{nope');
+    r.store.set(LAST_USER_KEY, 'u1');
+    r.store.set(offlineKey('u1'), '{nope');
     expect(r.off.restore()).toBe(false);
-    r.store.set(OFFLINE_KEY, JSON.stringify({ v: 2 }));
+    r.store.set(offlineKey('u1'), JSON.stringify({ v: 2 }));
     expect(r.off.restore()).toBe(false);
   });
 
@@ -167,7 +202,7 @@ describe('app start without a server', () => {
   afterEach(() => {
     offline.clear();
     stream.disconnect();
-    sessionStorage.clear();
+    localStorage.clear();
   });
 
   it('renders the stored pages with stale snapshots and the offline banner, and keeps retrying the session', async () => {
@@ -176,10 +211,12 @@ describe('app start without a server', () => {
       pages: [page('p1', [inst('i1')], { name: 'Home', ownerId: 'u1' })],
       snapshots: { i1: snap('i1', { temp: 21 }) },
     };
-    sessionStorage.setItem(OFFLINE_KEY, JSON.stringify(stored));
+    localStorage.setItem(LAST_USER_KEY, 'u1');
+    localStorage.setItem(offlineKey('u1'), JSON.stringify({ ...stored, savedAt: Date.UTC(2026, 10, 17, 10, 0), timeZone: 'Europe/Berlin', locale: 'en-GB' }));
     server.use(http.get('/api/me', () => HttpResponse.error()));
     render(App);
-    expect(await screen.findByText('Offline — showing last data')).toBeTruthy();
+    expect(await screen.findByText(/Offline — showing data from .*11:00/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
     expect(await screen.findByRole('tab', { name: 'Home' })).toBeTruthy();
     expect(offline.restored).toBe(true);
     expect(stream.snapshots.i1?.stale).toBe(true);

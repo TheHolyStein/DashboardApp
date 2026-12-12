@@ -1,7 +1,7 @@
 <script lang="ts">
   // Instance settings: an ordered list of links. Rows move with Up and Down buttons (keyboard reachable, no drag).
   import type { SettingsProps } from '@dash/contract';
-  import { Button } from '@dash/ui';
+  import { Button, ConfirmButton, Empty } from '@dash/ui';
   import { MAX_LINKS, isAllowedUrl, isIconValue, type Link, type Settings } from '../manifest.js';
 
   let { value, onChange, t }: SettingsProps<Settings> = $props();
@@ -47,7 +47,7 @@
   </label>
 
   {#if links.length === 0}
-    <p>{t('m.links.empty', 'No links yet. Add the first one below.')}</p>
+    <Empty text={t('m.links.empty', 'No links yet. Add the first one below.')} />
   {/if}
 
   <ol class="rows">
@@ -99,7 +99,7 @@
         <div class="order">
           <Button data-edit disabled={i === 0} onclick={() => move(i, -1)}>{t('m.links.moveUp', 'Up')}</Button>
           <Button data-edit disabled={i === links.length - 1} onclick={() => move(i, 1)}>{t('m.links.moveDown', 'Down')}</Button>
-          <Button data-edit onclick={() => remove(i)}>{t('m.links.remove', 'Remove')}</Button>
+          <ConfirmButton label={t('m.links.remove', 'Remove')} confirmLabel={t('m.links.removeSure', 'Remove link?')} onconfirm={() => remove(i)} />
         </div>
       </li>
     {/each}
@@ -154,11 +154,6 @@
     border: var(--db-border, 1px solid #c9ced6);
     color: inherit;
     background: transparent;
-  }
-  input:focus-visible,
-  select:focus-visible {
-    outline: 2px solid var(--db-focus, #1d4ed8);
-    outline-offset: 2px;
   }
   input[aria-invalid='true'] {
     border-color: var(--db-crit, #b91c1c);

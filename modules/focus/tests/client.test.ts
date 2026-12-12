@@ -186,6 +186,7 @@ describe('Detail', () => {
     const stub = stubApi({ post: () => Promise.reject(new Error('down')) });
     render(Detail, { props: detailProps({ api: stub.api }) });
     await fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
-    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not save.'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Reset timer?' }));
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not save.'));
   });
 });

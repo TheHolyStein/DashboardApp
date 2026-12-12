@@ -34,7 +34,7 @@ Quote, photo or artwork of the day. One item per UTC-stored date and kind, share
 
 **HTTP routes** (`server/index.ts`, both `level: 'view'`):
 - `GET /img/:hash` → `BinaryResponse` image/webp, `Cache-Control: private, max-age=604800`. Non-`/^[0-9a-f]{64}$/` or missing blob → `not_found` (404).
-- `GET /history?kind=` (zod query `{kind: enum KINDS}`; bad kind → 422) → `Snapshot[]`, newest first, max 30 per kind.
+- `GET /history` (query `kind`; zod query `{kind: enum KINDS}`; bad kind → 422) → `Snapshot[]`, newest first, max 30 per kind.
 - Client-facing URL prefix: `/api/m/daily/...`.
 
 **Jobs**: `pick`, `intervalSec: 3600`, `mode: 'always'`, `per: 'instance'`. No-op if `instance` undefined.
@@ -70,7 +70,7 @@ Quote, photo or artwork of the day. One item per UTC-stored date and kind, share
 7. `ingestImage`: `host.http.fetch(url, {as:'buffer', maxBytes 8e6, timeoutMs 20000})` → status must be 200 → `toWebp(raw, 1600)` → `toWebp(full, 480)` → sha256 each → for each blob: `INSERT OR IGNORE INTO m_daily_blobs (hash, unref_since NULL)` then `blob.put`.
 8. `sweepBlobs`: live set = hashes referenced by all items; unreferenced blobs get `unref_since = now`; after `BLOB_GRACE_MS` (60 d) deleted from blob store and table; referenced ones have `unref_since` cleared.
 9. Tile render: `size.w>=4 && size.h>=3` → full `imageHash`, else `thumbHash`; src `/api/m/daily/img/<hash>`.
-10. Detail open: fetch `/history?kind=` (failure → local alert), full image from `imageHash`, source link only if `https://`.
+10. Detail open: fetch `/history` (query `kind`) (failure → local alert), full image from `imageHash`, source link only if `https://`.
 
 ## Invariants / gotchas
 
