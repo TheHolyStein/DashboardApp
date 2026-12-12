@@ -189,7 +189,8 @@
     const list = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
     return list.includes('UTC') ? list : ['UTC', ...list];
   })();
-  const LOCALES = ['en'];
+  const LOCALES = ['en', 'de'];
+  const LOCALE_NAMES: Record<string, string> = { en: 'English', de: 'Deutsch' };
   let locale = $state(session.me?.prefs.locale ?? 'en');
   let timeZone = $state(session.me?.prefs.timeZone ?? 'UTC');
   let prefMsg = $state<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -291,7 +292,7 @@
     <h3 id="acc-prefs">{t('account.prefs', 'Language and time zone')}</h3>
     <form onsubmit={savePreferences}>
       <label>{t('account.locale', 'Language')}
-        <select bind:value={locale}>{#each localeOptions as l (l)}<option value={l}>{l}</option>{/each}</select>
+        <select bind:value={locale}>{#each localeOptions as l (l)}<option value={l}>{LOCALE_NAMES[l] ?? l}</option>{/each}</select>
       </label>
       <label>{t('account.timeZone', 'Time zone')}
         <select bind:value={timeZone}>{#each zoneOptions as z (z)}<option value={z}>{z}</option>{/each}</select>
