@@ -113,7 +113,9 @@ test('service worker never serves api', async ({ page, context }) => {
   expect(failed).toBe(true);
 
   await page.reload();
-  await expect(page.getByTestId('offline-banner')).toHaveText('Offline — showing last data');
+  const banner = page.getByTestId('offline-banner');
+  await expect(banner).toContainText('Offline — showing data from');
+  await expect(banner.getByRole('button', { name: 'Retry' })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible();
   await context.setOffline(false);
 });
