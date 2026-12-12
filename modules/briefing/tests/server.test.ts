@@ -376,6 +376,29 @@ describe('dated.items', () => {
     expect(last('i1').eventsToday).toBe(1);
   });
 
+  test('today\'s items survive a long history: filtering happens before the cap', async () => {
+    const { last, answers, changed } = await setup();
+    const history = Array.from({ length: 400 }, (_, i) => dated('meal', `old ${i}`, '2026-11-05T12:00:00.000Z', { id: `meal:${i}` }));
+    answers.set('u2', [...history, dated('todo', 'Due today', '2026-11-12T12:00:00.000Z'), dated('todo', 'Late', '2026-11-03T12:00:00.000Z'), dated('meal', 'dinner: Soup', '2026-11-12T17:00:00.000Z', { allDay: true })]);
+    await changed();
+    expect(last('i2').todos).toEqual({ due: [{ title: 'Due today' }], overdue: 1 });
+    expect(last('i2').meals).toEqual([{ title: 'dinner: Soup' }]);
+  });
+
+  test('when the query fails the last good answer is used for up to 5 minutes, then it goes', async () => {
+    const { host, last, answers, changed } = await setup();
+    answers.set('u1', [dated('todo', 'Pay rent', '2026-11-12T12:00:00.000Z')]);
+    await changed();
+    expect(last('i1').todos.due).toEqual([{ title: 'Pay rent' }]);
+    host.query = () => Promise.reject(new Error('broker down'));
+    host.advance(2 * 60_000);
+    await changed();
+    expect(last('i1').todos.due).toEqual([{ title: 'Pay rent' }]);
+    host.advance(4 * 60_000);
+    await changed();
+    expect(last('i1').todos.due).toEqual([]);
+  });
+
   test('query.changed for another query does nothing, for dated.items it republishes with a new rev', async () => {
     const { host, last, pushedTo, answers, changed } = await setup();
     await changed();

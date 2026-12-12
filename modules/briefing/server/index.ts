@@ -12,6 +12,8 @@ const DEFAULT_TZ = 'UTC';
 const OVERDUE_DAYS = 30;
 /** Upper bound of dated items one composition keeps, whatever a provider sends. */
 const MAX_DATED = 300;
+/** How long the last complete dated answer stands in for a failing query. */
+const LAST_GOOD_MS = 5 * 60_000;
 
 /** Household-wide conditions and weather: the events that carry them name no user, so every briefing shows them. */
 interface GlobalState {
@@ -47,6 +49,8 @@ function previousDate(date: string): string {
 
 function createBriefingServer() {
   let rt: Runtime | undefined;
+  /** Each user's last complete dated answer, reused for a few minutes when the query fails. */
+  const lastGood = new Map<UserId, { at: number; day: string; items: DatedLite[] }>();
   function need(): Runtime {
     if (!rt) throw new Error('briefing: setup has not run');
     return rt;
@@ -98,16 +102,28 @@ function createBriefingServer() {
     const today = localDate(now, tz);
     let back = today;
     for (let i = 0; i < OVERDUE_DAYS; i++) back = previousDate(back);
+    const keep = dayStart(today, tz);
+    const stale = lastGood.get(id);
+    const fallback = (): DatedLite[] =>
+      stale && stale.day === today && now.getTime() - stale.at <= LAST_GOOD_MS ? stale.items : [];
     try {
       const answer = await host.query('dated.items', { from: dayStart(back, tz), to: dayStart(nextDate(today), tz) }, { as: id });
-      return answer.items.slice(0, MAX_DATED).map((i): DatedLite => {
+      // Filter before capping: today's items, plus open todos from earlier days (they feed the overdue count).
+      const wanted = answer.items.filter((i) => i.start >= keep || (i.kind === 'todo' && i.done !== true));
+      const items = wanted.slice(0, MAX_DATED).map((i): DatedLite => {
         const lite: DatedLite = { kind: i.kind, title: cut(i.title), start: i.start, allDay: i.allDay, done: i.done };
         if (i.createdBy !== null && i.createdBy !== id && i.creatorLabel) lite.by = cut(i.creatorLabel);
         return lite;
       });
+      if (answer.failed.length === 0) {
+        lastGood.set(id, { at: now.getTime(), day: today, items });
+        return items;
+      }
+      // A provider failed: its items are missing, so prefer the last complete answer while it is fresh.
+      return stale && fallback().length > 0 ? fallback() : items;
     } catch (err) {
       host.log.warn('briefing: asking for the dated items failed', { err: String(err) });
-      return [];
+      return fallback();
     }
   }
 
@@ -213,6 +229,7 @@ function createBriefingServer() {
     manifest,
 
     async setup(host) {
+      lastGood.clear();
       const revs = new Map<UserId, number>();
       const owners = new Set((await host.instances()).map((i) => i.ownerId));
       // Reconcile: state of users who have no briefing any more would otherwise stay for ever.
