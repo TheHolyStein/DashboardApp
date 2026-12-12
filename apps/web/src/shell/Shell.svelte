@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { clientModules } from '../generated/modules.js';
   import { onMount, type Component } from 'svelte';
+  import { viewport } from '../lib/narrow.svelte.js';
   import { offline } from '../lib/offline.svelte.js';
+  import { page, pageModules } from '../lib/page.svelte.js';
   import { pages } from '../lib/pages.svelte.js';
   import { rememberTheme } from '../lib/prefs.js';
   import { session } from '../lib/session.svelte.js';
@@ -12,9 +15,11 @@
   import Catalog from './Catalog.svelte';
   import DetailHost from './DetailHost.svelte';
   import NotificationToasts from './NotificationToasts.svelte';
+  import PageHost from './PageHost.svelte';
   import PageTabs from './PageTabs.svelte';
   import Pages from './Pages.svelte';
   import SettingsDialog from './SettingsDialog.svelte';
+  import TabBar from './TabBar.svelte';
   import TopBar from './TopBar.svelte';
 
   /** The user's first weather / moon snapshot data (those modules may not exist: then nothing is bound). */
@@ -28,6 +33,13 @@
     }
     return undefined;
   }
+
+  const tabBarShown = $derived(viewport.narrow && pageModules(clientModules).length > 0);
+
+  // A deep link to a page the user cannot open leaves no `?p=` behind.
+  $effect(() => {
+    if (session.me) page.dropIfUnavailable();
+  });
 
   onMount(() => {
     sceneEnv.bindSnapshots(() => ({ weather: firstData('weather'), moon: firstData('moon') }));
@@ -55,13 +67,14 @@
 
 <BackgroundHost background={pages.current?.background ?? null} page={pages.currentId ?? undefined} />
 <Banners />
-<main class="signed-in" data-region="shell-content">
+<main class="signed-in" data-region="shell-content" style:padding-bottom={tabBarShown ? '4.5rem' : undefined}>
   <TopBar><PageTabs /></TopBar>
-  <Pages />
+  {#if page.current}<PageHost />{:else}<Pages />{/if}
   <DetailHost />
   <SettingsDialog />
   <Catalog />
   {#if SettingsArea}<SettingsArea />{/if}
+  {#if tabBarShown}<TabBar />{/if}
 </main>
 <NotificationToasts />
 

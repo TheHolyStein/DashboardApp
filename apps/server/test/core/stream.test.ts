@@ -86,6 +86,7 @@ beforeEach(() => {
     visibility: createVisibility(db, () => Object.keys(TEST_USERS)),
     now,
     logger,
+    hasPage: (id) => id === 'kitchen',
     timers: {
       setInterval: (fn) => {
         timers.fn = fn;
@@ -508,5 +509,19 @@ describe('stream routes', () => {
     await app.close();
     open.length = 0;
     await ended;
+  });
+});
+
+describe('module-level push', () => {
+  it('reaches page subscribers with a grant, also without any instance', async () => {
+    auth.grants['bob:kitchen'] = 'none';
+    snaps.push('kitchen', null, { n: 1 });
+    const alice = connect('alice');
+    const bob = connect('bob');
+    await flush();
+    snaps.push('kitchen', null, { n: 2 });
+    await flush();
+    expect(alice.snapshots().filter((s) => s.instanceId === 'm:kitchen').map((s) => s.data)).toEqual([{ n: 1 }, { n: 2 }]);
+    expect(bob.snapshots().filter((s) => s.instanceId === 'm:kitchen')).toEqual([]);
   });
 });

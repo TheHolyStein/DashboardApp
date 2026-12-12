@@ -2,6 +2,8 @@ import { test } from 'vitest';
 import {
   DashError,
   events,
+  queries,
+  type QueryName,
   validateManifest,
   type JobContext,
   type ModuleInstance,
@@ -14,6 +16,8 @@ export interface ServerSuiteOptions {
   happyHttp?: (host: MockHost) => void;
   /** Non-GET routes that only change the caller's own view state, as "POST /read". */
   viewWrites?: string[];
+  /** For modules that `provide` queries: seeds private items for `owner` so the suite can check `other` never receives them. */
+  queryPrivacy?: { seed(host: MockHost): Promise<void>; owner: string; other: string };
 }
 
 export interface ContractCase {
@@ -23,6 +27,7 @@ export interface ContractCase {
 
 type JobFn = (ctx: JobContext) => Promise<void>;
 
+const DAY_MS = 86_400_000;
 const SENTINEL_PREFIX = 'S3CR3T-';
 
 function fail(msg: string): never {
@@ -153,6 +158,24 @@ function runJob(host: MockHost, t: { fn: JobFn; instance: ModuleInstance | null 
   return t.fn({ host, instance: t.instance, signal });
 }
 
+type Answer = (ctx: { userId: string; now: Date }, args: unknown, host: MockHost) => Promise<unknown[]>;
+
+function answerersOf(server: ModuleServer): Array<[QueryName, Answer]> {
+  return (server.manifest.provides ?? []).map((name) => {
+    const fn = server.answer?.[name] as Answer | undefined;
+    if (!fn) fail(`manifest provides "${name}" but server.answer has no handler`);
+    return [name, fn];
+  });
+}
+
+/** The ids of answered items: `key` for shopping needs, `id` otherwise. */
+function itemIds(items: unknown[]): string[] {
+  return items.map((i) => {
+    const r = i as { id?: unknown; key?: unknown };
+    return String(r.id ?? r.key);
+  });
+}
+
 export function serverContractCases(server: ModuleServer, opts: ServerSuiteOptions): ContractCase[] {
   const { manifest } = server;
   const viewWrites = new Set(opts.viewWrites ?? []);
@@ -178,6 +201,42 @@ export function serverContractCases(server: ModuleServer, opts: ServerSuiteOptio
           fail(`jobs mismatch; missing handlers: [${missing.join(', ')}], undeclared handlers: [${extra.join(', ')}]`);
         }
         return Promise.resolve();
+      },
+    },
+    {
+      name: 'answers validate against the query result schema',
+      run: async () => {
+        const problems: string[] = [];
+        for (const [name, answer] of answerersOf(server)) {
+          const host = await createMockHostWithSetup(server);
+          const now = host.now();
+          const week = { from: new Date(now.getTime() - 7 * DAY_MS).toISOString(), to: new Date(now.getTime() + 7 * DAY_MS).toISOString() };
+          const items = await answer({ userId: 'u1', now }, week, host);
+          items.forEach((item, i) => {
+            const parsed = queries[name].result.safeParse(item);
+            if (!parsed.success) problems.push(`${name} item ${i}: ${parsed.error.issues.map((x) => `${x.path.join('.')} ${x.message}`).join(', ')}`);
+          });
+        }
+        if (problems.length > 0) fail(problems.join('; '));
+      },
+    },
+    {
+      name: "answers do not leak another user's private items",
+      run: async () => {
+        const privacy = opts.queryPrivacy;
+        if (!privacy) return;
+        const problems: string[] = [];
+        for (const [name, answer] of answerersOf(server)) {
+          const host = await createMockHostWithSetup(server);
+          await privacy.seed(host);
+          const now = host.now();
+          const week = { from: new Date(now.getTime() - 7 * DAY_MS).toISOString(), to: new Date(now.getTime() + 7 * DAY_MS).toISOString() };
+          const ownerIds = new Set(itemIds(await answer({ userId: privacy.owner, now }, week, host)));
+          if (ownerIds.size === 0) problems.push(`${name}: seed produced no items for owner "${privacy.owner}"`);
+          const leaked = itemIds(await answer({ userId: privacy.other, now }, week, host)).filter((id) => ownerIds.has(id));
+          if (leaked.length > 0) problems.push(`${name}: "${privacy.other}" received owner's items ${leaked.join(', ')}`);
+        }
+        if (problems.length > 0) fail(problems.join('; '));
       },
     },
     {
@@ -372,7 +431,7 @@ export function serverContractCases(server: ModuleServer, opts: ServerSuiteOptio
   ];
 }
 
-/** Registers the ten server contract cases with Vitest. Call from a module's server test file. */
+/** Registers the server contract cases with Vitest. Call from a module's server test file. */
 export function runServerContractSuite(server: ModuleServer, opts: ServerSuiteOptions): void {
   for (const c of serverContractCases(server, opts)) test(c.name, c.run);
 }

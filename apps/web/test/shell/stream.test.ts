@@ -28,6 +28,14 @@ describe('stream store', () => {
     expect(seen).toEqual(['weather']);
   });
 
+  it('revoked also clears the module page snapshot', () => {
+    const { s } = makeStream();
+    s.connect();
+    for (const id of ['m:weather', 'm:notes']) FakeEventSource.last.emit(snap(id));
+    FakeEventSource.last.emit({ type: 'revoked', moduleId: 'weather' });
+    expect(Object.keys(s.snapshots)).toEqual(['m:notes']);
+  });
+
   it('invalid message is dropped without throwing', () => {
     const { s } = makeStream();
     s.connect();

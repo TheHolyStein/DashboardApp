@@ -62,6 +62,14 @@ interface ModuleManifest<
   // password input per entry (PUT /api/admin/modules/:id/secrets/:name); values are never readable back.
   // Config fields with the `secret` widget are declared implicitly (name = dotted config path).
   secrets?: ReadonlyArray<{ name: string; label: string }>;
+  /** Cross-module queries this module answers (`ModuleServer.answer`). */
+  provides?: ReadonlyArray<QueryName>;
+  /** Cross-module queries this module asks via `host.query`. */
+  queries?: ReadonlyArray<QueryName>;
+  /** Full page reached from the top bar at `?p=<id>`; title key is `module.<id>.page`. */
+  page?: { order: number; title: string; icon: string };
+  /** Grant for members without a stored permission row. */
+  defaultLevel?: 'view' | 'edit';
 }
 ```
 
@@ -139,6 +147,8 @@ interface HostServices {
   moduleId: ModuleId;
   /** Read-only filesystem locations of the dashboard. `dataDir` is the data directory (the disk that holds the database and backups). */
   paths: { readonly dataDir: string };
+  /** Asks every provider of query `name` on behalf of user `opts.as`; a failing or slow provider is listed in `failed`. */
+  query<Q extends QueryName>(name: Q, args: QueryArgs<Q>, opts: { as: string }): Promise<QueryAnswer<Q>>;
   http: { fetch<T = unknown>(url: string, opts?: HttpOptions): Promise<HttpResult<T>> };
   store: {
     get<T>(key: string): Promise<T | undefined>;
@@ -274,6 +284,8 @@ interface ModuleServer<S = unknown> {
   // keys must equal manifest.jobs[].name
   jobs?: Record<string, (ctx: JobContext<S>) => Promise<void>>;
   routes?: (r: ModuleRouter, host: HostServices) => void;
+  /** Answers for cross-module queries; keys must be in manifest.provides. */
+  answer?: { [Q in QueryName]?: (ctx: QueryCtx, args: QueryArgs<Q>, host: HostServices) => Promise<QueryResult<Q>[]> };
   // keys must be in manifest.subscribes
   on?: { [E in EventName]?: (payload: EventPayload<E>, host: HostServices) => Promise<void> };
   onInstanceChange?: (
@@ -342,6 +354,8 @@ interface ModuleClient {
   manifest: ModuleManifest;
   Tile: Component<TileProps<any, any>>;
   Detail: Component<DetailProps<any, any>>;
+  /** Full page rendered by the shell at `?p=<id>`; needs `manifest.page`. */
+  page?: Component<PageProps<any>>;
   Settings?: Component<SettingsProps<any>>;
   icons?: Record<string, string>; // extra svg strings keyed by name
   /** Whether the shell makes the whole tile open the detail pane (default true). `false` for tiles without a detail view. */
@@ -399,6 +413,9 @@ validated against these zod schemas on publish. Adding an event means adding a k
 | `notification.created` | `z.object({ id: z.string(), userId: z.string(), moduleId: z.string(), level: z.enum(['info','warn','critical']), title: z.string(), createdAt: z.string() })` |
 | `todo.create.request` | `z.object({ sourceKey: z.string(), list: TodoList, title: z.string(), due: z.string().nullable(), assigneeId: z.string().nullable(), icon: z.string().nullable(), url: z.string().nullable(), ownerId: z.string().nullable().optional(), visibility: z.enum(['private','shared']).optional() })` |
 | `todo.remove.request` | `z.object({ sourceKey: z.string() })` |
+| `query.changed` | `z.object({ name: z.enum(Object.keys(queries) as [keyof typeof queries, ...Array<keyof typeof queries>]), source: z.string() })` |
+| `basket.add.request` | `z.object({ sourceKey: z.string(), name: z.string(), qty: z.number().nullable(), unit: z.string().nullable(), note: z.string().nullable(), createdBy: z.string().nullable() })` |
+| `basket.remove.request` | `z.object({ sourceKey: z.string() })` |
 | `todo.changed` | `z.object({ itemId: z.string(), kind: z.enum(['created','updated','done','deleted']) })` |
 | `wled.apply.request` | `z.object({ target: z.string(), preset: z.string().optional(), on: z.boolean().optional(), color: z.string().optional(), effect: z.string().optional(), flash: z.boolean().optional(), restore: z.boolean().optional() })` |
 | `net.connectivity.changed` | `z.object({ online: z.boolean(), since: z.string() })` |

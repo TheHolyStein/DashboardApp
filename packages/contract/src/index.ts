@@ -1,5 +1,6 @@
 export * from './ids.js';
 export * from './events.js';
+export * from './queries.js';
 export * from './manifest.js';
 export * from './errors.js';
 export * from './host.js';

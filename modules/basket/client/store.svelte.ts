@@ -1,0 +1,116 @@
+import type { ModuleApi } from '@dash/contract';
+import type { BasketRow, BasketSnapshot, BasketView } from '../server/snapshot.js';
+
+export type { BasketRow, BasketSnapshot, BasketView };
+export type Grouping = 'aisle' | 'recipe';
+
+/** Aisle order of the shopping list; an unknown category is shown under "other". */
+export const AISLES = ['produce', 'bakery', 'dairy', 'meat', 'frozen', 'pantry', 'spices', 'drinks', 'other'] as const;
+export type Aisle = (typeof AISLES)[number];
+export const aisleOf = (category: string): Aisle => (AISLES as readonly string[]).includes(category) ? (category as Aisle) : 'other';
+
+export type Failure = 'load' | 'save' | 'invalid';
+
+/**
+ * The user's own basket view. The module snapshot is only a change marker (grant-neutral); the page asks `GET /view` for the caller's
+ * (own grants and time zone) and asks again whenever the snapshot changes. Rows are keyed, so the same tick arriving
+ * from a push and from our own refresh is one row.
+ */
+export class BasketStore {
+  view = $state<BasketView | null>(null);
+  failure = $state<Failure | null>(null);
+  private seq = 0;
+
+  constructor(
+    private readonly getApi: () => ModuleApi,
+    private readonly getTimeZone: () => string,
+  ) {}
+
+  private get api(): ModuleApi {
+    return this.getApi();
+  }
+  private get timeZone(): string {
+    return this.getTimeZone();
+  }
+
+  /** Newest answer wins: a slow older answer never overwrites a newer one. */
+  async refresh(): Promise<void> {
+    const mine = ++this.seq;
+    try {
+      const v = await this.api.get<BasketView>('/view', { tz: this.timeZone });
+      if (mine === this.seq) {
+        this.view = v;
+        if (this.failure === 'load') this.failure = null;
+      }
+    } catch {
+      if (mine === this.seq) this.failure = 'load';
+    }
+  }
+
+  /** Resolves true when the server accepted the change. */
+  private async mutate(call: () => Promise<unknown>, optimistic?: () => void): Promise<boolean> {
+    this.failure = null;
+    this.seq++; // an older refresh still in flight must not overwrite the optimistic change
+    optimistic?.();
+    let ok = true;
+    try {
+      await call();
+    } catch (err) {
+      ok = false;
+      this.failure = (err as { code?: string } | null)?.code === 'invalid' ? 'invalid' : 'save';
+    }
+    await this.refresh(); // on failure too: drops the optimistic change
+    return ok;
+  }
+
+  toggleRow(row: BasketRow, done: boolean): Promise<boolean> {
+    return this.mutate(
+      () => this.api.post('/needs/toggle', { key: row.key, done, tz: this.timeZone }),
+      () => this.patchRow(row.key, { done }),
+    );
+  }
+
+  toggleGroup(id: string, on: boolean): Promise<boolean> {
+    return this.mutate(
+      () => this.api.post(`/groups/${encodeURIComponent(id)}/toggle`, { on }),
+      () => {
+        if (this.view) this.view = { ...this.view, groups: this.view.groups.map((g) => (g.id === id ? { ...g, on } : g)) };
+      },
+    );
+  }
+
+  addItem(item: { name: string; qty?: number | null; unit?: string | null }): Promise<boolean> {
+    return this.mutate(() => this.api.post('/items', item));
+  }
+
+  removeItem(manualId: string): Promise<boolean> {
+    return this.mutate(() => this.api.delete(`/items/${encodeURIComponent(manualId)}`));
+  }
+
+  setTrip(preset: string, custom?: { from: string; to: string }): Promise<boolean> {
+    return this.mutate(
+      () => this.api.put('/trip', { preset, ...(preset === 'custom' && custom ? custom : {}) }),
+      () => {
+        if (this.view) this.view = { ...this.view, trip: { ...this.view.trip, preset } };
+      },
+    );
+  }
+
+  newTrip(): Promise<boolean> {
+    return this.mutate(() => this.api.post('/trip/new'));
+  }
+
+  private patchRow(key: string, patch: Partial<BasketRow>): void {
+    if (this.view) this.view = { ...this.view, rows: this.view.rows.map((r) => (r.key === key ? { ...r, ...patch } : r)) };
+  }
+}
+
+export const countOpen = (v: BasketView | null | undefined): number => (v ? v.rows.filter((r) => !r.done).length : 0);
+
+/** "2 kg", "2–3 clove", "" for an unquantified row. */
+export function qtyText(row: { qty: number | null; qtyMax: number | null; unit: string | null }, locale: string): string {
+  if (row.qty === null) return '';
+  const nf = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+  const n = row.qtyMax !== null && row.qtyMax !== row.qty ? `${nf.format(row.qty)}–${nf.format(row.qtyMax)}` : nf.format(row.qty);
+  return row.unit && row.unit !== 'piece' ? `${n} ${row.unit}` : n;
+}

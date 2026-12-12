@@ -1,4 +1,4 @@
-import type { Translate } from '@dash/contract';
+import type { QueryResult, Translate } from '@dash/contract';
 
 /** What the client needs of an occurrence (the snapshot's lite form and the full DTO both have it). */
 export interface OccLike {
@@ -165,3 +165,49 @@ export const wallDiffMin = (a: string, b: string): number => Math.round((wallMs(
 /** A wall clock or date moved by whole minutes, keeping its form. */
 export const shiftAny = (wall: string, minutes: number): string =>
   wall.length === 10 ? shiftWall(`${wall}T00:00:00`, minutes).slice(0, 10) : shiftWall(wall, minutes);
+
+/** A todo, meal … of another module (`dated.items`). */
+export type Dated = QueryResult<'dated.items'>;
+export type Author = { id: string | null; name: string };
+
+/** An occurrence as the views draw it: a real event, or a dated item of another module (`item` set). */
+export interface Entry extends OccLike {
+  item?: Dated;
+  /** Who added it: a person, or (`id` null) the subscription it comes from. */
+  author?: Author;
+  editable?: boolean;
+}
+
+/**
+ * Local date of a dated item for the viewer. Providers send an instant even for all-day items (the local 23:59 of a
+ * todo, the slot hour of a meal), so the day is the viewer's local day of that instant, never the UTC date.
+ */
+export const datedDay = (i: Dated, timeZone: string): string => localDay(Date.parse(i.start), timeZone);
+
+/** Who added a dated item: the user it names, else its label (a feed, a recipe book …). */
+export function datedAuthor(i: Dated, users: ReadonlyArray<{ id: string; name: string }>): Author | undefined {
+  if (i.createdBy) return { id: i.createdBy, name: users.find((u) => u.id === i.createdBy)?.name ?? i.creatorLabel ?? i.createdBy };
+  return i.creatorLabel ? { id: null, name: i.creatorLabel } : undefined;
+}
+
+/** A dated item in the shape of an occurrence, so the views place it like an event. */
+export function datedToEntry(i: Dated, timeZone: string, users: ReadonlyArray<{ id: string; name: string }>): Entry {
+  const author = datedAuthor(i, users);
+  const common = { uid: i.id, calendarId: `dated:${i.kind}`, recurrenceId: null, displayTitle: i.title, color: i.color ?? '', tags: [], mentions: [], item: i };
+  const withAuthor = author ? { author } : {};
+  if (i.allDay) {
+    const start = datedDay(i, timeZone);
+    const endDay = i.end ? localDay(Date.parse(i.end), timeZone) : start;
+    const end = endDay > start ? endDay : addDays(start, 1);
+    return { ...common, ...withAuthor, start, end, startUtc: `${start}T00:00:00.000Z`, endUtc: `${end}T00:00:00.000Z`, allDay: true, timeZone: 'UTC' };
+  }
+  const s = Date.parse(i.start);
+  const e = i.end ? Date.parse(i.end) : s;
+  return { ...common, ...withAuthor, start: wallOf(s, timeZone), end: wallOf(e, timeZone), startUtc: new Date(s).toISOString(), endUtc: new Date(e).toISOString(), allDay: false, timeZone };
+}
+
+/** Events plus the dated items, as entries. */
+export const withExtra = (events: Entry[], extra: Dated[], timeZone: string, users: ReadonlyArray<{ id: string; name: string }>): Entry[] => [
+  ...events,
+  ...extra.map((i) => datedToEntry(i, timeZone, users)),
+];

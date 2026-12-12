@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { t } from '../lib/i18n.js';
+  import { page as modulePage } from '../lib/page.svelte.js';
   import { pages } from '../lib/pages.svelte.js';
   import { session } from '../lib/session.svelte.js';
 
@@ -45,7 +46,10 @@
         tabindex={selected ? 0 : -1}
         data-icon={page.icon ?? undefined}
         data-shared={foreign || undefined}
-        onclick={() => pages.select(page.id)}
+        onclick={() => {
+          modulePage.drop();
+          pages.select(page.id);
+        }}
         onkeydown={(e) => void onKey(e, i)}
       >
         {page.name}

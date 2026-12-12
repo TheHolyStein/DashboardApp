@@ -56,6 +56,7 @@
     const bucketOf = bucketer(ticker.now, zoneOfView);
     const mine = held.items.filter(
       (i) =>
+        !i.parentId &&
         settings.lists.includes(i.list) &&
         (settings.show === 'all' || i.assigneeId === null || i.assigneeId === held?.userId),
     );

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Todo detail: one tab per list, add/edit/delete, drag (or button) reordering, clear done and the shopping store mode.
+  // Todo detail: one tab per list, add/edit/delete, sub-items, drag (or button) reordering and clear done.
   // Controls that change data carry `data-edit` and exist only at level edit for the owner of the instance. On a shared
   // page (`isOwner` false) the owner's snapshot is all there is: no caller-scoped routes are called.
   import { onMount, tick, untrack } from 'svelte';
@@ -9,7 +9,6 @@
   import ItemEditor from './ItemEditor.svelte';
   import ItemRow from './ItemRow.svelte';
   import { conflictItem, inOrder, isGone, LIST_ORDER, newer, rowOf, withItem, type EditorValues, type Row } from './model.js';
-  import StoreMode from './StoreMode.svelte';
 
   let { data, settings, level, isOwner, api, t, locale, timeZone, params }: DetailProps<Snapshot, Settings> = $props();
 
@@ -29,7 +28,8 @@
   /** The current server version of the item being edited, after a 409 (the editor stays open with the user's input). */
   let conflict = $state.raw<WireItem | null>(null);
   let saving = $state(false);
-  let storeMode = $state(false);
+  /** After ticking the last open sub-item: the parent to offer ticking too. */
+  let askParent = $state<string | null>(null);
   let busyIds = $state<Record<string, boolean>>({});
   /** Done state shown before the server confirmed it (store mode taps). */
   let overrides = $state<Record<string, boolean>>({});
@@ -45,10 +45,10 @@
 
   const listLabel = (l: TodoListId): string => {
     switch (l) {
+      case 'day': return t('m.todo.list.day', 'Day');
       case 'week': return t('m.todo.list.week', 'Week');
       case 'month': return t('m.todo.list.month', 'Month');
       case 'deadline': return t('m.todo.list.deadline', 'Deadline');
-      case 'shopping': return t('m.todo.list.shopping', 'Shopping');
       default: return t('m.todo.list.chores', 'Chores');
     }
   };
@@ -123,7 +123,7 @@
     return () => document.removeEventListener('visibilitychange', onVisible);
   });
 
-  /** The rows of the current tab: open ones in the caller's own order, then the done ones. */
+  /** Top-level rows of the current tab: open ones in the caller's own order, then the done ones. */
   const rows = $derived.by((): Row[] => {
     if (!isOwner) {
       return (data?.items ?? []).filter((i) => i.list === tab).map((i) => ({
@@ -133,13 +133,23 @@
     }
     const me = held?.userId;
     const mine = (settings.show === 'all' ? held?.items : held?.items.filter((i) => i.assigneeId === null || i.assigneeId === me)) ?? [];
-    const inTab = mine.filter((i) => i.list === tab);
+    const inTab = mine.filter((i) => i.list === tab && i.parentId === null);
     const open = inOrder(inTab.filter((i) => !i.done), held?.order[tab]);
     const done = inTab.filter((i) => i.done);
     return [...open, ...done].map((i) => {
       const row = rowOf(i, names);
       return { ...row, done: overrides[i.id] ?? row.done };
     });
+  });
+  /** Sub-items per parent id, in creation order (the server's order). */
+  const subsOf = $derived.by((): Record<string, Row[]> => {
+    const out: Record<string, Row[]> = {};
+    for (const i of held?.items ?? []) {
+      if (i.parentId === null) continue;
+      const row = rowOf(i, names);
+      (out[i.parentId] ??= []).push({ ...row, done: overrides[i.id] ?? row.done });
+    }
+    return out;
   });
   const hasDone = $derived(rows.some((r) => r.done));
   const openIds = $derived(rows.filter((r) => !r.done).map((r) => r.id));
@@ -150,11 +160,31 @@
     busyIds[row.id] = true;
     overrides[row.id] = !row.done;
     try {
-      await send(() => api.post<ItemList>(`/items/${row.id}/done`, { version: row.version, done: !row.done }));
+      const res = await send(() => api.post<ItemList>(`/items/${row.id}/done`, { version: row.version, done: !row.done }));
+      if (res.ok && !row.done && row.parentId) offerParent(row.parentId);
     } finally {
       delete overrides[row.id];
       delete busyIds[row.id];
     }
+  }
+
+  /** The last open sub-item was just ticked: ask (inline) whether the parent is done too. */
+  function offerParent(parentId: string): void {
+    const siblings = (held?.items ?? []).filter((i) => i.parentId === parentId);
+    const parent = byId.get(parentId);
+    if (parent && !parent.done && siblings.length > 0 && siblings.every((s) => s.done)) askParent = parentId;
+  }
+  async function tickParent(): Promise<void> {
+    const parent = askParent === null ? undefined : byId.get(askParent);
+    askParent = null;
+    if (parent) await toggle(rowOf(parent, names));
+  }
+
+  async function addSub(title: string): Promise<void> {
+    const parent = editing?.item;
+    if (!parent || saving) return;
+    reset();
+    await send(() => api.post<ItemList>('/items', { list: parent.list, title, parentId: parent.id }));
   }
 
   async function saveOrder(ids: string[]): Promise<void> {
@@ -265,6 +295,8 @@
         {t}
         {timeZone}
         {locale}
+        subs={editing.item ? (subsOf[editing.item.id] ?? []) : []}
+        onaddsub={addSub}
         current={conflict}
         busy={saving}
         {error}
@@ -278,9 +310,6 @@
           <span bind:this={addWrap}>
             <Button data-edit variant="primary" onclick={() => { reset(); editing = { item: null }; }}>{t('m.todo.addItem', 'Add item')}</Button>
           </span>
-          {#if tab === 'shopping'}
-            <Button data-edit onclick={() => (storeMode = true)}>{t('m.todo.storeMode', 'Store mode')}</Button>
-          {/if}
           {#if hasDone}
             <Button data-edit onclick={clearDone}>{t('m.todo.clearDone', 'Clear done')}</Button>
           {/if}
@@ -300,6 +329,10 @@
               {timeZone}
               {canEdit}
               full
+              subs={subsOf[row.id] ?? []}
+              confirmParent={askParent === row.id}
+              onconfirm={tickParent}
+              ondismiss={() => (askParent = null)}
               busy={busyIds[row.id] === true}
               ontoggle={toggle}
               onedit={(r) => { reset(); editing = { item: byId.get(r.id) ?? null }; }}
@@ -313,9 +346,6 @@
     {/if}
   </div>
 
-  {#if storeMode && canEdit}
-    <StoreMode {rows} {t} onclose={() => (storeMode = false)} ontap={toggle} />
-  {/if}
 </div>
 
 <style>

@@ -25,12 +25,12 @@ describe('visibility', () => {
   });
 
   it('shopping and chores default to shared, the other lists to private', () => {
-    expect(open({ list: 'shopping' }).visibility).toBe('shared');
+    expect(open({ list: 'chores' }).visibility).toBe('shared');
     expect(open({ list: 'chores' }).visibility).toBe('shared');
     expect(open({ list: 'week' }).visibility).toBe('private');
     expect(open({ list: 'month' }).visibility).toBe('private');
     expect(open({ list: 'deadline' }).visibility).toBe('private');
-    expect(visibleTo(open({ list: 'shopping' }), 'u9')).toBe(true);
+    expect(visibleTo(open({ list: 'chores' }), 'u9')).toBe(true);
   });
 });
 

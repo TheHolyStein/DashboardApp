@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { events, type EventName } from './events.js';
+import { queries, type QueryName } from './queries.js';
 import { findSecretFields } from './secrets.js';
 import { GRID_COLUMNS, ID_RE, type ModuleId, type TileSize } from './ids.js';
 
@@ -39,6 +40,14 @@ export interface ModuleManifest<
   // password input per entry (PUT /api/admin/modules/:id/secrets/:name); values are never readable back.
   // Config fields with the `secret` widget are declared implicitly (name = dotted config path).
   secrets?: ReadonlyArray<{ name: string; label: string }>;
+  /** Cross-module queries this module answers (`ModuleServer.answer`). */
+  provides?: ReadonlyArray<QueryName>;
+  /** Cross-module queries this module asks via `host.query`. */
+  queries?: ReadonlyArray<QueryName>;
+  /** Full page reached from the top bar at `?p=<id>`; title key is `module.<id>.page`. */
+  page?: { order: number; title: string; icon: string };
+  /** Grant for members without a stored permission row. */
+  defaultLevel?: 'view' | 'edit';
 }
 export const SECRET_NAME_RE = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/;
 
@@ -91,6 +100,12 @@ export function validateManifest(m: ModuleManifest): string[] {
   for (const name of [...m.publishes, ...m.subscribes]) {
     if (!Object.hasOwn(events, name)) problems.push(`unknown event "${name}"`);
   }
+
+  for (const name of [...(m.provides ?? []), ...(m.queries ?? [])]) {
+    if (!Object.hasOwn(queries, name)) problems.push(`unknown query "${name}"`);
+  }
+  if (m.page && !Number.isInteger(m.page.order)) problems.push('page.order must be an integer');
+  if (m.defaultLevel && !m.levels.includes(m.defaultLevel)) problems.push(`defaultLevel "${m.defaultLevel}" not in levels`);
 
   if (!(m.settings instanceof z.ZodObject)) problems.push('settings must be a z.object');
   if (!(m.config instanceof z.ZodObject)) problems.push('config must be a z.object');

@@ -66,8 +66,8 @@ function tileProps(over: Partial<Omit<TileProps<Snapshot, Settings>, 'api'>> & {
 }
 
 const wire = (over: Partial<WireItem> & { id: string; title: string }): WireItem => ({
-  list: 'shopping', icon: null, note: null, qty: null, due: null, ownerId: 'u1', assigneeId: null, visibility: 'shared', done: false,
-  doneAt: null, doneBy: null, version: 1, url: null, fromCalendar: false, repeatEvery: null, repeatUnit: null, rotation: [], rotationIdx: 0,
+  list: 'week', icon: null, note: null, qty: null, due: null, ownerId: 'u1', assigneeId: null, visibility: 'shared', done: false,
+  doneAt: null, doneBy: null, version: 1, url: null, parentId: null, progress: null, fromCalendar: false, repeatEvery: null, repeatUnit: null, rotation: [], rotationIdx: 0,
   createdAt: NOW, updatedAt: NOW, bucket: 'none', ...over,
 });
 const stamp = { epoch: EPOCH, rev: 5, userId: 'u1' };
@@ -260,60 +260,66 @@ describe('Detail', () => {
     const milk = wire({ id: 'm1', title: 'Milk', version: 1 });
     const current = wire({ id: 'm1', title: 'Oat milk', version: 2, done: false });
     const post = vi.fn(() => Promise.reject(new DashError('conflict', 'changed', { item: current })));
-    const root = show(client.Detail, detailProps(detailApi(itemList([milk]), { post }), { params: { list: 'shopping' } }));
+    const root = show(client.Detail, detailProps(detailApi(itemList([milk]), { post }), { params: { list: 'week' } }));
     await settle();
-    expect(root.querySelector('li[data-id="m1"] .title')?.textContent).toBe('Milk');
+    expect(root.querySelector('li[data-id="m1"] .label')?.textContent).toBe('Milk');
     root.querySelector<HTMLInputElement>('li[data-id="m1"] input[type=checkbox]')!.click();
     await settle();
     expect(post).toHaveBeenCalledWith('/items/m1/done', { version: 1, done: true });
-    expect(root.querySelector('li[data-id="m1"] .title')?.textContent).toBe('Oat milk');
+    expect(root.querySelector('li[data-id="m1"] .label')?.textContent).toBe('Oat milk');
     expect(root.querySelector('[role=status]')?.textContent).toContain('Someone else changed');
     expect(root.querySelector('[role=alert]')).toBeNull();
   });
 
-  test('store mode strikes items on tap', async () => {
-    const items = [wire({ id: 'a', title: 'Eggs', version: 3 }), wire({ id: 'b', title: 'Bread' })];
-    const post = vi.fn(() => new Promise<ItemList>(() => undefined)); // never answers: the strike is optimistic
-    const root = show(client.Detail, detailProps(detailApi(itemList(items), { post }), { params: { list: 'shopping' } }));
-    await settle();
-    byText(root, 'button', 'Store mode').click();
-    await settle();
-    const store = root.querySelector<HTMLElement>('.store')!;
-    expect(store).toBeTruthy();
-    const eggs = byText(store, 'button.item', 'Eggs');
-    expect(eggs.getAttribute('aria-pressed')).toBe('false');
-    eggs.click();
-    await settle();
-    expect(post).toHaveBeenCalledWith('/items/a/done', { version: 3, done: true });
-    expect(eggs.getAttribute('aria-pressed')).toBe('true');
-    expect(eggs.classList.contains('struck')).toBe(true);
-    expect(byText(store, 'button.item', 'Bread').classList.contains('struck')).toBe(false);
-  });
-
-  test('store mode answers a failed call by un-striking', async () => {
-    const post = vi.fn(() => Promise.reject(new Error('offline')));
-    const root = show(client.Detail, detailProps(detailApi(itemList([wire({ id: 'a', title: 'Eggs' })]), { post }), { params: { list: 'shopping' } }));
-    await settle();
-    byText(root, 'button', 'Store mode').click();
-    await settle();
-    const eggs = byText(root.querySelector<HTMLElement>('.store')!, 'button.item', 'Eggs');
-    eggs.click();
-    await settle();
-    expect(eggs.getAttribute('aria-pressed')).toBe('false');
-    expect(root.querySelector('[role=alert]')).toBeTruthy();
-  });
-
   test('tabs per list; the caller order from the server is applied; move down saves a new order', async () => {
     const items = [wire({ id: 'a', title: 'A' }), wire({ id: 'b', title: 'B' }), wire({ id: 'c', title: 'C' })];
-    const put = vi.fn((_path: string, body: { ids: string[] }) => Promise.resolve(itemList(items, 5, { shopping: body.ids })));
-    const root = show(client.Detail, detailProps(detailApi(itemList(items, 5, { shopping: ['c', 'a'] }), { put }), { params: { list: 'shopping' } }));
+    const put = vi.fn((_path: string, body: { ids: string[] }) => Promise.resolve(itemList(items, 5, { week: body.ids })));
+    const root = show(client.Detail, detailProps(detailApi(itemList(items, 5, { week: ['c', 'a'] }), { put }), { params: { list: 'week' } }));
     await settle();
-    expect([...root.querySelectorAll('[role=tab]')].map((e) => e.textContent)).toEqual(['Week', 'Month', 'Deadline', 'Shopping', 'Chores']);
-    expect([...root.querySelectorAll('li .title')].map((e) => e.textContent)).toEqual(['C', 'A', 'B']);
+    expect([...root.querySelectorAll('[role=tab]')].map((e) => e.textContent)).toEqual(['Day', 'Week', 'Month', 'Deadline', 'Chores']);
+    expect([...root.querySelectorAll('li .label')].map((e) => e.textContent)).toEqual(['C', 'A', 'B']);
     root.querySelector<HTMLElement>('li[data-id="c"] button[aria-label^="Move down"]')!.click();
     await settle();
-    expect(put).toHaveBeenCalledWith('/order', { list: 'shopping', ids: ['a', 'c', 'b'] });
-    expect([...root.querySelectorAll('li .title')].map((e) => e.textContent)).toEqual(['A', 'C', 'B']);
+    expect(put).toHaveBeenCalledWith('/order', { list: 'week', ids: ['a', 'c', 'b'] });
+    expect([...root.querySelectorAll('li .label')].map((e) => e.textContent)).toEqual(['A', 'C', 'B']);
+  });
+
+  test('sub-items sit under their parent with progress; ticking the last one asks to tick the parent', async () => {
+    const parent = wire({ id: 'p', title: 'Clean', progress: { done: 1, total: 2 } });
+    const a = wire({ id: 'a', title: 'Windows', parentId: 'p', done: true });
+    const b = wire({ id: 'b', title: 'Floors', parentId: 'p', version: 2 });
+    const after = itemList([parent, a, { ...b, done: true, version: 3 }], 6);
+    const post = vi.fn((path: string) => Promise.resolve(path === '/items/b/done' ? after : itemList([{ ...parent, done: true }, a, b], 7)));
+    const root = show(client.Detail, detailProps(detailApi(itemList([parent, a, b]), { post }), { params: { list: 'week' } }));
+    await settle();
+    expect(root.querySelector('li[data-id="p"] .progress')?.textContent).toBe('1/2');
+    expect([...root.querySelectorAll('li[data-id="p"] ul.subs li')].map((e) => e.getAttribute('data-id'))).toEqual(['a', 'b']);
+    expect(root.querySelector('[role=group]')).toBeNull();
+    root.querySelector<HTMLInputElement>('li[data-id="b"] input[type=checkbox]')!.click();
+    await settle();
+    expect(post).toHaveBeenCalledWith('/items/b/done', { version: 2, done: true });
+    expect(root.querySelector('li[data-id="p"] [role=group]')?.textContent).toContain('Tick parent too?');
+    byText(root, 'button', 'Yes').click();
+    await settle();
+    expect(post).toHaveBeenCalledWith('/items/p/done', { version: 1, done: true });
+    expect(root.querySelector('[role=group]')).toBeNull();
+  });
+
+  test('the editor adds a sub-item to the parent', async () => {
+    const parent = wire({ id: 'p', title: 'Clean' });
+    const post = vi.fn(() => Promise.resolve(itemList([parent, wire({ id: 'n', title: 'Sink', parentId: 'p' })], 6)));
+    const root = show(client.Detail, detailProps(detailApi(itemList([parent]), { post }), { params: { list: 'week' } }));
+    await settle();
+    root.querySelector<HTMLElement>('li[data-id="p"] button[aria-label^="Edit"]')!.click();
+    await settle();
+    byText(root, 'button', '+ sub-item').click();
+    await settle();
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Sub-item title"]')!;
+    input.value = 'Sink';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    byText(root, 'button', 'Add').click();
+    await settle();
+    expect(post).toHaveBeenCalledWith('/items', { list: 'week', title: 'Sink', parentId: 'p' });
   });
 
   test('add item sends the editor values with the list, and no time zone', async () => {
@@ -339,7 +345,7 @@ describe('Detail', () => {
       .mockImplementationOnce((path: string) => Promise.resolve(path === '/users' ? USERS : itemList([milk])))
       .mockImplementation((path: string) => Promise.resolve(path === '/users' ? USERS : itemList([])));
     const post = vi.fn(() => Promise.reject(new DashError('not_found', 'item not found')));
-    const root = show(client.Detail, detailProps(fakeApi({ get, post }), { params: { list: 'shopping' } }));
+    const root = show(client.Detail, detailProps(fakeApi({ get, post }), { params: { list: 'week' } }));
     await settle();
     expect(root.querySelector('li[data-id="m1"]')).toBeTruthy();
     root.querySelector<HTMLInputElement>('li[data-id="m1"] input[type=checkbox]')!.click();
@@ -354,7 +360,7 @@ describe('Detail', () => {
     const patch = vi.fn()
       .mockImplementationOnce(() => Promise.reject(new DashError('conflict', 'changed', { item: current })))
       .mockImplementation(() => Promise.resolve(itemList([{ ...current, title: 'My milk', version: 3 }])));
-    const root = show(client.Detail, detailProps(detailApi(itemList([milk]), { patch }), { params: { list: 'shopping' } }));
+    const root = show(client.Detail, detailProps(detailApi(itemList([milk]), { patch }), { params: { list: 'week' } }));
     await settle();
     root.querySelector<HTMLElement>('li[data-id="m1"] button[aria-label^="Edit"]')!.click();
     await settle();

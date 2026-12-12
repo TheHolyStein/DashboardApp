@@ -81,3 +81,14 @@ test('a recursive lazy schema does not hang and is still searched', () => {
   const clean: z.ZodType = z.lazy(() => z.object({ next: clean.optional() }));
   expect(validateManifest({ ...base(), settings: z.object({ n: clean }) })).toEqual([]);
 });
+test('rejects unknown query in provides and queries', () => {
+  expect(validateManifest({ ...base(), provides:['x.y' as never] })).toEqual(['unknown query "x.y"']);
+  expect(validateManifest({ ...base(), queries:['x.y' as never] })).toEqual(['unknown query "x.y"']);
+});
+test('rejects non-integer page.order', () =>
+  expect(validateManifest({ ...base(), page:{ order:1.5, title:'Cal', icon:'calendar' } })).toEqual(['page.order must be an integer']));
+test('accepts page, provides, queries and defaultLevel', () =>
+  expect(validateManifest({ ...base(), levels:['view','edit'], defaultLevel:'edit', page:{ order:1, title:'Cal', icon:'calendar' },
+    provides:['dated.items'], queries:['shopping.needs'] })).toEqual([]));
+test('rejects defaultLevel not in levels', () =>
+  expect(validateManifest({ ...base(), defaultLevel:'edit' })).toEqual(['defaultLevel "edit" not in levels']));

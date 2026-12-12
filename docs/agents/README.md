@@ -1,6 +1,6 @@
 # Agent docs: start here
 
-Compressed reference for coding agents. Read this file, then ONLY the doc(s) for the area you touch. Each doc has the same sections: Files, Interfaces, Flow, Invariants/gotchas, Tests, Extend here. Docs describe code as of `feature/simplify-modules` (2026-12-11); the code wins on any conflict. Fix a doc in the same change when you change what it describes.
+Compressed reference for coding agents. Read this file, then ONLY the doc(s) for the area you touch. Each doc has the same sections: Files, Interfaces, Flow, Invariants/gotchas, Tests, Extend here. Docs describe code as of `feature/kitchen` (2026-12-11); the code wins on any conflict. Fix a doc in the same change when you change what it describes.
 
 Rules that apply everywhere: root `CLAUDE.md` (constraints, ownership table, commands). Full design: `docs/superpowers/specs/2026-11-12-home-dashboard-design.md`.
 
@@ -30,7 +30,8 @@ Rules that apply everywhere: root `CLAUDE.md` (constraints, ownership table, com
 | id | What |
 |---|---|
 | briefing | day summary tile (greeting, next event, due todos, weather, alerts); consumes other modules' events |
-| calendar | local calendars + ICS subscriptions, recurrence (RRULE guard + patched ical.js), reminders, CalDAV server; largest module |
+| basket | shared shopping basket: needs from `shopping.needs` providers + manual items, per-trip ticks and recipe on/off; full page |
+| calendar | local calendars + ICS subscriptions, recurrence (RRULE guard + patched ical.js), reminders, CalDAV server; full page that also draws `dated.items` (todos, meals); largest module |
 | clock | time zones, per-user timers, world clocks, next event |
 | countdowns | countdowns and birthdays per owner |
 | daily | quote / photo / artwork of the day (images re-encoded server-side) |
@@ -44,12 +45,18 @@ Rules that apply everywhere: root `CLAUDE.md` (constraints, ownership table, com
 | notes | shared or private note boards, mentions |
 | notifications | notification centre over core notifications (privileged host) |
 | pings | admin-configured HTTP up/down checks, uptime |
+| recipes | recipe database (manual or URL import), tags, meal plan; provides `dated.items` and `shopping.needs`; full page |
 | rss | RSS/Atom/RDF feeds, sanitised, per-user read state |
 | server-health | host CPU/mem/temp/disk history + warnings |
 | stocks | Finnhub quotes, per-user price alerts |
-| todo | household lists, repeating chores with rotation |
+| todo | household lists (day/week/month/deadline/chores), sub-items, repeating chores with rotation; provides `dated.items` |
 | weather | Open-Meteo forecast, rain, pollen, AQI |
 | wled | WLED boards/groups, effects, scenes |
+
+## Cross-module queries and full pages
+- **Queries** (`packages/contract/src/queries.ts`): a catalog next to the events (`dated.items`, `shopping.needs`; each with zod `args` and `result`). A module lists names it answers in manifest `provides` and implements `ModuleServer.answer`; modules that ask list them in `queries` and call `host.query(name, args, {as: userId})` -> `{items: [... & {source}], failed: moduleId[]}`. Core fans out in-process to all enabled providers in parallel (2 s timeout each), validates results against the result schema, drops providers the user has no grant for, and lists failing ones in `failed`. Providers apply their own visibility rules for `ctx.userId` (the contract suite case `queryPrivacy` checks nothing hidden leaks). Providers publish `query.changed {name, source}` when data behind a query changes; askers subscribe and refresh.
+- **Pages**: manifest `page: {order, title, icon}` + `ModuleClient.page` (`PageProps` = detail-like props plus `params`, `navigate(params)`, `users`). The shell renders it full-width at `?p=<moduleId>` with params as `pp.<key>=<value>`; top-bar buttons wide, bottom tab bar (Home first, "More") under 900 px; a page is available only with manifest `page` and a grant. Page data comes from the module-wide stream snapshot `m:<id>`; module code calls its own routes via `api`/`page.call`.
+- Shared UI for these: `ChecklistRow`, `TagChip`/`TagPicker`, `RangePicker`, `UserChip`, `CalendarItem` in `@dash/ui`; food helpers (`parseIngredient`, `scale`, `guessCategory`, `normalizeUnit`, `mergeNeeds`) in `@dash/module-kit/food`. Details: `packages.md`, `web-shell.md`.
 
 ## Typical recipes
 - New module: `pnpm new:module <id>` -> edit `modules/<id>/manifest.ts`, `server/index.ts`, `client/*` -> `pnpm gen` -> `pnpm --filter @dash/module-<id> test` (module-kit server/client contract suites must pass) -> `pnpm check`. Details: `packages.md` "Extend here".

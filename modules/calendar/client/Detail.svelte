@@ -7,15 +7,18 @@
   import { Button } from '@dash/ui';
   import type { Settings } from '../manifest.js';
   import type { Snapshot } from '../server/reminders.js';
+  import AddMenu from './AddMenu.svelte';
   import Agenda from './Agenda.svelte';
   import Day from './Day.svelte';
   import Editor from './Editor.svelte';
-  import { addDays, byStart, localDay, monthGrid, movedTimes, shiftAny, startOfWeek, wallDiffMin, type OccLike } from './format.js';
+  import Filters from './Filters.svelte';
+  import { addDays, byStart, datedDay, localDay, monthGrid, movedTimes, shiftAny, startOfWeek, wallDiffMin, type Dated, type Entry, type OccLike } from './format.js';
   import Month from './Month.svelte';
-  import { CalendarStore, conflictOf, inputOf, seriesInput, type EventInput, type OccurrenceDto, type Scope } from './store.svelte.js';
+  import { CalendarStore, conflictOf, inputOf, seriesInput, type EventInput, type OccurrenceDto, type PageExtras, type Scope } from './store.svelte.js';
   import Week from './Week.svelte';
 
-  let { data, settings, level, isOwner, api, t, locale, timeZone, params }: DetailProps<Snapshot, Settings> = $props();
+  // `page` is set when this is the full page: it adds the other modules' dated items, authors, filters and the Add menu.
+  let { data, settings, level, isOwner, api, t, locale, timeZone, params, page }: DetailProps<Snapshot, Settings> & { page?: PageExtras } = $props();
 
   type View = 'agenda' | 'day' | 'week' | 'month';
   // The api, zone and deep-link params of the pane are fixed for its lifetime; read once.
@@ -51,8 +54,24 @@
 
   $effect(() => {
     const { first, last } = range;
-    void store.load(`${addDays(first, -1)}T00:00:00.000Z`, `${addDays(last, 2)}T00:00:00.000Z`);
+    const from = `${addDays(first, -1)}T00:00:00.000Z`;
+    const to = `${addDays(last, 2)}T00:00:00.000Z`;
+    void store.load(from, to);
+    if (untrack(() => page)) void store.loadDated(from, to);
   });
+  // The server says dated items changed elsewhere (a todo was added, a meal planned): fetch them again.
+  $effect(() => {
+    if (!page) return;
+    void page.rev;
+    untrack(() => void store.reloadDated());
+  });
+
+  const ALL_KINDS = ['event', 'todo', 'meal'];
+  const activeKinds = $derived(params['kinds'] ? params['kinds'].split(',').filter(Boolean) : ALL_KINDS);
+  const activeUsers = $derived(params['users'] ? params['users'].split(',').filter(Boolean) : []);
+  const kindOk = (k: string): boolean => !params['kinds'] || activeKinds.includes(k);
+  // No author id = external (a feed, a label-only item): shown unless the user filter is set and leaves "external" out.
+  const userOk = (id: string | null | undefined): boolean => activeUsers.length === 0 || activeUsers.includes(id ?? 'external');
 
   const calendars = $derived(store.calendars.length > 0 ? store.calendars : (data?.calendars ?? []).map((c) => ({ ...c, kind: 'local' as const, access: 'view' as const, sourceUrl: null, ownerId: '', shares: null })));
   $effect(() => {
@@ -63,10 +82,26 @@
   });
 
   const fallback = $derived<OccLike[]>([...(data?.today ?? []), ...(data?.next ?? [])]);
-  const shown = $derived<Array<OccLike & { editable?: boolean }>>(
-    (store.loaded ? store.events : fallback).filter((o) => !hidden.includes(o.calendarId)).sort(byStart),
+  /** Who added an event (page only): the subscription for feeds, else its creator. */
+  function authorOf(o: { calendarId: string; creatorId?: string | null | undefined }): Entry['author'] {
+    const cal = calendars.find((c) => c.id === o.calendarId);
+    if (cal?.kind === 'subscription') return { id: null, name: cal.name };
+    if (!o.creatorId) return undefined;
+    return { id: o.creatorId, name: page?.users.find((u) => u.id === o.creatorId)?.name ?? o.creatorId };
+  }
+  const shown = $derived<Entry[]>(
+    (store.loaded ? store.events : fallback)
+      .filter((o) => !hidden.includes(o.calendarId) && (!page || kindOk('event')))
+      .map((o): Entry => {
+        const author = page ? authorOf(o as { calendarId: string; creatorId?: string | null }) : undefined;
+        return author ? { ...o, author } : o;
+      })
+      .filter((o) => !page || userOk(o.author?.id))
+      .sort(byStart),
   );
+  const datedShown = $derived<Dated[]>(page ? store.dated.filter((i) => kindOk(i.kind) && userOk(i.createdBy)) : []);
   const agendaItems = $derived(shown.filter((o) => (o.allDay ? o.end > cursor : localDay(Date.parse(o.endUtc), timeZone) >= cursor)));
+  const agendaExtra = $derived(datedShown.filter((i) => datedDay(i, timeZone) >= cursor));
 
   onMount(() => {
     const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 640px)') : null;
@@ -92,6 +127,41 @@
   });
 
   const writableCalendar = (): string | undefined => store.calendars.find((c) => c.kind === 'local' && c.access !== 'view')?.id;
+
+  const openItem = (i: Dated): void => {
+    window.location.assign(i.href);
+  };
+
+  async function toggle(i: Dated): Promise<void> {
+    if (!page || !i.toggleUrl) return;
+    store.setDone(i.id, !(i.done ?? false));
+    try {
+      await page.call('POST', i.toggleUrl);
+    } catch {
+      error = t('m.calendar.saveFailed', 'Could not save your change.');
+    }
+    await store.reloadDated();
+  }
+
+  async function addTodo(title: string): Promise<void> {
+    if (!page) return;
+    try {
+      await page.call('POST', '/api/m/todo/items', { list: 'day', title, due: cursor });
+    } catch (err) {
+      error = t('m.calendar.saveFailed', 'Could not save your change.');
+      throw err;
+    }
+    await store.reloadDated();
+  }
+
+  function setFilter(next: { kinds: string; users: string }): void {
+    const merged: Record<string, string> = { ...params };
+    for (const [k, v] of Object.entries(next)) {
+      if (v) merged[k] = v;
+      else delete merged[k];
+    }
+    page?.navigate(merged);
+  }
 
   function openCreate(date: string, minute: number): void {
     const calendarId = writableCalendar();
@@ -208,7 +278,7 @@
     ['week', 'm.calendar.view.week', 'Week'],
     ['month', 'm.calendar.view.month', 'Month'],
   ];
-  const gridProps = $derived({ events: shown, today, timeZone, locale, t, canEdit, onselect: select, oncreate: openCreate, onmove: moved });
+  const gridProps = $derived({ events: shown, extra: datedShown, users: page?.users ?? [], ontoggle: toggle, onopen: openItem, today, timeZone, locale, t, canEdit, onselect: select, oncreate: openCreate, onmove: moved });
 </script>
 
 <section class="cal-detail">
@@ -224,7 +294,9 @@
       <button type="button" onclick={() => step(1)} aria-label={t('m.calendar.next', 'Next')}>›</button>
       <h2 class="title"><span data-value>{heading}</span></h2>
     </div>
-    {#if canEdit && store.calendars.some((c) => c.kind === 'local' && c.access !== 'view')}
+    {#if page && level === 'edit'}
+      <AddMenu date={cursor} canEvent={canEdit && !!writableCalendar()} {t} onevent={() => openCreate(cursor, 9 * 60)} ontodo={addTodo} />
+    {:else if canEdit && store.calendars.some((c) => c.kind === 'local' && c.access !== 'view')}
       <Button data-edit onclick={() => openCreate(cursor, 9 * 60)}>{t('m.calendar.newEvent', 'New event')}</Button>
     {/if}
   </header>
@@ -243,6 +315,15 @@
         </label>
       {/each}
     </fieldset>
+  {/if}
+
+  {#if page}
+    <Filters kinds={activeKinds} selectedUsers={activeUsers} users={page.users} {t} onchange={setFilter} />
+    {#if store.datedFailed.length > 0}
+      <p class="notice" role="status" data-testid="partial">
+        {t('m.calendar.partial', 'Some items are missing: {names} did not answer.', { names: store.datedFailed.filter(Boolean).map((id) => t(`module.${id}.name`, id)).join(', ') || t('m.calendar.partialOther', 'other modules') })}
+      </p>
+    {/if}
   {/if}
 
   {#if store.failed}<p class="error" role="alert">{t('m.calendar.loadFailed', 'Could not load the calendar.')}</p>{/if}
@@ -291,15 +372,15 @@
 
   <div class="body">
     {#if view === 'month'}
-      <Month month={cursor.slice(0, 7)} {weekStart} events={shown} {today} {timeZone} {locale} {t} onday={(d) => ((cursor = d), (view = 'day'))} onselect={select} />
+      <Month month={cursor.slice(0, 7)} {weekStart} events={shown} extra={datedShown} users={page?.users ?? []} ontoggle={toggle} onopen={openItem} {today} {timeZone} {locale} {t} onday={(d) => ((cursor = d), (view = 'day'))} onselect={select} />
     {:else if view === 'week'}
       <Week {cursor} {weekStart} {narrow} {...gridProps} />
     {:else if view === 'day'}
       <Day {cursor} {...gridProps} />
-    {:else if agendaItems.length === 0}
+    {:else if agendaItems.length === 0 && agendaExtra.length === 0}
       <p class="muted">{t('m.calendar.empty', 'No upcoming events.')}</p>
     {:else}
-      <Agenda items={agendaItems} {today} {t} {locale} {timeZone} onselect={select} />
+      <Agenda items={agendaItems} extra={agendaExtra} users={page?.users ?? []} ontoggle={toggle} onopen={openItem} {today} {t} {locale} {timeZone} onselect={select} />
     {/if}
   </div>
 </section>
@@ -319,6 +400,7 @@
   .dialog, .card { display: grid; gap: 0.5rem; padding: 0.75rem; border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); background: var(--db-surface); }
   .dialog p, .card p, .card h3 { margin: 0; }
   .desc { white-space: pre-wrap; }
+  .notice { margin: 0; border-left: 3px solid var(--db-warn, var(--db-muted)); padding-left: 0.5em; }
   .error { margin: 0; border-left: 3px solid var(--db-crit); padding-left: 0.5em; }
   .muted { margin: 0; color: var(--db-muted); }
 </style>

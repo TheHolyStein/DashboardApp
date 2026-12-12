@@ -44,6 +44,24 @@ export interface DetailProps<D = unknown, S = unknown> extends Omit<TileProps<D,
   close: () => void;
 }
 
+export interface PageProps<D = unknown> {
+  data: D | null;
+  updatedAt: string | null;
+  stale: boolean;
+  level: 'view' | 'edit';
+  api: ModuleApi;
+  t: Translate;
+  locale: string;
+  timeZone: string;
+  params: Record<string, string>;
+  navigate: (params: Record<string, string>) => void;
+  users: ReadonlyArray<{ id: string; name: string }>;
+  /** The signed-in user's id. */
+  me: string;
+  /** Calls another module's route; `path` must start with `/api/m/`. Adds the CSRF header; the target route enforces its own level. */
+  call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<unknown>;
+}
+
 export interface SettingsProps<S = unknown> {
   instanceId: InstanceId;
   value: S;
@@ -60,6 +78,8 @@ export interface ModuleClient {
   manifest: ModuleManifest;
   Tile: Component<TileProps<any, any>>;
   Detail: Component<DetailProps<any, any>>;
+  /** Full page rendered by the shell at `?p=<id>`; needs `manifest.page`. */
+  page?: Component<PageProps<any>>;
   Settings?: Component<SettingsProps<any>>;
   icons?: Record<string, string>; // extra svg strings keyed by name
   /** Whether the shell makes the whole tile open the detail pane (default true). `false` for tiles without a detail view. */

@@ -22,6 +22,7 @@ import {
   findUserById,
   findUserByName,
   hashPassword,
+  listUsers,
   updatePrefs,
   verifyPassword,
   type UserRow,
@@ -198,6 +199,14 @@ export function createAuthPlugin(opts: AuthPluginOpts): FastifyPluginAsync {
     app.get('/api/me', (req) => {
       const user = requireUserFrom(req);
       return toMe(user, req.session?.csrf ?? '');
+    });
+
+    // Household member names (id and name only) for owner pickers; any signed-in user.
+    app.get('/api/users', (req) => {
+      requireUserFrom(req);
+      return listUsers(db)
+        .map((u) => ({ id: u.id, name: u.name }))
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     });
 
     app.patch('/api/me/prefs', (req) => {

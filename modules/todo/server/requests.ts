@@ -148,3 +148,55 @@ export function applyReadLater(
   }
   return out;
 }
+
+/** A shopping request is the basket's business now: it becomes a `basket.add.request` with the same source key. */
+export function shoppingToBasket(req: EventPayload<'todo.create.request'>): EventPayload<'basket.add.request'> | null {
+  const name = req.title.trim().slice(0, MAX_TITLE).trim();
+  if (name === '' || req.sourceKey === '') return null;
+  return { sourceKey: req.sourceKey, name, qty: null, unit: null, note: null, createdBy: req.ownerId ?? req.assigneeId ?? null };
+}
+
+interface ShoppingRow {
+  id: string;
+  title: string;
+  qty: string | null;
+  note: string | null;
+  owner_id: string;
+  done: number;
+  deleted: number;
+}
+
+/** The ids of the open shopping rows (the rows the basket must receive). Read-only: record them before hiding. */
+export function openShoppingIds(db: ModuleDb): string[] {
+  return db
+    .all<{ id: string }>("SELECT id FROM m_todo_items WHERE list = 'shopping' AND deleted = 0 AND done = 0 ORDER BY created_at, id")
+    .map((r) => r.id);
+}
+
+/** Soft-deletes every shopping row. Idempotent. */
+export function hideShopping(db: ModuleDb, now: Date): void {
+  db.run("UPDATE m_todo_items SET deleted = 1, version = version + 1, updated_at = ? WHERE list = 'shopping' AND deleted = 0", [now.toISOString()]);
+}
+
+/**
+ * `basket.add.request`s for the recorded hand-over ids (the rows stay in the table, soft-deleted). A plain-number qty
+ * stays a number; any other qty text moves into the note.
+ */
+export function handoverRequests(db: ModuleDb, ids: string[]): Array<EventPayload<'basket.add.request'>> {
+  const out: Array<EventPayload<'basket.add.request'>> = [];
+  for (const id of ids) {
+    const r = db.get<ShoppingRow>('SELECT id, title, qty, note, owner_id, done, deleted FROM m_todo_items WHERE id = ?', [id]);
+    if (!r) continue;
+    const numeric = r.qty !== null && /^\d+(\.\d+)?$/.test(r.qty.trim());
+    const note = [numeric ? null : r.qty, r.note].filter((x): x is string => x !== null && x.trim() !== '').join(' · ');
+    out.push({
+      sourceKey: `todo:${r.id}`,
+      name: r.title,
+      qty: numeric && r.qty !== null ? Number(r.qty) : null,
+      unit: null,
+      note: note === '' ? null : note,
+      createdBy: r.owner_id,
+    });
+  }
+  return out;
+}

@@ -107,7 +107,7 @@
   const remove = serial(async (row: ThresholdRow): Promise<void> => {
     thFailed = false;
     try {
-      await api.delete(`/thresholds?symbol=${encodeURIComponent(row.symbol)}&direction=${row.direction}`);
+      await api.post('/thresholds/remove', { symbol: row.symbol, direction: row.direction });
       thresholds = thresholds.filter((x) => !(x.symbol === row.symbol && x.direction === row.direction));
     } catch {
       thFailed = true;

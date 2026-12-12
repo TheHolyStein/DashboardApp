@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { queries } from './queries.js';
 
 // Declared before `events`: the catalog references them at module evaluation time.
 export const WeatherCondition = z.enum(['clear','cloudy','fog','drizzle','rain','snow','storm']);
-export const TodoList = z.enum(['week','month','deadline','shopping','chores']);
+export const TodoList = z.enum(['week','month','deadline','shopping','chores','day']);
 
 // The event catalog. Adding an event = adding a key here.
 export const events = {
@@ -27,6 +28,10 @@ export const events = {
                                 /** Absent = the list's default. */
                                 visibility: z.enum(['private','shared']).optional() }),
   'todo.remove.request':      z.object({ sourceKey: z.string() }),
+  'query.changed':            z.object({ name: z.enum(Object.keys(queries) as [keyof typeof queries, ...Array<keyof typeof queries>]), source: z.string() }),
+  'basket.add.request':       z.object({ sourceKey: z.string(), name: z.string(), qty: z.number().nullable(), unit: z.string().nullable(),
+                                note: z.string().nullable(), createdBy: z.string().nullable() }),
+  'basket.remove.request':    z.object({ sourceKey: z.string() }),
   'todo.changed':             z.object({ itemId: z.string(), kind: z.enum(['created','updated','done','deleted']) }),
   'wled.apply.request':       z.object({ target: z.string(), preset: z.string().optional(), on: z.boolean().optional(),
                                 color: z.string().optional(), effect: z.string().optional(), flash: z.boolean().optional(),

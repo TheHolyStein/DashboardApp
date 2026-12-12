@@ -10,7 +10,7 @@ export type RepeatUnit = 'day' | 'week' | 'month';
 
 /** Per-instance settings. The `.meta()` blocks drive the generated settings form. */
 export const settings = z.object({
-  lists: z.array(TodoList).default([...LISTS]).meta({ label: 'Lists', help: 'Which lists this tile shows' }),
+  lists: z.array(TodoList).default(LISTS.filter((l) => l !== 'shopping')).meta({ label: 'Lists', help: 'Which lists this tile shows' }),
   show: z.enum(['mine', 'all']).default('mine').meta({ label: 'Show', help: 'Mine = not assigned to someone else' }),
   hideDone: z.boolean().default(true).meta({ label: 'Hide done items' }),
 });
@@ -36,6 +36,10 @@ export interface WireItem {
   doneBy: string | null;
   version: number;
   url: string | null;
+  /** The parent item of a sub-item (one level only), else null. */
+  parentId: string | null;
+  /** Parents only: sub-items done / total. Null for items without sub-items. */
+  progress: { done: number; total: number } | null;
   /** Made by a calendar request (source key `calendar:<uid>`). */
   fromCalendar: boolean;
   repeatEvery: number | null;
@@ -85,7 +89,7 @@ export type Snapshot = {
 export default defineManifest({
   id: 'todo',
   name: 'Todo',
-  description: 'Week, month and deadline tasks, shopping list and repeating chores shared by the household.',
+  description: 'Day, week, month and deadline tasks with sub-items, and repeating chores shared by the household.',
   version: '0.1.0',
   icon: 'todo',
   scope: 'shared',
@@ -94,8 +98,12 @@ export default defineManifest({
   settings,
   config: z.object({}),
   levels: ['view', 'edit'],
-  jobs: [{ name: 'rollover', intervalSec: 900, mode: 'always', per: 'module' }],
-  publishes: ['todo.changed', 'todo.day.summary'],
+  jobs: [
+    { name: 'rollover', intervalSec: 900, mode: 'always', per: 'module' },
+    { name: 'handover', intervalSec: 3600, mode: 'always', per: 'module' },
+  ],
+  provides: ['dated.items'],
+  publishes: ['todo.changed', 'todo.day.summary', 'basket.add.request', 'basket.remove.request', 'query.changed'],
   subscribes: ['todo.create.request', 'todo.remove.request', 'item.readLater'],
   outbound: [],
 });

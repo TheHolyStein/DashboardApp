@@ -29,7 +29,7 @@ export interface CreateAuthOptions {
    * Modules (id and supported levels) that grants and `MeDto.grants` cover. Without it every module is
    * unknown and `levelFor` returns `none` for everyone, admins included (fail-closed), so the wiring passes it.
    */
-  modules?: () => Array<{ id: ModuleId; levels: ReadonlyArray<'view' | 'edit'> }>;
+  modules?: () => Array<{ id: ModuleId; levels: ReadonlyArray<'view' | 'edit'>; defaultLevel?: 'view' | 'edit' }>;
   /** Internal extension points of the login handler (rate limiting B2, TOTP B3). */
   login?: LoginHooks;
   /** Replaces argon2 verification (tests). */

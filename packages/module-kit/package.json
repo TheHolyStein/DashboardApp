@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
+    "./food": "./src/food/index.ts",
     "./client": "./src/suite-client.ts",
     "./theme": "./src/suite-theme.ts",
     "./vitest": "./src/vitest.ts"

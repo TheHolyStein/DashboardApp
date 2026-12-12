@@ -1,12 +1,17 @@
 <script lang="ts">
   // Six-row month grid starting on the configured week start. A day number opens the day view.
   import type { Translate } from '@dash/contract';
-  import { byStart, monthGrid, touches, weekdayNames, type OccLike } from './format.js';
+  import { CalendarItem, UserChip } from '@dash/ui';
+  import { byStart, monthGrid, touches, weekdayNames, withExtra, type Dated, type Entry, type OccLike } from './format.js';
 
   let {
     month,
     weekStart,
     events,
+    extra = [],
+    users = [],
+    ontoggle,
+    onopen,
     today,
     timeZone,
     locale,
@@ -16,7 +21,11 @@
   }: {
     month: string;
     weekStart: 'mon' | 'sun';
-    events: OccLike[];
+    events: Entry[];
+    extra?: Dated[];
+    users?: ReadonlyArray<{ id: string; name: string }>;
+    ontoggle?: (i: Dated) => void;
+    onopen?: (i: Dated) => void;
     today: string;
     timeZone: string;
     locale: string;
@@ -27,7 +36,7 @@
 
   const days = $derived(monthGrid(month, weekStart));
   const names = $derived(weekdayNames(locale, weekStart));
-  const sorted = $derived([...events].sort(byStart));
+  const sorted = $derived(withExtra(events, extra, timeZone, users).sort(byStart));
   const MAX = 3;
 </script>
 
@@ -42,7 +51,27 @@
         <div role="gridcell" class="cell" class:other={!d.startsWith(month)} class:today={d === today} data-date={d}>
           <button type="button" class="num" onclick={() => onday(d)}><span data-value>{Number(d.slice(8, 10))}</span></button>
           {#each list.slice(0, MAX) as o (`${o.uid}|${o.startUtc}`)}
-            <button type="button" class="ev" style:border-color={o.color} onclick={() => onselect(o)}><span data-user>{o.displayTitle}</span></button>
+            {#if o.item}
+              {@const it = o.item}
+              <div class="withchip">
+              <CalendarItem
+                compact
+                title={it.title}
+                kind={it.kind}
+                done={it.done}
+                {...it.icon ? { icon: it.icon } : {}}
+                {...it.color ? { color: it.color } : {}}
+                {...it.toggleUrl ? { ontoggle: () => ontoggle?.(it) } : {}}
+                onopen={() => onopen?.(it)}
+              />
+              {#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}
+              </div>
+            {:else}
+              <div class="withchip">
+                <button type="button" class="ev" style:border-color={o.color} onclick={() => onselect(o)}><span data-user>{o.displayTitle}</span></button>
+                {#if o.author}<UserChip id={o.author.id} name={o.author.name} size="sm" />{/if}
+              </div>
+            {/if}
           {/each}
           {#if list.length > MAX}<span class="more">{t('m.calendar.more', '+{n} more', { n: list.length - MAX })}</span>{/if}
         </div>
@@ -60,6 +89,8 @@
   .cell.today .num { font-weight: 700; text-decoration: underline; }
   .num, .ev { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: start; cursor: pointer; }
   .ev { font-size: 0.75rem; border-left: 3px solid; padding-left: 0.25rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .withchip { display: flex; align-items: center; gap: 0.15rem; min-width: 0; }
+  .withchip :global(.chip) { width: 1.1rem; height: 1.1rem; font-size: 0.55rem; }
   .more { font-size: 0.7rem; color: var(--db-muted); }
   button:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 1px; }
 </style>

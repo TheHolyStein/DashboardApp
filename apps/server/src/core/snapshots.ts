@@ -39,6 +39,8 @@ export interface Snapshots extends SnapshotsDep {
   get(moduleId: ModuleId, instanceId: InstanceId | null): StoredSnapshot | undefined;
   /** What an instance shows: its own snapshot, else the module-wide one. */
   forInstance(moduleId: ModuleId, instanceId: InstanceId): StoredSnapshot | undefined;
+  /** Every module-wide row (no instance); feeds full-page subscribers. */
+  moduleWide(): StoredSnapshot[];
   /** Every stored row of a module. */
   ofModule(moduleId: ModuleId): StoredSnapshot[];
   /** Wire format with `stale` computed against `now()`; `offlineSince` while the internet is down (modules that need it). */
@@ -140,6 +142,7 @@ export function createSnapshots(deps: SnapshotsDeps): Snapshots {
     push,
     get,
     forInstance: (moduleId, instanceId) => get(moduleId, instanceId) ?? get(moduleId, null),
+    moduleWide: () => (db.prepare('SELECT * FROM snapshots WHERE instance_id IS NULL').all() as Row[]).map(fromRow),
     ofModule: (moduleId) => (selModule.all(moduleId) as Row[]).map(fromRow),
     toDto,
     needsInternet,

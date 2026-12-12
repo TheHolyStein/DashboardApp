@@ -127,6 +127,21 @@ describe('Icon', () => {
     expect(b.container.querySelector('[data-placeholder]')).toBeTruthy();
   });
 
+  it('draws the shell icons home and more without a provider or when the theme has none; the theme wins when it has one', () => {
+    for (const name of ['home', 'more']) {
+      const a = render(Icon, { props: { name } });
+      expect(a.container.querySelector('[data-placeholder]')).toBeNull();
+      expect(a.container.querySelector('svg path, svg circle')).toBeTruthy();
+      a.unmount();
+      const b = render(Icon, { props: { name }, ...ctx({ 'dash:icons': () => undefined }) });
+      expect(b.container.querySelector('[data-placeholder]')).toBeNull();
+      expect(b.container.querySelector('svg path, svg circle')).toBeTruthy();
+      b.unmount();
+    }
+    const c = render(Icon, { props: { name: 'home' }, ...ctx({ 'dash:icons': () => svg }) });
+    expect(c.container.querySelector('[data-test="x"]')).toBeTruthy();
+  });
+
   it('with a label it is exposed as an image', () => {
     render(Icon, { props: { name: 'clock', label: 'Clock' } });
     expect(screen.getByRole('img', { name: 'Clock' })).toBeTruthy();

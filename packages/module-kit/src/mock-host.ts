@@ -13,6 +13,10 @@ import {
   type ModuleManifest,
   type ModuleRouter,
   type ModuleServer,
+  type QueryAnswer,
+  type QueryArgs,
+  type QueryName,
+  type QueryResult,
   type Notification,
   type RouteOptions,
   type RouteRequest,
@@ -31,6 +35,8 @@ export interface MockHost extends HostServices {
   /** Every `host.log.*` call, so suites can assert no secret reaches the journal. */
   logged: Array<{ level: 'debug' | 'info' | 'warn' | 'error'; msg: string; fields?: object }>;
   requests: Array<{ url: string; opts?: HttpOptions }>;
+  /** Every `host.query` call, in order. */
+  queried: Array<{ name: QueryName; args: unknown; as: string }>;
   respond(match: string | RegExp, response: MockResponse | Error | 'hang'): void;
   /** Rejects every hanging fetch with DashError('upstream', 'aborted'). Call it when aborting a job's signal. */
   abortPending(): void;
@@ -76,7 +82,13 @@ function wrapDb(db: Database.Database): ModuleDb {
 
 const sqliteOf = new WeakMap<object, Database.Database>();
 
-export function createMockHost(manifest: ModuleManifest, opts: { now?: Date; dataDir?: string } = {}): MockHost {
+export function createMockHost(manifest: ModuleManifest, opts: {
+    now?: Date;
+    dataDir?: string;
+    /** Answers for `host.query`; items come back with `source: 'mock'`. A name without a provider answers no items. A throwing provider lists `mock` in `failed`. */
+    providers?: Partial<Record<QueryName, (args: any, as: string) => Promise<unknown[]>>>; // eslint-disable-line @typescript-eslint/no-explicit-any -- args type depends on the query name
+  } = {},
+): MockHost {
   let nowMs = (opts.now ?? new Date('2026-01-01T12:00:00.000Z')).getTime();
   let config: unknown = {};
   let instances: ModuleInstance[] = [];
@@ -91,11 +103,23 @@ export function createMockHost(manifest: ModuleManifest, opts: { now?: Date; dat
   const host: MockHost = {
     moduleId: manifest.id,
     paths: Object.freeze({ dataDir: opts.dataDir ?? '/tmp/dash-mock-data' }),
+    async query<Q extends QueryName>(name: Q, args: QueryArgs<Q>, o: { as: string }): Promise<QueryAnswer<Q>> {
+      host.queried.push({ name, args, as: o.as });
+      const provider = opts.providers?.[name];
+      if (!provider) return { items: [], failed: [] };
+      try {
+        const items = (await provider(args, o.as)) as Array<QueryResult<Q>>;
+        return { items: items.map((i) => ({ ...i, source: 'mock' })), failed: [] };
+      } catch {
+        return { items: [], failed: ['mock'] };
+      }
+    },
     pushed: [],
     published: [],
     notified: [],
     logged: [],
     requests: [],
+    queried: [],
     http: {
       fetch<T = unknown>(url: string, o?: HttpOptions): Promise<HttpResult<T>> {
         host.requests.push(o === undefined ? { url } : { url, opts: o });

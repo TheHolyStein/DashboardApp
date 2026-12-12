@@ -44,6 +44,15 @@ Everything built under plans 01 to 09. Contract version: 5.
 - Documentation: `README.md`, module and theme guides with verified walkthroughs, generated contract reference (`docs/dev/contract.md`, `pnpm gen:contract-docs`), ops guides re-checked against the scripts.
 - `pnpm seed:demo`: demo data (2 users, 500 events, 300 todos, 30 days of samples) for the device baseline.
 
+### Kitchen, full pages and module queries
+- Contract: query catalog (`dated.items`, `shopping.needs`), manifest `provides`/`queries`/`page`, `ModuleServer.answer`, `host.query`, events `query.changed`, `basket.add.request`, `basket.remove.request`, todo list `day`, `PageProps` and `ModuleClient.page`. Contract version stays 5.
+- Shell: full module pages at `?p=<id>` with top-bar buttons, bottom tab bar under 900 px (Home, More); `@dash/ui` gains `ChecklistRow`, `TagChip`/`TagPicker`, `RangePicker`, `UserChip`, `CalendarItem`; `@dash/module-kit/food` (units, ingredient parser, categories, merge).
+- New modules `recipes` (recipes, tags, URL import, weekly meal plan) and `basket` (needs from planned meals plus manual items, per-trip ticks, recipe on/off, By aisle / By recipe).
+- `todo`: day list, sub-items with progress, dated items for the calendar, shopping list handed over to the basket (store mode removed).
+- `calendar`: full page, todos and meals drawn among events, creator chips, kind and user filters, tick todos in place; `#shopping` feeds the basket.
+- End-to-end suite `e2e/kitchen.spec.ts` (desktop and 400 px phone); `pnpm seed:demo` adds recipes, a meal plan and basket items.
+
 ### Known gaps
 - Device-only checks are still open: performance baseline (R4), restore drill, fresh-install and update rehearsals (R6).
 - `pnpm check` does not yet include a bundle-budget script.
+- Recipe import is not covered end to end against a real page: the SSRF guard refuses private addresses, so the e2e test answers the import call in the browser.

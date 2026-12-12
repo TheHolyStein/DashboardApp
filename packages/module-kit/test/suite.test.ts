@@ -10,6 +10,8 @@ const badDir = path.join(import.meta.dirname, 'sample-module', 'bad');
 const CASE_NAMES = [
   'manifest is valid',
   'jobs match manifest',
+  'answers validate against the query result schema',
+  "answers do not leak another user's private items",
   'event handlers are declared',
   'migrations only touch own tables',
   'every route declares a level',
@@ -30,7 +32,7 @@ describe('server contract suite: good sample', () => {
 });
 
 describe('server contract suite: bad sample', () => {
-  test('exposes the eleven cases in order', () => {
+  test('exposes the thirteen cases in order', () => {
     expect(serverContractCases(goodServer, { moduleDir: goodDir }).map((c) => c.name)).toEqual(CASE_NAMES);
   });
 

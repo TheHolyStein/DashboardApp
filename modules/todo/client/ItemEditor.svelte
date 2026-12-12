@@ -18,13 +18,16 @@
     locale: string;
     /** After a 409: the item as it is on the server now. The inputs keep what the user typed. */
     current?: WireItem | null;
+    /** An existing top-level item: its sub-items, and how to add one. */
+    subs?: Array<{ id: string; title: string }>;
+    onaddsub?: (title: string) => void;
     busy: boolean;
     error: string;
     onsave: (v: EditorValues) => void;
     oncancel: () => void;
     ondelete?: () => void;
   };
-  let { item, list, users, t, timeZone, locale, current = null, busy, error, onsave, oncancel, ondelete }: Props = $props();
+  let { item, list, users, t, timeZone, locale, current = null, subs = [], onaddsub, busy, error, onsave, oncancel, ondelete }: Props = $props();
 
   const nameOf = (id: string | null): string => (id === null ? '' : (users.find((u) => u.id === id)?.name ?? ''));
 
@@ -37,7 +40,7 @@
   let qty = $state(initial?.qty ?? '');
   let day = $state(initialDay);
   let assigneeId = $state(initial?.assigneeId ?? '');
-  let visibility = $state<'private' | 'shared'>(initial?.visibility ?? (initialList === 'shopping' || initialList === 'chores' ? 'shared' : 'private'));
+  let visibility = $state<'private' | 'shared'>(initial?.visibility ?? (initialList === 'chores' ? 'shared' : 'private'));
   let repeat = $state(initial?.repeatEvery !== null && initial?.repeatEvery !== undefined);
   let every = $state(initial?.repeatEvery ?? 1);
   let unit = $state<RepeatUnit>(initial?.repeatUnit ?? 'week');
@@ -50,7 +53,7 @@
       title: title.trim(),
       icon,
       note: note.trim() === '' ? null : note,
-      qty: list === 'shopping' && qty.trim() !== '' ? qty : null,
+      qty: qty.trim() === '' ? null : qty,
       assigneeId: assigneeId === '' ? null : assigneeId,
       visibility,
       repeatEvery: list === 'chores' && repeat ? Math.max(1, Math.floor(every)) : null,
@@ -59,6 +62,14 @@
     };
     if (day !== initialDay) values.due = day === '' ? null : day;
     onsave(values);
+  }
+  let addingSub = $state(false);
+  let subTitle = $state('');
+  function addSub(): void {
+    const title = subTitle.trim();
+    if (title === '') return;
+    onaddsub?.(title);
+    subTitle = '';
   }
   const toggleRotation = (id: string): void => {
     rotation = rotation.includes(id) ? rotation.filter((r) => r !== id) : [...rotation, id];
@@ -87,12 +98,7 @@
   <Field label={t('m.todo.note', 'Note')}>
       <textarea data-edit bind:value={note} rows="2" maxlength="2000"></textarea>
   </Field>
-  {#if list === 'shopping'}
-    <Field label={t('m.todo.qty', 'Quantity')}>
-        <input data-edit bind:value={qty} maxlength="40" />
-    </Field>
-  {/if}
-  <Field label={t('m.todo.due', 'Due')} {...(list === 'week' || list === 'month' ? { help: t('m.todo.dueHelp', 'Empty = end of the current period') } : {})}>
+  <Field label={t('m.todo.due', 'Due')} {...(list === 'day' || list === 'week' || list === 'month' ? { help: t('m.todo.dueHelp', 'Empty = end of the current period') } : {})}>
       <span class="inline">
         <input data-edit type="date" bind:value={day} />
         {#if day !== ''}<Button data-edit onclick={() => (day = '')}>{t('m.todo.clearDue', 'Clear')}</Button>{/if}
@@ -106,6 +112,28 @@
         {/each}
       </select>
   </Field>
+  {#if item && item.parentId === null && onaddsub}
+    <fieldset class="subs">
+      <legend>{t('m.todo.subItems', 'Sub-items')}</legend>
+      {#if subs.length > 0}
+        <ul>{#each subs as s (s.id)}<li data-user>{s.title}</li>{/each}</ul>
+      {/if}
+      {#if addingSub}
+        <span class="inline">
+          <input
+            data-edit
+            bind:value={subTitle}
+            maxlength="200"
+            aria-label={t('m.todo.subTitle', 'Sub-item title')}
+            onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSub(); } }}
+          />
+          <Button data-edit onclick={addSub}>{t('m.todo.add', 'Add')}</Button>
+        </span>
+      {:else}
+        <Button data-edit onclick={() => (addingSub = true)}>{t('m.todo.addSub', '+ sub-item')}</Button>
+      {/if}
+    </fieldset>
+  {/if}
   <label class="check">
     <input data-edit type="checkbox" checked={visibility === 'shared'} onchange={(e) => (visibility = e.currentTarget.checked ? 'shared' : 'private')} />
     <span>{t('m.todo.shared', 'Visible to everyone')}</span>
