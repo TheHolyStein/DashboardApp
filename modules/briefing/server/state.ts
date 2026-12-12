@@ -7,6 +7,7 @@ export const MAX_ALERTS = 5;
 export const MAX_PINS = 20;
 export const MAX_EVENTS = 50;
 export const MAX_DUE = 50;
+export const MAX_MEALS = 10;
 const MAX_TITLE = 200;
 
 export interface WeatherState {
@@ -39,19 +40,29 @@ export interface AlertEntry {
   at: string;
 }
 
+/** One `dated.items` answer item, cut down to what the briefing shows. `by` is set only for items made by someone else. */
+export interface DatedLite {
+  kind: string;
+  title: string;
+  start: string;
+  allDay: boolean;
+  done: boolean | null;
+  by?: string;
+}
+
 /**
  * Everything the briefing knows about one user: the LAST summary of each source (never a history), the soonest
- * upcoming event, pins and alerts. `weather` and `system` are household-wide: they are not stored per user but
- * merged in when the briefing is composed.
+ * upcoming event, pins and alerts. `weather` and `system` are household-wide and `dated` is asked for on every
+ * composition (`dated.items`, as the user): none of the three is stored per user, they are merged in when composing.
  */
 export interface UserState {
   calendar?: { date: string; events: AgendaEvent[] };
   upcoming?: { title: string; start: string };
-  todo?: { date: string; overdue: number; due: Array<{ title: string; list: string }> };
   pins: Pin[];
   alerts: AlertEntry[];
   weather?: WeatherState;
   system?: SystemState;
+  dated?: DatedLite[];
 }
 
 export const emptyState = (): UserState => ({ pins: [], alerts: [] });
@@ -61,7 +72,6 @@ export const ownPart = (s: UserState): UserState => {
   const own: UserState = { pins: s.pins, alerts: s.alerts };
   if (s.calendar) own.calendar = s.calendar;
   if (s.upcoming) own.upcoming = s.upcoming;
-  if (s.todo) own.todo = s.todo;
   return own;
 };
 
@@ -93,17 +103,6 @@ export function withUpcoming(s: UserState, p: EventPayload<'calendar.event.upcom
   return { ...s, upcoming: { title: cut(p.title), start: p.start } };
 }
 
-export function withTodos(s: UserState, p: EventPayload<'todo.day.summary'>): UserState {
-  return {
-    ...s,
-    todo: {
-      date: p.date,
-      overdue: Math.max(0, Math.trunc(p.overdue)),
-      due: p.due.slice(0, MAX_DUE).map((d) => ({ title: cut(d.title), list: d.list })),
-    },
-  };
-}
-
 /** Same `sourceKey` replaces the pin; an unparseable date is ignored; at most MAX_PINS, the soonest dates win. */
 export function withPin(s: UserState, p: EventPayload<'pin.request'>, today: string): UserState {
   const date = dateOnly(p.date);
@@ -124,7 +123,7 @@ export function withAlert(s: UserState, p: EventPayload<'notification.created'>)
 const DAY_MS = 24 * 3600 * 1000;
 export const ALERT_WINDOW_MS = DAY_MS;
 
-/** Drops what can no longer show: pins whose date has passed, alerts older than 24 h, summaries of earlier days. */
+/** Drops what can no longer show: pins whose date has passed, alerts older than 24 h, calendar summaries of earlier days. */
 export function prune(s: UserState, now: Date, tz: string): UserState {
   const today = localDate(now, tz);
   const next: UserState = {
@@ -133,7 +132,6 @@ export function prune(s: UserState, now: Date, tz: string): UserState {
     alerts: s.alerts.filter((a) => now.getTime() - Date.parse(a.at) < ALERT_WINDOW_MS),
   };
   if (s.calendar && s.calendar.date < today) delete next.calendar;
-  if (s.todo && s.todo.date < today) delete next.todo;
   if (s.upcoming && Date.parse(s.upcoming.start) <= now.getTime()) delete next.upcoming;
   return next;
 }

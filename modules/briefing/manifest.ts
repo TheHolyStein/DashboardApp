@@ -14,6 +14,9 @@ export type HouseholdAlertKind = 'netOffline' | 'nasDegraded' | 'nasFailed';
 /** `kind` is set for household conditions: `title` is then empty and the client renders `kind` + `vars` through `t()`. */
 export type AlertView = { level: 'warn' | 'critical'; title: string; kind?: HouseholdAlertKind; vars?: { detail?: string } };
 /** `key` is the pin's `sourceKey`: unique per user, so it is the client's list key (titles may repeat). */
+/** `by` is the author's name, present only when someone else made the item. */
+export type DueView = { title: string; by?: string };
+export type MealView = { title: string; by?: string };
 export type PinView = { key: string; title: string };
 
 /** What `compose` returns: the briefing of one user at one moment. Every section may be absent (empty or null). */
@@ -22,7 +25,8 @@ export type Briefing = {
   date: string;
   next: { title: string; start: string; minutesUntil: number } | null;
   eventsToday: number;
-  todos: { due: Array<{ title: string; list: string }>; overdue: number };
+  todos: { due: DueView[]; overdue: number };
+  meals: MealView[];
   weatherHint: WeatherHint | null;
   pins: PinView[];
   alerts: AlertView[];
@@ -40,14 +44,15 @@ export type DayDetail = {
   date: string;
   today: AgendaEvent[];
   tomorrow: AgendaEvent[];
-  todos: { due: Array<{ title: string; list: string }>; overdue: number };
+  todos: { due: DueView[]; overdue: number };
+  meals: MealView[];
   alerts: AlertView[];
 };
 
 export default defineManifest({
   id: 'briefing',
   name: 'Briefing',
-  description: 'Your day in one glance: next event, due todos, weather hint, pins and alerts.',
+  description: 'Your day in one glance: next event, due todos and planned meals, weather hint, pins and alerts.',
   version: '0.1.0',
   icon: 'note',
   scope: 'user',
@@ -58,10 +63,11 @@ export default defineManifest({
   levels: ['view'],
   jobs: [{ name: 'compose', intervalSec: 60, mode: 'whenViewed', per: 'module' }],
   publishes: [],
+  queries: ['dated.items'],
   subscribes: [
     'calendar.day.summary',
     'calendar.event.upcoming',
-    'todo.day.summary',
+    'query.changed',
     'weather.updated',
     'pin.request',
     'notification.created',
