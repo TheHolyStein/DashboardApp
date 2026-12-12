@@ -3,7 +3,8 @@
   import { onMount, untrack } from 'svelte';
   import type { ModuleApi, Translate } from '@dash/contract';
   import { Button, UserChip } from '@dash/ui';
-  import { addDays, dayLabel, isDate, localToday, mondayOf, SLOTS, type PlanEntry, type RecipeCard, type Slot } from './store.svelte.js';
+  import { nutritionTotals, type Totals } from './nutrition.js';
+  import { addDays, fmtNum, dayLabel, isDate, localToday, mondayOf, SLOTS, type PlanEntry, type RecipeCard, type Slot } from './store.svelte.js';
 
   type Props = {
     api: ModuleApi;
@@ -19,7 +20,10 @@
   };
   let { api, t, locale, timeZone, now, users, canEdit, params, navigate }: Props = $props();
 
-  type Form = { id: string | null; recipeId: string; date: string; slot: Slot; servings: number; note: string };
+  type LeftoverRow = { day: string; servings: number };
+  // `leftover` is true when editing a leftover entry itself (it has no leftovers of its own).
+  type Form = { id: string | null; recipeId: string; date: string; slot: Slot; servings: number; note: string; leftover: boolean; leftovers: LeftoverRow[] };
+  const MAX_LEFTOVERS = 3;
 
   const today = untrack(() => localToday(timeZone, now()));
   let monday = $state(mondayOf(untrack(() => (isDate(params['date']) ? (params['date'] as string) : today))));
@@ -29,9 +33,14 @@
   let form = $state<Form | null>(null);
   let error = $state('');
   let busy = $state(false);
+  let confirmId = $state<string | null>(null);
   let seq = 0;
 
   const days = $derived(Array.from({ length: 7 }, (_, i) => addDays(monday, i)));
+  const totals = $derived(nutritionTotals(entries));
+  const groupOf = (e: PlanEntry): string => e.leftoverOf ?? e.id;
+  /** A small stable palette index per cooked meal; its leftovers share it. */
+  const hue = (e: PlanEntry): number => [...groupOf(e)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 6, 0);
   const nameOf = (id: string): string => users.find((u) => u.id === id)?.name ?? '?';
   const SLOT_LABEL: Record<Slot, [string, string]> = {
     breakfast: ['module.recipes.slot.breakfast', 'Breakfast'],
@@ -68,7 +77,7 @@
 
   function openNew(date: string, recipeId = ''): void {
     const recipe = recipes.find((r) => r.id === recipeId);
-    form = { id: null, recipeId, date, slot: 'dinner', servings: recipe?.servings ?? 2, note: '' };
+    form = { id: null, recipeId, date, slot: 'dinner', servings: recipe?.servings ?? 2, note: '', leftover: false, leftovers: [] };
   }
   // A deep link (`plan=new&date=…&recipe=…`) opens the form once.
   $effect(() => {
@@ -114,6 +123,14 @@
     if (r) form.servings = r.servings;
   }
 
+  const leftoverBody = (f: Form): LeftoverRow[] =>
+    f.leftover ? [] : f.leftovers.filter((l) => isDate(l.day)).map((l) => ({ day: l.day, servings: Math.min(50, Math.max(1, Math.round(l.servings) || 1)) }));
+  function addLeftover(): void {
+    if (!form || form.leftovers.length >= MAX_LEFTOVERS) return;
+    const last = form.leftovers[form.leftovers.length - 1]?.day ?? form.date;
+    form.leftovers.push({ day: isDate(last) ? addDays(last, 1) : '', servings: form.servings });
+  }
+
   async function submit(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     if (!form || form.recipeId === '' || busy) return;
@@ -125,9 +142,12 @@
       if (f.id === null) {
         const body: Record<string, unknown> = { recipeId: f.recipeId, date: f.date, slot: f.slot, servings };
         if (f.note.trim() !== '') body['note'] = f.note.trim();
+        if (leftoverBody(f).length > 0) body['leftovers'] = leftoverBody(f);
         await api.post('/plan', body);
       } else {
-        await api.patch(`/plan/${encodeURIComponent(f.id)}`, { date: f.date, slot: f.slot, servings, note: f.note.trim() === '' ? null : f.note.trim() });
+        const body: Record<string, unknown> = { date: f.date, slot: f.slot, servings, note: f.note.trim() === '' ? null : f.note.trim() };
+        if (!f.leftover) body['leftovers'] = leftoverBody(f);
+        await api.patch(`/plan/${encodeURIComponent(f.id)}`, body);
       }
       const when = f.date;
       form = null;
@@ -142,6 +162,12 @@
   }
 
   async function remove(entry: PlanEntry): Promise<void> {
+    // Removing a cooked meal also removes its leftovers: ask once.
+    if ((entry.leftovers?.length ?? 0) > 0 && confirmId !== entry.id) {
+      confirmId = entry.id;
+      return;
+    }
+    confirmId = null;
     try {
       await api.delete(`/plan/${encodeURIComponent(entry.id)}`);
       await load();
@@ -179,6 +205,22 @@
       </label>
       <label>{t('module.recipes.servings', 'Servings')}<input type="number" min="1" max="50" bind:value={form.servings} /></label>
       <label>{t('module.recipes.note', 'Note')}<input bind:value={form.note} maxlength="500" /></label>
+      {#if !form.leftover}
+        <fieldset class="leftovers">
+          <legend>{t('module.recipes.alsoEat', 'Also eat on…')}</legend>
+          {#each form.leftovers as l, i (i)}
+            <div class="row" data-leftover-row>
+              <input type="date" required min={addDays(form.date, 1)} max={addDays(form.date, 7)} bind:value={l.day} aria-label={t('module.recipes.leftoverDay', 'Leftovers day')} />
+              <input type="number" min="1" max="50" bind:value={l.servings} aria-label={t('module.recipes.leftoverServings', 'Leftover servings')} />
+              <button type="button" class="tap" aria-label={t('module.recipes.removeLeftover', 'Remove this day')} onclick={() => form?.leftovers.splice(i, 1)}>×</button>
+            </div>
+          {/each}
+          {#if form.leftovers.length < MAX_LEFTOVERS}
+            <Button onclick={addLeftover} data-add-leftover>{t('module.recipes.addLeftoverDay', 'Add a day')}</Button>
+          {/if}
+          <small>{t('module.recipes.leftoverHint', 'Up to 3 days, within a week after the meal. They add no shopping needs; the meal is bought for all servings.')}</small>
+        </fieldset>
+      {/if}
       <div class="row">
         <Button type="submit" variant="primary" {busy} data-edit>{t('module.recipes.save', 'Save')}</Button>
         <Button onclick={closeForm}>{t('module.recipes.cancel', 'Cancel')}</Button>
@@ -200,24 +242,48 @@
         <h3 data-value>{dayLabel(day, locale, narrow ? 'long' : 'short')}</h3>
         <ul>
           {#each entries.filter((e) => e.date === day) as e (e.id)}
-            <li class="entry" data-entry={e.id}>
+            <li class="entry" class:leftover={!!e.leftoverOf} data-entry={e.id} data-group={groupOf(e)} data-hue={hue(e)} data-leftover={e.leftoverOf ? '' : undefined}>
               <span class="slot">{t(SLOT_LABEL[e.slot][0], SLOT_LABEL[e.slot][1])}</span>
+              {#if e.leftoverOf}<span class="mark" title={t('module.recipes.leftovers', 'Leftovers')} aria-label={t('module.recipes.leftovers', 'Leftovers')}>↺</span>{/if}
               <button type="button" class="title" onclick={() => navigate({ view: 'recipe', id: e.recipeId })} data-user>{e.recipeTitle}</button>
               <span class="meta"><span data-value>×{e.servings}</span> <UserChip id={e.createdBy} name={nameOf(e.createdBy)} size="sm" /></span>
               {#if canEdit}
-                <button type="button" class="tap" data-edit aria-label={t('module.recipes.editMeal', 'Edit meal')} onclick={() => (form = { id: e.id, recipeId: e.recipeId, date: e.date, slot: e.slot, servings: e.servings, note: e.note ?? '' })}>✎</button>
+                <button type="button" class="tap" data-edit aria-label={t('module.recipes.editMeal', 'Edit meal')} onclick={() => (form = { id: e.id, recipeId: e.recipeId, date: e.date, slot: e.slot, servings: e.servings, note: e.note ?? '', leftover: !!e.leftoverOf, leftovers: (e.leftovers ?? []).map((l) => ({ day: l.day, servings: l.servings })) })}>✎</button>
                 <button type="button" class="tap" data-edit aria-label={t('module.recipes.removeMeal', 'Remove meal')} onclick={() => void remove(e)}>×</button>
+                {#if confirmId === e.id}
+                  <span class="confirm" role="alert">{t('module.recipes.removeWithLeftovers', 'This also removes its leftover days.')}
+                    <button type="button" class="tap" data-confirm-remove onclick={() => void remove(e)}>{t('module.recipes.confirmRemove', 'Remove all')}</button>
+                    <button type="button" class="tap" onclick={() => (confirmId = null)}>{t('module.recipes.cancel', 'Cancel')}</button>
+                  </span>
+                {/if}
               {/if}
             </li>
           {/each}
         </ul>
+        {@render totalsLine(totals.days.get(day), 'day')}
         {#if canEdit}
           <button type="button" class="tap add" data-add data-edit aria-label={t('module.recipes.addMeal', 'Add a meal on {day}', { day: dayLabel(day, locale) })} onclick={() => openNew(day)}>+</button>
         {/if}
       </section>
     {/each}
   </div>
+  <div class="week-total" data-week-total>
+    <strong>{t('module.recipes.weekTotal', 'Week total')}</strong>
+    {@render totalsLine(totals.week, 'week')}
+  </div>
 </div>
+
+{#snippet totalsLine(tot: Totals | undefined, scope: string)}
+  {#if tot}
+    <p class="totals" data-totals={scope}>
+      <span data-value>{fmtNum(Math.round(tot.kcal), locale)} {t('module.recipes.kcal', 'kcal')}</span>
+      <span data-value>{t('module.recipes.protein', 'P')} {fmtNum(Math.round(tot.proteinG), locale)} g</span>
+      <span data-value>{t('module.recipes.carbs', 'C')} {fmtNum(Math.round(tot.carbsG), locale)} g</span>
+      <span data-value>{t('module.recipes.fat', 'F')} {fmtNum(Math.round(tot.fatG), locale)} g</span>
+      {#if tot.partial}<span class="partial" data-partial title={t('module.recipes.partialHint', 'A planned meal has no nutrition values.')}>{t('module.recipes.partial', 'partial')}</span>{/if}
+    </p>
+  {/if}
+{/snippet}
 
 <style>
   .planner { display: grid; gap: 0.6rem; }
@@ -241,6 +307,21 @@
   .plan-form label { display: grid; gap: 0.2rem; font-weight: 600; }
   select, input { font: inherit; min-height: 44px; padding: 0.3rem 0.6rem; border-radius: var(--db-radius, 8px); border: var(--db-border, 1px solid #c9ced6); background: var(--db-surface, #fff); color: var(--db-fg, #15181d); }
   .row { display: flex; gap: 0.5rem; }
+  .leftovers { display: grid; gap: 0.4rem; border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); padding: 0.5rem; }
+  .leftovers small { color: var(--db-muted, #4a5260); }
+  .entry { border-inline-start: 4px solid transparent; padding-inline-start: 0.3rem; }
+  .entry[data-hue='0'] { border-inline-start-color: #1d4ed8; }
+  .entry[data-hue='1'] { border-inline-start-color: #b45309; }
+  .entry[data-hue='2'] { border-inline-start-color: #047857; }
+  .entry[data-hue='3'] { border-inline-start-color: #9d174d; }
+  .entry[data-hue='4'] { border-inline-start-color: #6d28d9; }
+  .entry[data-hue='5'] { border-inline-start-color: #0e7490; }
+  .entry.leftover { border-inline-start-style: dashed; }
+  .mark { font-weight: 700; }
+  .confirm { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+  .totals { margin: 0; display: flex; flex-wrap: wrap; gap: 0.2rem 0.5rem; font-size: 0.85em; color: var(--db-muted, #4a5260); }
+  .partial { border: 1px solid currentColor; border-radius: 999px; padding: 0 0.4em; font-size: 0.85em; }
+  .week-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; }
   .err { margin: 0; padding-left: 0.5em; border-left: 3px solid var(--db-crit); }
   @media (pointer: fine) and (min-width: 641px) { .tap { min-width: 2.25rem; min-height: 2.25rem; } .title { min-height: 2.25rem; } }
 </style>

@@ -65,4 +65,9 @@ export const migrations: Migration[] = [
       );
       CREATE INDEX m_recipes_plan_date ON m_recipes_plan (date);`,
   },
+  {
+    id: 2,
+    up: `ALTER TABLE m_recipes_plan ADD COLUMN leftover_of TEXT;
+      CREATE INDEX m_recipes_plan_leftover ON m_recipes_plan (leftover_of);`,
+  },
 ];

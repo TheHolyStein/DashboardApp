@@ -70,6 +70,36 @@ describe('shopping.needs', () => {
   });
 });
 
+describe('leftovers in the answers', () => {
+  const wide = range('2026-12-01T00:00:00Z', '2027-01-01T00:00:00Z');
+  const link = async (leftovers: unknown) => {
+    const { router, host } = await setup();
+    const r = await addRecipe(router); // 2 servings
+    const p = await addPlan(router, { recipeId: r.id, date: '2026-12-14', servings: 2, leftovers });
+    return { router, host, r, p };
+  };
+
+  it('dated.items carries leftovers with a leftover: id and "Leftovers: <title>"', async () => {
+    const { host, p } = await link([{ day: '2026-12-15', servings: 2 }]);
+    const items = await answer('dated.items')({ userId: 'u2', now: NOW }, wide, host);
+    expect(items.map((i) => [String(i.id).split(':')[0], i.title, i.start])).toEqual([
+      ['meal', 'dinner: Pancakes', '2026-12-14T18:00:00.000Z'],
+      ['leftover', 'Leftovers: Pancakes', '2026-12-15T18:00:00.000Z'],
+    ]);
+    expect(items[0]?.id).toBe(`meal:${p.id}`);
+  });
+
+  it('shopping.needs: none for leftovers; the original scales to own + leftover servings', async () => {
+    const { host, p } = await link([{ day: '2026-12-15', servings: 2 }, { day: '2026-12-16', servings: 2 }]);
+    const needs = await answer('shopping.needs')({ userId: 'u2', now: NOW }, wide, host);
+    expect(needs).toHaveLength(3);
+    expect(needs.every((n) => n.groupId === p.id)).toBe(true);
+    expect(needs[0]).toMatchObject({ qty: 600, groupTitle: 'Pancakes (Monday, 6 servings)' });
+    // asking only for the leftover days yields no needs (the cooked meal is not in that range)
+    expect(await answer('shopping.needs')({ userId: 'u2', now: NOW }, range('2026-12-15T00:00:00Z', '2026-12-17T00:00:00Z'), host)).toEqual([]);
+  });
+});
+
 describe('deleting a recipe', () => {
   it('removes its future entries from both answers', async () => {
     const { router, host } = await setup();

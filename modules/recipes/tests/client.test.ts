@@ -346,6 +346,80 @@ describe('planner', () => {
   });
 });
 
+describe('planner leftovers and nutrition', () => {
+  const nut = { kcal: 500, proteinG: 20, carbsG: 60, fatG: 10 };
+  const base = { recipeId: 'r1', recipeTitle: 'Pasta', slot: 'dinner', note: null, createdBy: 'u2', leftovers: [] as unknown[], leftoverOf: null as string | null };
+  const plan = [
+    { ...base, id: 'p1', date: '2026-12-14', servings: 2, nutrition: nut, leftovers: [{ id: 'p2', day: '2026-12-15', slot: 'dinner', servings: 2 }] },
+    { ...base, id: 'p2', date: '2026-12-15', servings: 2, nutrition: nut, leftoverOf: 'p1' },
+    { ...base, id: 'p3', date: '2026-12-16', servings: 1, nutrition: null },
+  ];
+  const mk = (extra: Parameters<typeof fakeApi>[0] = {}) =>
+    fakeApi({ get: (p) => (p === '/plan' ? plan : p === '/tags' ? tags : p === '/recipes' ? [card] : recipe), ...extra });
+  const props = (api: ModuleApi, params: Record<string, string> = {}) => pageProps(api, { params: { view: 'plan', date: '2026-12-14', ...params } });
+  const submit = (root: HTMLElement) => root.querySelector('.plan-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+  test('leftover entries carry the mark and the group of their meal', async () => {
+    const root = show(client.page, props(mk()));
+    await settle();
+    const left = root.querySelector('[data-entry="p2"]')!;
+    expect(left.hasAttribute('data-leftover')).toBe(true);
+    expect(text(left)).toContain('↺');
+    expect(left.getAttribute('data-hue')).toBe(root.querySelector('[data-entry="p1"]')!.getAttribute('data-hue'));
+    expect(root.querySelector('[data-entry="p1"]')!.hasAttribute('data-leftover')).toBe(false);
+  });
+
+  test('day and week totals, partial badge only where a meal lacks nutrition', async () => {
+    const root = show(client.page, props(mk()));
+    await settle();
+    expect(text(root.querySelector('[data-day="2026-12-14"] [data-totals]')!)).toContain('1,000 kcal');
+    expect(root.querySelector('[data-day="2026-12-14"] [data-partial]')).toBeNull();
+    expect(root.querySelector('[data-day="2026-12-16"] [data-partial]')).not.toBeNull();
+    expect(text(root.querySelector('[data-week-total]')!)).toContain('2,000 kcal');
+    expect(root.querySelector('[data-week-total] [data-partial]')).not.toBeNull();
+  });
+
+  test('"Also eat on…" posts the leftover days with the new entry', async () => {
+    const api = mk({ post: () => ({ ...plan[0] }) });
+    const root = show(client.page, props(api, { plan: 'new', date: '2026-12-16', recipe: 'r1' }));
+    await settle();
+    (root.querySelector('[data-add-leftover]') as HTMLElement).click();
+    flushSync();
+    const day = root.querySelector('[data-leftover-row] input[type=date]') as HTMLInputElement;
+    expect(day.value).toBe('2026-12-17');
+    submit(root);
+    await settle();
+    expect(api.post).toHaveBeenCalledWith('/plan', { recipeId: 'r1', date: '2026-12-16', slot: 'dinner', servings: 2, leftovers: [{ day: '2026-12-17', servings: 2 }] });
+  });
+
+  test('editing a meal sends its leftover set; editing a leftover offers none', async () => {
+    const api = mk({ patch: () => ({ ...plan[0] }) });
+    const root = show(client.page, props(api));
+    await settle();
+    (root.querySelector('[data-entry="p1"] button[aria-label="Edit meal"]') as HTMLElement).click();
+    flushSync();
+    expect(root.querySelectorAll('[data-leftover-row]').length).toBe(1);
+    submit(root);
+    await settle();
+    expect(api.patch).toHaveBeenCalledWith('/plan/p1', { date: '2026-12-14', slot: 'dinner', servings: 2, note: null, leftovers: [{ day: '2026-12-15', servings: 2 }] });
+    (root.querySelector('[data-entry="p2"] button[aria-label="Edit meal"]') as HTMLElement).click();
+    flushSync();
+    expect(root.querySelector('.leftovers')).toBeNull();
+  });
+
+  test('removing a meal with leftovers asks first', async () => {
+    const api = mk({ delete: () => undefined });
+    const root = show(client.page, props(api));
+    await settle();
+    (root.querySelector('[data-entry="p1"] button[aria-label="Remove meal"]') as HTMLElement).click();
+    flushSync();
+    expect(api.delete).not.toHaveBeenCalled();
+    (root.querySelector('[data-confirm-remove]') as HTMLElement).click();
+    await settle();
+    expect(api.delete).toHaveBeenCalledWith('/plan/p1');
+  });
+});
+
 describe('identical ingredient lines', () => {
   test('two "salt" lines render; a correction on the second affects only it and survives editing its text', async () => {
     const api = fakeApi({ post: () => ({ ...recipe, id: 'n1' }) });

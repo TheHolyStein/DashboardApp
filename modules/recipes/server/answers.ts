@@ -1,6 +1,6 @@
 import type { HostServices, QueryArgs, QueryCtx, QueryResult } from '@dash/contract';
 import { scale } from '@dash/module-kit/food';
-import { localDateOf, localToUtc, planBetween, SLOT_HOUR, weekdayOf, type PlanEntry } from './plan.js';
+import { cookedServings, localDateOf, localToUtc, planBetween, SLOT_HOUR, weekdayOf, type PlanEntry } from './plan.js';
 
 type User = Awaited<ReturnType<HostServices['users']>>[number];
 
@@ -19,9 +19,10 @@ export async function datedItems(host: HostServices, ctx: QueryCtx, args: QueryA
   const { entries, zone, users } = await entriesFor(host, ctx, args);
   return entries
     .map((e): QueryResult<'dated.items'> => ({
-      id: `meal:${e.id}`,
+      // Leftovers are told apart by the `leftover:` id prefix (the shared DatedItem shape has no spare field).
+      id: `${e.leftoverOf ? 'leftover' : 'meal'}:${e.id}`,
       kind: 'meal',
-      title: `${e.slot}: ${e.recipeTitle}`,
+      title: e.leftoverOf ? `Leftovers: ${e.recipeTitle}` : `${e.slot}: ${e.recipeTitle}`,
       start: new Date(localToUtc(e.date, SLOT_HOUR[e.slot], zone)).toISOString(),
       end: null,
       allDay: true,
@@ -49,9 +50,11 @@ export async function shoppingNeeds(host: HostServices, ctx: QueryCtx, args: Que
   for (const i of db.all<IngredientRow>('SELECT id, recipe_id, qty, qty_max, unit, name, category FROM m_recipes_ingredients ORDER BY recipe_id, pos')) {
     ingredients.set(i.recipe_id, [...(ingredients.get(i.recipe_id) ?? []), i]);
   }
-  return entries.flatMap((e) => {
-    const factor = e.servings / (servingsOf.get(e.recipeId) ?? e.servings);
-    const groupTitle = `${e.recipeTitle} (${weekdayOf(e.date)}, ${e.servings} servings)`;
+  return entries.filter((e) => e.leftoverOf === null).flatMap((e) => {
+    // The meal is cooked once for its own servings plus every leftover serving.
+    const cooked = cookedServings(db, e.id, e.servings);
+    const factor = cooked / (servingsOf.get(e.recipeId) ?? cooked);
+    const groupTitle = `${e.recipeTitle} (${weekdayOf(e.date)}, ${cooked} servings)`;
     return (ingredients.get(e.recipeId) ?? []).map((i) => ({
       key: `${e.id}:${i.id}`,
       name: i.name,

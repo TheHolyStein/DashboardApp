@@ -92,7 +92,7 @@ function createServer() {
         return entry;
       });
       r.patch('/plan/:id', { level: 'edit', body: PlanPatch }, async (req) => {
-        const entry = patchEntry(db, req.params['id'] ?? '', req.body);
+        const entry = patchEntry(db, req.params['id'] ?? '', req.body, host.now());
         await changed(host);
         return entry;
       });

@@ -73,14 +73,28 @@ export const weekdayOf = (date: string): string => WEEKDAYS[new Date(`${date}T00
 
 // ---- plan entries ----
 
+export const MAX_LEFTOVER_DAYS = 3;
+export const LEFTOVER_WINDOW = 7;
+/** "Also eat on <day>": a linked entry; the slot defaults to the original's. */
+export const LeftoverInput = z.object({
+  day: LocalDate,
+  servings: z.number().int().min(1).max(50),
+  slot: z.enum(SLOTS).optional(),
+});
 export const PlanInput = z.object({
   recipeId: z.string().min(1).max(64),
   date: LocalDate,
   slot: z.enum(SLOTS),
   servings: z.number().int().min(1).max(50),
   note: z.string().trim().max(500).nullable().optional(),
+  leftovers: z.array(LeftoverInput).max(MAX_LEFTOVER_DAYS).optional(),
 });
 export const PlanPatch = PlanInput.omit({ recipeId: true }).partial();
+
+/** `date` plus `n` calendar days. */
+export function addLocalDays(date: string, n: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
 export const PlanQuery = z.object({ from: LocalDate, to: LocalDate });
 
 export interface PlanEntry {
@@ -94,54 +108,122 @@ export interface PlanEntry {
   note: string | null;
   createdBy: string;
   createdAt: string;
+  /** Id of the entry this one is the leftovers of; null for a planned meal. */
+  leftoverOf: string | null;
+  /** The linked leftover entries of a planned meal (empty for leftovers themselves). */
+  leftovers: Array<{ id: string; day: string; slot: Slot; servings: number }>;
+  /** The recipe's stated nutrition per serving, if any. */
+  nutrition: Record<string, number> | null;
 }
 
 interface PlanRow {
-  id: string; recipe_id: string; title: string; image_blob: string | null; date: string; slot: Slot; servings: number;
-  note: string | null; created_by: string; created_at: string;
+  id: string; recipe_id: string; title: string; image_blob: string | null; nutrition_json: string | null; date: string; slot: Slot; servings: number;
+  note: string | null; created_by: string; created_at: string; leftover_of: string | null;
 }
 
-const SELECT = `SELECT p.id, p.recipe_id, r.title, r.image_blob, p.date, p.slot, p.servings, p.note, p.created_by, p.created_at
+const SELECT = `SELECT p.id, p.recipe_id, r.title, r.image_blob, r.nutrition_json, p.date, p.slot, p.servings, p.note, p.created_by, p.created_at, p.leftover_of
   FROM m_recipes_plan p JOIN m_recipes_recipes r ON r.id = p.recipe_id AND r.deleted = 0`;
 
-const toEntry = (r: PlanRow): PlanEntry => ({
+function parseNutrition(json: string | null): Record<string, number> | null {
+  if (!json) return null;
+  try {
+    const v = JSON.parse(json) as unknown;
+    return v && typeof v === 'object' ? (v as Record<string, number>) : null;
+  } catch {
+    return null;
+  }
+}
+
+const toEntry = (r: PlanRow, leftovers: PlanEntry['leftovers'] = []): PlanEntry => ({
   id: r.id, recipeId: r.recipe_id, recipeTitle: r.title, imageUrl: imageUrl(r.image_blob), date: r.date, slot: r.slot,
-  servings: r.servings, note: r.note, createdBy: r.created_by, createdAt: r.created_at,
+  servings: r.servings, note: r.note, createdBy: r.created_by, createdAt: r.created_at, leftoverOf: r.leftover_of, leftovers,
+  nutrition: parseNutrition(r.nutrition_json),
 });
+
+/** Leftover entries (any date) grouped by the entry they belong to. */
+function leftoversByOriginal(db: ModuleDb, ids: string[]): Map<string, PlanEntry['leftovers']> {
+  const out = new Map<string, PlanEntry['leftovers']>();
+  if (ids.length === 0) return out;
+  const rows = db.all<{ id: string; leftover_of: string; date: string; slot: Slot; servings: number }>(
+    `SELECT id, leftover_of, date, slot, servings FROM m_recipes_plan WHERE leftover_of IN (${ids.map(() => '?').join(',')}) ORDER BY date, id`, ids);
+  for (const l of rows) out.set(l.leftover_of, [...(out.get(l.leftover_of) ?? []), { id: l.id, day: l.date, slot: l.slot, servings: l.servings }]);
+  return out;
+}
 
 /** Entries of live recipes with `from <= date <= to` (local dates), in day and meal order. */
 export function planBetween(db: ModuleDb, from: string, to: string): PlanEntry[] {
-  return db
-    .all<PlanRow>(`${SELECT} WHERE p.date >= ? AND p.date <= ? ORDER BY p.date, ${SLOT_ORDER}, p.created_at, p.id`, [from, to])
-    .map(toEntry);
+  const rows = db.all<PlanRow>(`${SELECT} WHERE p.date >= ? AND p.date <= ? ORDER BY p.date, ${SLOT_ORDER}, p.created_at, p.id`, [from, to]);
+  const linked = leftoversByOriginal(db, rows.filter((r) => r.leftover_of === null).map((r) => r.id));
+  return rows.map((r) => toEntry(r, linked.get(r.id)));
 }
 
 export function getEntry(db: ModuleDb, id: string): PlanEntry | undefined {
   const r = db.get<PlanRow>(`${SELECT} WHERE p.id = ?`, [id]);
-  return r ? toEntry(r) : undefined;
+  return r ? toEntry(r, leftoversByOriginal(db, [id]).get(id)) : undefined;
+}
+
+/** Total servings eaten from one cooked meal: its own plus every leftover entry. */
+export function cookedServings(db: ModuleDb, id: string, own: number): number {
+  const r = db.get<{ n: number | null }>('SELECT SUM(servings) AS n FROM m_recipes_plan WHERE leftover_of = ?', [id]);
+  return own + (r?.n ?? 0);
+}
+
+function checkLeftovers(date: string, leftovers: Array<z.infer<typeof LeftoverInput>>): void {
+  const seen = new Set<string>();
+  const last = addLocalDays(date, LEFTOVER_WINDOW);
+  for (const l of leftovers) {
+    if (l.day <= date) throw new DashError('invalid', 'leftovers must fall after the planned day');
+    if (l.day > last) throw new DashError('invalid', `leftovers must fall within ${LEFTOVER_WINDOW} days`);
+    if (seen.has(l.day)) throw new DashError('invalid', 'one leftover entry per day');
+    seen.add(l.day);
+  }
+}
+
+function insertLeftovers(db: ModuleDb, orig: { id: string; recipeId: string; slot: Slot }, leftovers: Array<z.infer<typeof LeftoverInput>>, userId: string, now: Date): void {
+  for (const l of leftovers) {
+    db.run('INSERT INTO m_recipes_plan (id, recipe_id, date, slot, servings, note, created_by, created_at, leftover_of) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)', [
+      newId(now), orig.recipeId, l.day, l.slot ?? orig.slot, l.servings, userId, now.toISOString(), orig.id,
+    ]);
+  }
 }
 
 export function addEntry(db: ModuleDb, input: z.infer<typeof PlanInput>, userId: string, now: Date): PlanEntry {
   if (!db.get('SELECT 1 AS x FROM m_recipes_recipes WHERE id = ? AND deleted = 0', [input.recipeId])) {
     throw new DashError('not_found', 'recipe not found');
   }
+  checkLeftovers(input.date, input.leftovers ?? []);
   const id = newId(now);
-  db.run('INSERT INTO m_recipes_plan (id, recipe_id, date, slot, servings, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
-    id, input.recipeId, input.date, input.slot, input.servings, input.note || null, userId, now.toISOString(),
-  ]);
+  db.transaction(() => {
+    db.run('INSERT INTO m_recipes_plan (id, recipe_id, date, slot, servings, note, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+      id, input.recipeId, input.date, input.slot, input.servings, input.note || null, userId, now.toISOString(),
+    ]);
+    insertLeftovers(db, { id, recipeId: input.recipeId, slot: input.slot }, input.leftovers ?? [], userId, now);
+  });
   return getEntry(db, id) as PlanEntry;
 }
 
-export function patchEntry(db: ModuleDb, id: string, patch: z.infer<typeof PlanPatch>): PlanEntry {
+/** Updates an entry. `patch.leftovers` (planned meals only) replaces the whole set of leftover entries; moving a meal keeps them. */
+export function patchEntry(db: ModuleDb, id: string, patch: z.infer<typeof PlanPatch>, now: Date): PlanEntry {
   const cur = getEntry(db, id);
   if (!cur) throw new DashError('not_found', 'plan entry not found');
+  if (patch.leftovers !== undefined && cur.leftoverOf !== null) throw new DashError('invalid', 'leftovers cannot have leftovers');
+  const date = patch.date ?? cur.date;
   const note = patch.note === undefined ? cur.note : patch.note || null;
-  db.run('UPDATE m_recipes_plan SET date = ?, slot = ?, servings = ?, note = ? WHERE id = ?', [
-    patch.date ?? cur.date, patch.slot ?? cur.slot, patch.servings ?? cur.servings, note, id,
-  ]);
+  if (patch.leftovers) checkLeftovers(date, patch.leftovers);
+  db.transaction(() => {
+    db.run('UPDATE m_recipes_plan SET date = ?, slot = ?, servings = ?, note = ? WHERE id = ?', [date, patch.slot ?? cur.slot, patch.servings ?? cur.servings, note, id]);
+    if (patch.leftovers) {
+      db.run('DELETE FROM m_recipes_plan WHERE leftover_of = ?', [id]);
+      insertLeftovers(db, { id, recipeId: cur.recipeId, slot: patch.slot ?? cur.slot }, patch.leftovers, cur.createdBy, now);
+    }
+  });
   return getEntry(db, id) as PlanEntry;
 }
 
+/** Deletes an entry; deleting a planned meal deletes its leftovers too. */
 export function removeEntry(db: ModuleDb, id: string): void {
-  db.run('DELETE FROM m_recipes_plan WHERE id = ?', [id]);
+  db.transaction(() => {
+    db.run('DELETE FROM m_recipes_plan WHERE leftover_of = ?', [id]);
+    db.run('DELETE FROM m_recipes_plan WHERE id = ?', [id]);
+  });
 }
