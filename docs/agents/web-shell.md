@@ -19,7 +19,7 @@ Svelte 5 SPA (runes) that renders the signed-in dashboard: pages of tiles, detai
 | src/lib/stream.svelte.ts | `stream` SSE client store, `createStream(deps)` |
 | src/lib/pages.svelte.ts | `pages` store: list/current/editing, layout save, instance/page mutators |
 | src/lib/offline.svelte.ts | `offline` store: sessionStorage last-known state + restore |
-| src/lib/notifications.svelte.ts | `notifications` store (bell items, toasts), `isSafeAppUrl` |
+| src/lib/notifications.svelte.ts | `notifications` store (bell items, toasts: 6 s auto-dismiss, `pauseToast`/`resumeToast` on hover/focus), `isSafeAppUrl` |
 | src/lib/detail.svelte.ts | `detail` store: `?d=` pane URL state |
 | src/lib/ui-state.svelte.ts | `settingsUi`, `catalogUi`, `settingsArea` (`?s=`), `SETTINGS_SECTIONS` |
 | src/lib/host.ts | tile/detail host helpers: `loadClient`, `baseProps`, `grantLevel`, `lookupIcon`, `userFormat` |
