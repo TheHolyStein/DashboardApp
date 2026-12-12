@@ -1,43 +1,33 @@
 import type { ThemeManifest } from '@dash/contract';
+import { icons } from './icons.js';
+import { strings } from './strings.js';
 
-// Themes may import only @dash/contract, @dash/ui and their own files, so this is a typed
-// object instead of `defineTheme(...)` from @dash/module-kit (which defineTheme only types).
 const theme: ThemeManifest = {
   id: 'middle-earth',
-  name: 'Middle Earth',
-  version: '0.1.0',
-  description: 'TODO: one sentence about the look of Middle Earth.',
-  css: ['tokens.css'],
+  name: 'Middle-earth',
+  version: '1.0.0',
+  description: 'Old map and storybook: pen-hatched peaks, red and black ink on aged vellum by day, silver starlight and a golden glow by night.',
+  css: ['tokens.css', 'base.css'],
   backgrounds: [
-    {
-      id: 'plain',
-      name: 'Plain',
-      component: () => import('./background/Plain.svelte'),
-      staticImage: 'background/plain.webp',
-    },
+    { id: 'shire', name: 'Round doors', component: () => import('./background/Shire.svelte'), staticImage: 'background/shire-day.webp', staticImageNight: 'background/shire-night.webp' },
+    { id: 'mountains', name: 'Misty mountains', component: () => import('./background/Mountains.svelte'), staticImage: 'background/mountains-day.webp', staticImageNight: 'background/mountains-night.webp' },
+    { id: 'map', name: 'Old map', component: () => import('./background/Map.svelte'), staticImage: 'background/map-day.webp', staticImageNight: 'background/map-night.webp' },
   ],
-  clockFaces: [{ id: 'digital', name: 'Digital', component: () => import('./clock/Digital.svelte') }],
-  icons: {},
-  strings: {},
+  clockFaces: [
+    { id: 'ring', name: 'Ring', component: () => import('./clock/Ring.svelte') },
+    { id: 'compass', name: 'Compass', component: () => import('./clock/Compass.svelte') },
+  ],
+  icons,
+  strings,
   chart: {
-    day: {
-      series: ['#1d4ed8', '#b45309', '#047857', '#be123c', '#6d28d9', '#0e7490'],
-      grid: '#d5d9e0',
-      axis: '#4a5160',
-      fill: 0.15,
-      lineWidth: 2,
-      glow: false,
-    },
-    night: {
-      series: ['#7aa2ff', '#fbbf24', '#34d399', '#fb7185', '#a78bfa', '#22d3ee'],
-      grid: '#2a303c',
-      axis: '#a3aab8',
-      fill: 0.2,
-      lineWidth: 2,
-      glow: false,
-    },
+    day: { series: ['#9a2a18', '#2d5a30', '#1f4e79', '#855200', '#6b3a78', '#4d4638'], grid: '#d6c79b', axis: '#5c4a34', fill: 0.14, lineWidth: 1.75, glow: false },
+    night: { series: ['#e2b858', '#b4c6e6', '#7fd09a', '#ff8f86', '#c3a6ee', '#8fd3e6'], grid: '#1f2a4a', axis: '#9fadc8', fill: 0.14, lineWidth: 1.75, glow: true },
   },
-  pane: { durationMs: 250, in: 'db-pane-in', out: 'db-pane-out' },
+  pane: { durationMs: 320, in: 'middle-earth-pane-in', out: 'middle-earth-pane-out' },
+  tiles: {
+    clock: () => import('./tiles/clock.svelte'),
+    weather: () => import('./tiles/weather.svelte'),
+  },
 };
 
 export default theme;
