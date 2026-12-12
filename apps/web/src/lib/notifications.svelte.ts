@@ -9,6 +9,7 @@ type Ev = z.infer<typeof StreamEvent>;
 export const LATEST = 20;
 const TOAST_MS = 6000;
 const MAX_TOASTS = 4;
+export type PauseReason = 'hover' | 'focus';
 
 export interface Toast {
   key: number;
@@ -43,19 +44,29 @@ export function createNotifications(deps: NotificationsDeps) {
   // When each running toast timer fires and how much of its time is left while paused (hover or focus).
   const dueAt = new Map<number, number>(); // eslint-disable-line svelte/prefer-svelte-reactivity -- bookkeeping
   const left = new Map<number, number>(); // eslint-disable-line svelte/prefer-svelte-reactivity -- bookkeeping
+  // Why each paused toast is held: the timer resumes only when neither the mouse nor focus is on it.
+  const holds = new Map<number, Set<PauseReason>>(); // eslint-disable-line svelte/prefer-svelte-reactivity -- bookkeeping
 
-  function dismissToast(key: number): void {
+  function forget(key: number): void {
     const h = timers.get(key);
     if (h !== undefined) deps.clearTimeout(h);
     timers.delete(key);
     dueAt.delete(key);
     left.delete(key);
+    holds.delete(key);
+  }
+
+  function dismissToast(key: number): void {
+    forget(key);
     toasts = toasts.filter((t) => t.key !== key);
   }
 
   function raise(n: Notification): void {
     const key = ++toastKey;
-    toasts = [...toasts, { key, notification: n }].slice(-MAX_TOASTS);
+    const all = [...toasts, { key, notification: n }];
+    // Toasts pushed out by newer ones must not leave timers or pause state behind.
+    for (const old of all.slice(0, -MAX_TOASTS)) forget(old.key);
+    toasts = all.slice(-MAX_TOASTS);
     // Critical ones stay until dismissed; the others fade after a while.
     if (n.level !== 'critical') arm(key, TOAST_MS);
   }
@@ -66,14 +77,22 @@ export function createNotifications(deps: NotificationsDeps) {
   }
 
   /** Hovering or focusing a toast holds its auto-dismiss; `resume` continues with the time that was left. */
-  function pauseToast(key: number): void {
+  function pauseToast(key: number, reason: PauseReason = 'hover'): void {
+    if (!toasts.some((t) => t.key === key)) return;
+    let set = holds.get(key);
+    if (!set) holds.set(key, (set = new Set())); // eslint-disable-line svelte/prefer-svelte-reactivity -- bookkeeping
+    set.add(reason);
     const h = timers.get(key);
     if (h === undefined) return;
     deps.clearTimeout(h);
     timers.delete(key);
     left.set(key, Math.max(1000, (dueAt.get(key) ?? 0) - deps.now().getTime()));
   }
-  function resumeToast(key: number): void {
+  function resumeToast(key: number, reason: PauseReason = 'hover'): void {
+    const set = holds.get(key);
+    set?.delete(reason);
+    if (set && set.size > 0) return;
+    holds.delete(key);
     const ms = left.get(key);
     if (ms === undefined || timers.has(key)) return;
     left.delete(key);

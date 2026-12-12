@@ -111,6 +111,21 @@ describe('notifications store', () => {
     expect([...timers.values()].map((x) => x.ms)).toEqual([4000]);
     [...timers.values()][0]!.fn();
     expect(store.toasts).toHaveLength(0);
+
+    // Hover and focus hold separately: leaving with the mouse keeps a focused toast paused.
+    handlers.forEach((h) => h({ type: 'notification', notification: n('n4') }));
+    const k2 = store.toasts[0]!.key;
+    store.pauseToast(k2, 'hover');
+    store.pauseToast(k2, 'focus');
+    store.resumeToast(k2, 'hover');
+    expect(timers.size).toBe(0);
+    store.resumeToast(k2, 'focus');
+    expect(timers.size).toBe(1);
+
+    // Toasts pushed out by newer ones leave no timer behind.
+    for (const id of ['a', 'b', 'c', 'd', 'e']) handlers.forEach((h) => h({ type: 'notification', notification: n(id) }));
+    expect(store.toasts).toHaveLength(4);
+    expect(timers.size).toBe(4);
   });
 
   it('mark-all-read is optimistic and rolls back on failure', async () => {
