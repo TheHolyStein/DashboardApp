@@ -1,5 +1,5 @@
 <script lang="ts">
-  // What the page shows: kinds (events, todos, meals) and people. Nothing ticked among the people = everybody.
+  // What the page shows: kinds (events, todos, meals) and people. No param = everybody; `none` = nobody.
   import type { Translate } from '@dash/contract';
   import { UserChip } from '@dash/ui';
 
@@ -18,7 +18,7 @@
   }: {
     /** Kinds that are shown. */
     kinds: string[];
-    /** People whose items are shown; empty = everybody. */
+    /** People whose items are shown; empty = everybody, `none` = nobody. */
     selectedUsers: string[];
     users: ReadonlyArray<{ id: string; name: string }>;
     t: Translate;
@@ -27,6 +27,8 @@
   } = $props();
 
   const EXTERNAL = 'external';
+  /** `users` param value for "nobody ticked" (it matches no person id, so every item is filtered out). */
+  const NONE = 'none';
   const everyone = $derived([...users.map((u) => u.id), EXTERNAL]);
   const userOn = (id: string): boolean => selectedUsers.length === 0 || selectedUsers.includes(id);
   function toggleKind(k: string): void {
@@ -35,7 +37,7 @@
   }
   function toggleUser(id: string): void {
     const next = everyone.filter((x) => (x === id ? !userOn(x) : userOn(x)));
-    onchange({ kinds: kinds.length === KINDS.length ? '' : kinds.join(','), users: next.length === everyone.length ? '' : next.join(',') });
+    onchange({ kinds: kinds.length === KINDS.length ? '' : kinds.join(','), users: next.length === everyone.length ? '' : next.length === 0 ? NONE : next.join(',') });
   }
 </script>
 

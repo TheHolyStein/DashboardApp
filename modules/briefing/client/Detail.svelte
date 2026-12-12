@@ -6,7 +6,7 @@
   import type { DetailProps } from '@dash/contract';
   import { Button, Empty, InlineError } from '@dash/ui';
   import type { AgendaEvent, DayDetail, Settings, Snapshot } from '../manifest.js';
-  import { alertKey, alertText, formatClock, formatDay, greetingText, hintText, levelText, listName } from './format.js';
+  import { alertKey, alertText, formatClock, formatDay, greetingText, hintText, levelText } from './format.js';
 
   let { data, isOwner, api, t, locale, timeZone, close }: DetailProps<Snapshot, Settings> = $props();
 
@@ -41,6 +41,7 @@
 
   // Todos and alerts come from the agenda answer when there is one, else from the snapshot.
   const todos = $derived(day?.todos ?? data?.todos ?? { due: [], overdue: 0 });
+  const meals = $derived(day?.meals ?? data?.meals ?? []);
   const alerts = $derived(day?.alerts ?? data?.alerts ?? []);
   const hint = $derived(data?.weatherHint ? hintText(data.weatherHint, t, locale, timeZone) : '');
   // Without the agenda (shared page, failed fetch) the snapshot still knows the next event.
@@ -114,7 +115,7 @@
         {#each todos.due as todo, i (i)}
           <li>
             <span class="title" data-user>{todo.title}</span>
-            <span class="muted">{listName(todo.list, t)}</span>
+            {#if todo.by}<span class="muted">{t('m.briefing.by', 'from {name}', { name: todo.by })}</span>{/if}
           </li>
         {/each}
       </ul>
@@ -122,6 +123,20 @@
       <Empty text={t('m.briefing.noTodos', 'Nothing due today.')} />
     {/if}
   </section>
+
+  {#if meals.length > 0}
+    <section aria-labelledby="briefing-meals">
+      <h4 id="briefing-meals">{t('m.briefing.mealsHeading', 'Meals today')}</h4>
+      <ul class="rows">
+        {#each meals as meal, i (i)}
+          <li>
+            <span class="title" data-user>{meal.title}</span>
+            {#if meal.by}<span class="muted">{t('m.briefing.by', 'from {name}', { name: meal.by })}</span>{/if}
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 
   {#if data && data.pins.length > 0}
     <section aria-labelledby="briefing-pins">

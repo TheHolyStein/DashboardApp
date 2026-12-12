@@ -318,6 +318,12 @@
   {/if}
 
   {#if page}
+    {#if params['users'] === 'none'}
+      <p class="notice" role="status" data-testid="no-people">
+        {t('m.calendar.noPeople', 'No people selected')}
+        <Button onclick={() => setFilter({ kinds: params['kinds'] ?? '', users: '' })}>{t('m.calendar.showEveryone', 'Show everyone')}</Button>
+      </p>
+    {/if}
     <Filters kinds={activeKinds} selectedUsers={activeUsers} users={page.users} {t} onchange={setFilter} />
     {#if store.datedFailed.length > 0}
       <p class="notice" role="status" data-testid="partial">

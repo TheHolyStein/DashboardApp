@@ -9,7 +9,8 @@ export const AISLES = ['produce', 'bakery', 'dairy', 'meat', 'frozen', 'pantry',
 export type Aisle = (typeof AISLES)[number];
 export const aisleOf = (category: string): Aisle => (AISLES as readonly string[]).includes(category) ? (category as Aisle) : 'other';
 
-export type Failure = 'load' | 'save' | 'invalid';
+export type Failure = 'load' | 'save' | 'invalid' | 'pantry';
+type Call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown) => Promise<unknown>;
 
 /**
  * The user's own basket view. The module snapshot is only a change marker (grant-neutral); the page asks `GET /view` for the caller's
@@ -25,6 +26,7 @@ export class BasketStore {
   constructor(
     private readonly getApi: () => ModuleApi,
     private readonly getTimeZone: () => string,
+    private readonly getCall: () => Call = () => () => Promise.reject(new Error('no cross-module call')),
   ) {}
 
   private get api(): ModuleApi {
@@ -108,6 +110,32 @@ export class BasketStore {
     );
   }
 
+  /** "Buy anyway": keeps (or takes back) a row the pantry covers on this trip's list. */
+  setAnyway(row: BasketRow, on: boolean): Promise<boolean> {
+    return this.mutate(
+      () => this.api.post('/anyway', { key: row.key, on }),
+      () => this.patchRow(row.key, { anyway: on, atHome: !on }),
+    );
+  }
+
+  /**
+   * Ticked rows go into the pantry through the pantry's own route (it enforces the pantry grant); only when that
+   * succeeds do the basket's ticks clear. A refusal keeps every tick and says so.
+   */
+  async putTickedIntoPantry(): Promise<boolean> {
+    const bought = (this.view?.rows ?? []).filter((r) => r.done && !r.atHome);
+    if (bought.length === 0) return true;
+    this.failure = null;
+    try {
+      await this.getCall()('POST', '/api/m/pantry/items/bulk', { items: bought.map((r) => ({ name: r.name, qty: r.qty, unit: r.unit })) });
+    } catch (err) {
+      const code = (err as { code?: string } | null)?.code;
+      this.failure = code === 'forbidden' || code === 'not_found' ? 'pantry' : 'save';
+      return false;
+    }
+    return this.mutate(() => this.api.post('/pantry/clear', { keys: bought.map((r) => r.key), tz: this.timeZone }));
+  }
+
   newTrip(): Promise<boolean> {
     return this.mutate(() => this.api.post('/trip/new'));
   }
@@ -117,7 +145,10 @@ export class BasketStore {
   }
 }
 
-export const countOpen = (v: BasketView | null | undefined): number => (v ? v.rows.filter((r) => !r.done).length : 0);
+export const countOpen = (v: BasketView | null | undefined): number => (v ? v.rows.filter((r) => !r.done && !r.atHome).length : 0);
+
+/** Rows ticked off that still need buying (rows the pantry covers never go into the pantry). */
+export const tickedCount = (v: BasketView | null | undefined): number => (v ? v.rows.filter((r) => r.done && !r.atHome).length : 0);
 
 /** "2 kg", "2–3 clove", "" for an unquantified row. */
 export function qtyText(row: { qty: number | null; qtyMax: number | null; unit: string | null }, locale: string): string {

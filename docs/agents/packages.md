@@ -15,7 +15,7 @@ Sections: [contract](#interfaces) (manifest, server, host, events, client) | [mo
 | contract/src/host.ts | HostServices and sub-APIs (http, store, db, secrets, bus, notify) |
 | contract/src/client.ts | ModuleClient, TileProps, DetailProps, SettingsProps, ModuleApi, Translate |
 | contract/src/events.ts | `events` zod catalog, EventName, EventPayload, WeatherCondition, TodoList (day, week, month, deadline, shopping, chores) |
-| contract/src/queries.ts | `queries` catalog (`dated.items`, `shopping.needs`), `DatedItem`, `ShoppingNeed`, QueryName/Args/Result/Ctx/Answer |
+| contract/src/queries.ts | `queries` catalog (`dated.items`, `shopping.needs`, `pantry.stock`), `DatedItem`, `ShoppingNeed`, QueryName/Args/Result/Ctx/Answer |
 | contract/src/errors.ts | ErrorCode, DashError, HTTP_STATUS |
 | contract/src/api.ts | Core REST/SSE DTO zod schemas (User, Me, Page, Instance, Snapshot, Notification, StreamEvent, ErrorDto) |
 | contract/src/secrets.ts | findSecretFields, isHiddenField, hiddenKeys (zod v4 schema walkers) |

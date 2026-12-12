@@ -1,8 +1,8 @@
 # Briefing (`briefing`)
 
-One tile that sums up the user's day: greeting, next event with a countdown, events and todos due today, a one-line weather
+One tile that sums up the user's day: greeting, next event with a countdown, events, todos and planned meals due today, a one-line weather
 hint, pins for today and up to five alerts. The detail pane lists the full agenda for today and tomorrow, all due todos
-and the alerts. The module never calls the network: it only listens to events of other modules and works with any subset
+and the alerts. The module never calls the network: it listens to events of other modules and asks the `dated.items` query and works with any subset
 of them missing (a missing source simply leaves its section out).
 
 ## Settings
@@ -15,15 +15,25 @@ None. The greeting and which date is "today" follow the user's own time zone (`h
 |---|---|---|
 | `calendar.day.summary` | agenda of the day (last summary only) | `userId` |
 | `calendar.event.upcoming` | soonest upcoming event | each of `userIds` |
-| `todo.day.summary` | due todos, overdue count (last summary only) | `userId` |
+| `query.changed` | when it names `dated.items`, every briefing asks again | everyone |
 | `pin.request` | pins for a date; dropped when the date has passed | each of `userIds` |
 | `notification.created` | warn and critical alerts of the last 24 h (max 5) | `userId` |
 | `weather.updated` | weather hint (storm > rain within 12 h > frost > hot > pollen > dry) | everyone (household data, no user in the payload) |
 | `net.connectivity.changed`, `nas.health.changed` | household alerts while offline / degraded / failed | everyone |
 
-Stored per user in `host.store` (`u:<userId>`): the last calendar and todo summary, the soonest upcoming event, at most 20
+Stored per user in `host.store` (`u:<userId>`): the last calendar summary, the soonest upcoming event, at most 20
 pins and 5 alerts. Household state (weather, connectivity, NAS) is one key (`g`). A user's state is deleted when their
 instance is removed, and at start for users without an instance.
+
+## Dated items (todos, meals)
+
+On every composition the module calls `host.query('dated.items', { from, to }, { as: userId })` for each user with a briefing. The
+range runs from the start of the local day 30 days ago to the end of the local day, in the user's zone. The broker answers as
+that user, so a member without a grant for a module gets none of its items. Per kind: open `todo` items of today are the due
+list, open ones of earlier days are the overdue count, `meal` items of today are the meals (at most 10), `event` items are
+added to the calendar agenda. An item made by someone else shows the author's name. A provider that fails or times out only
+leaves its items out; nothing about it is shown. Calendar events still arrive through `calendar.day.summary`
+(the calendar does not provide `dated.items`).
 
 ## Limits
 

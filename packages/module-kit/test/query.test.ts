@@ -65,6 +65,16 @@ describe('query suite cases', () => {
     expect(await failedCases(server, { ...opts, queryPrivacy })).toEqual([]);
   });
 
+  test('privacy case tells pantry items apart by name (no shared "undefined" id)', async () => {
+    const pantry = (name: string) => ({ name, qty: null, unit: null });
+    const pantryManifest = defineManifest({ ...goodManifest, provides: ['pantry.stock'] });
+    const mk = (answer: (u: string) => unknown[]): ModuleServer =>
+      defineServer({ ...goodServer, manifest: pantryManifest, answer: { 'pantry.stock': (ctx) => Promise.resolve(answer(ctx.userId) as ReturnType<typeof pantry>[]) } });
+    const queryPrivacy = { seed: () => Promise.resolve(), owner: 'owner', other: 'other' };
+    expect(await failedCases(mk((u) => [pantry(u === 'owner' ? 'milk' : 'eggs')]), { ...opts, queryPrivacy })).toEqual([]);
+    expect(await failedCases(mk(() => [pantry('milk')]), { ...opts, queryPrivacy })).toEqual(["answers do not leak another user's private items"]);
+  });
+
   test('privacy case fails when the other user receives the owner items', async () => {
     const server = withAnswer(() => [dated('private')]);
     const queryPrivacy = { seed: () => Promise.resolve(), owner: 'owner', other: 'other' };

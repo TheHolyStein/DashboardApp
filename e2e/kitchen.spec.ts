@@ -1,13 +1,8 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { ADMIN, apiAs, expect, expectNoProblems, test } from './fixtures';
 
 // Kitchen and full pages, end to end: recipe -> meal plan -> calendar -> basket -> todo day list, on desktop and on a
 // 400 px phone. The browser runs in UTC (like the server) so "next Monday" is the same day for both.
-const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const FIXTURE = resolve(root, 'modules/recipes/fixtures/import/jsonld-simple.html');
 
 const DAY = 86_400_000;
 const ymd = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
@@ -152,38 +147,17 @@ for (const { label, size } of VIEWPORTS) {
 test.describe('recipe import', () => {
   test.use({ viewport: { width: 1280, height: 900 }, timezoneId: 'UTC' });
 
-  // The server refuses private addresses (SSRF guard), so no local fixture server can be reached through
-  // host.http. The page's import call is answered in the browser with the draft the server's JSON-LD mapper makes
-  // from modules/recipes/fixtures/import/jsonld-simple.html; the editor, save and list are real.
+  // A real server-side import: the e2e server (NODE_ENV=test) may fetch from the fixture site started by the global
+  // setup (DASH_TEST_ALLOW_HOSTS); the SSRF guard is otherwise unchanged. Editor, save and list are real too.
   test('an imported draft opens in the editor and saves', async ({ page, problems }) => {
-    const html = readFileSync(FIXTURE, 'utf8');
-    const ld = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '{}') as {
-      name: string;
-      recipeIngredient: string[];
-      recipeInstructions: Array<{ text: string }>;
-    };
-    let asked = '';
-    await page.route('**/api/m/recipes/import', async (route) => {
-      asked = (route.request().postDataJSON() as { url: string }).url;
-      await route.fulfill({
-        json: {
-          draft: {
-            title: ld.name, servings: 4, prepMin: 10, cookMin: 75, sourceUrl: asked,
-            ingredients: ld.recipeIngredient.map((raw) => ({ raw })),
-            steps: ld.recipeInstructions.map((s) => ({ text: s.text })), tagIds: [],
-          },
-          suggestedTags: ['soup'],
-          warnings: [],
-        },
-      });
-    });
+    const base = process.env['E2E_FIXTURE_URL'];
+    if (!base) throw new Error('E2E_FIXTURE_URL is not set: the global setup did not run');
     await signIn(page, ADMIN);
     await open(page, 'recipes');
     await page.getByRole('button', { name: 'Import from URL' }).click();
-    await page.getByLabel('Recipe address').fill('https://example.org/soup');
+    await page.getByLabel('Recipe address').fill(`${base}/recipes/soup`);
     await page.getByRole('button', { name: 'Import', exact: true }).click();
     await expect(page.getByLabel('Title')).toHaveValue('Simple tomato soup');
-    expect(asked).toBe('https://example.org/soup');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('heading', { name: 'Simple tomato soup' })).toBeVisible();
     await expectNoProblems(problems);

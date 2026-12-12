@@ -32,16 +32,20 @@ Household recipe database (manual entry or import from a URL), tags, weekly meal
 | POST `/import` | edit | `{url}` -> `{draft, suggestedTags, warnings}`; nothing saved |
 | GET/POST `/tags`, PATCH/DELETE `/tags/:id` | view/edit | duplicate name -> 409 |
 | GET `/plan` | view | `?from=&to=` (local dates) |
-| POST `/plan`, PATCH/DELETE `/plan/:id` | edit | `{recipeId, date, slot, servings, note?}` |
+| POST `/plan`, PATCH/DELETE `/plan/:id` | edit | `{recipeId, date, slot, servings, note?, leftovers?: [{day, servings, slot?}]}`; PATCH takes the same minus recipeId, and `leftovers` there replaces the whole set (`[]` clears; omitted keeps; moving a meal keeps them) |
 | GET `/image/:blob` | view | stored WebP (`imp:<hash>` blobs) |
 
 **Import** (`server/import`): `host.http.fetch` (publicUrl rule, SSRF guard; HTML only, size cap) -> one htmlparser2 pass collects JSON-LD blocks, title, og:*, microdata -> `mapRecipe` (name, yield, ISO durations, ingredients, steps incl. HowToSection, nutrition, keywords) -> text cleaned to plain text -> image fetched and re-encoded to one 1600 px WebP blob (failure only adds a warning). Warnings: `invalid-json-ld`, `no-structured-data`, `servings-defaulted`, `image-failed`, `image-blocked`, `parse-error`. Hostile-page caps: depth 8, 200 ingredients, 100 steps, 50 keywords, 20k chars per microdata property. Errors: guard refusal 403 `forbidden`, fetch failure 502 `upstream`, non-HTML or bad URL 422.
+
+**Leftovers**: a planned meal can carry up to 3 linked plan entries (`leftover_of` = original id) on distinct days after the meal and at most 7 days later (else 422); slot defaults to the meal's. Entries expose `leftoverOf`, `leftovers: [{id, day, slot, servings}]` (on the original) and `nutrition` (recipe's per serving). Deleting the original deletes its leftovers; deleting a leftover keeps the original; a leftover cannot take `leftovers`. `dated.items`: leftovers have id `leftover:<planId>` (the flag; DatedItem has no spare field) and title `Leftovers: <title>`; they add no `shopping.needs`, and the original's needs and `groupTitle` scale to own + leftover servings.
+
+**Planner**: "Also eat on…" fieldset in the entry form (max 3 rows); leftover entries show "↺" and share a colour (`data-hue`, dashed bar) with their meal; removing a meal with leftovers asks first. Day and week nutrition totals (`client/nutrition.ts`, pure `nutritionTotals`): per-serving kcal/protein/carbs/fat x servings eaten, leftovers on their eating day; a "partial" badge when a meal lacks any of the four values (treated as 0).
 
 **Ingredient parsing**: `parseIngredient`/`guessCategory`/`scale` from `@dash/module-kit/food`. If a posted ingredient carries qty/qtyMax/unit it is stored as sent; otherwise all structured fields come from `raw`.
 
 **Answers**: `dated.items` = one `kind: 'meal'` per plan entry whose local day (requester zone) overlaps `[from, to)`, start = slot hour in that zone, `createdBy`, `href` to the planner, `toggleUrl: null`. `shopping.needs` = ingredients x `entry.servings / recipe.servings` (null qty stays null, ranges scale both ends), `key = <planId>:<ingredientId>`, `groupId = planId`, `groupTitle`, `groupDate`.
 
-**DB** (`m_recipes_`): `recipes` (+ `version`), `ingredients` (pos, qty, qty_max, unit, name, note, category, raw, section), `steps`, `tags`, `recipe_tags`, `plan` (recipe_id, date, slot, servings, note, created_by).
+**DB** (`m_recipes_`): `recipes` (+ `version`), `ingredients` (pos, qty, qty_max, unit, name, note, category, raw, section), `steps`, `tags`, `recipe_tags`, `plan` (recipe_id, date, slot, servings, note, created_by, `leftover_of` from migration 2).
 
 **i18n**: `module.recipes.*` (see components; all strings through `t`).
 

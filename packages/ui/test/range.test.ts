@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { RangePicker, resolveRange } from '../src/index.js';
+import { RangePicker, resolveRange, validateCustomRange } from '../src/index.js';
 
 describe('resolveRange', () => {
   it('thisWeek in Asia/Kolkata, Monday start', () => {
@@ -10,6 +10,7 @@ describe('resolveRange', () => {
       to: '2026-12-20T18:30:00.000Z',
       fromDate: '2026-12-14',
       toDate: '2026-12-20',
+      valid: true,
     });
   });
   it('today uses the local date, not the UTC date', () => {
@@ -41,7 +42,39 @@ describe('resolveRange', () => {
   });
 });
 
+describe('invalid custom ranges', () => {
+  const now = new Date('2026-12-16T12:00:00Z');
+  it('are marked invalid and fall back to this week', () => {
+    const week = resolveRange('thisWeek', now, 'UTC', 1);
+    for (const custom of [{ from: '2026-12-10', to: '2026-12-01' }, { from: 'nope', to: '2026-12-01' }, { from: '2026-01-01', to: '2027-06-01' }, undefined]) {
+      const r = resolveRange('custom', now, 'UTC', 1, custom);
+      expect(r.valid).toBe(false);
+      expect([r.from, r.to]).toEqual([week.from, week.to]);
+    }
+  });
+  it('valid ranges are marked valid, presets always are', () => {
+    expect(resolveRange('custom', now, 'UTC', 1, { from: '2026-12-01', to: '2026-12-01' }).valid).toBe(true);
+    expect(resolveRange('today', now, 'UTC', 1).valid).toBe(true);
+  });
+  it('validateCustomRange accepts a year and rejects more', () => {
+    expect(validateCustomRange({ from: '2026-01-01', to: '2026-12-31' })).toBe(true);
+    expect(validateCustomRange({ from: '2026-01-01', to: '2027-02-01' })).toBe(false);
+    expect(validateCustomRange({ from: '2026-02-30', to: '2026-03-01' })).toBe(false);
+  });
+});
+
 describe('RangePicker', () => {
+  it('shows an inline error and does not emit when the end is before the start', async () => {
+    const onchange = vi.fn();
+    const { container } = render(RangePicker, { props: { value: 'custom', custom: { from: '2026-12-05', to: '2026-12-06' }, onchange } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    const to = container.querySelector('input[data-to]') as HTMLInputElement;
+    await userEvent.clear(to);
+    await userEvent.type(to, '2026-12-01');
+    expect(screen.getByRole('alert').textContent).toBe('End must be on or after start');
+    expect(onchange).not.toHaveBeenCalledWith('custom', { from: '2026-12-05', to: '2026-12-01' });
+    expect(to.getAttribute('aria-invalid')).toBe('true');
+  });
   it('emits the chosen preset', async () => {
     const onchange = vi.fn();
     render(RangePicker, { props: { value: 'today', onchange } });

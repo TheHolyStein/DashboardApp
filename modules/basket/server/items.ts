@@ -135,16 +135,25 @@ export function setNeedDone(db: ModuleDb, keys: string[], done: boolean, userId:
   });
 }
 
+export const anywayKeys = (db: ModuleDb): string[] => db.all<{ key: string }>('SELECT key FROM m_basket_anyway').map((r) => r.key);
+
+export function setAnyway(db: ModuleDb, key: string, on: boolean): void {
+  if (on) db.run('INSERT OR IGNORE INTO m_basket_anyway (key) VALUES (?)', [key]);
+  else db.run('DELETE FROM m_basket_anyway WHERE key = ?', [key]);
+}
+
 export function setGroupOn(db: ModuleDb, groupId: string, on: boolean): void {
   if (on) db.run('DELETE FROM m_basket_off WHERE group_id = ?', [groupId]);
   else db.run('INSERT OR IGNORE INTO m_basket_off (group_id) VALUES (?)', [groupId]);
 }
 
-/** Drops ticks and switch-offs whose key/group is no longer among the current needs. */
-export function pruneStale(db: ModuleDb, keys: Set<string>, groups: Set<string>): void {
+/** Drops ticks, switch-offs and buy-anyway marks whose key/group is no longer among the current needs. */
+export function pruneStale(db: ModuleDb, keys: Set<string>, groups: Set<string>, rowKeys: Set<string> = keys): void {
   db.transaction(() => {
     for (const r of stateRows(db)) if (!keys.has(r.key)) db.run('DELETE FROM m_basket_state WHERE key = ?', [r.key]);
     for (const g of offGroups(db)) if (!groups.has(g)) db.run('DELETE FROM m_basket_off WHERE group_id = ?', [g]);
+    // "Buy anyway" is keyed by merged row key, not by need key.
+    for (const k of anywayKeys(db)) if (!rowKeys.has(k)) db.run('DELETE FROM m_basket_anyway WHERE key = ?', [k]);
   });
 }
 
@@ -175,6 +184,7 @@ export function setTrip(db: ModuleDb, trip: { preset: string; from: string | nul
     );
     db.run('DELETE FROM m_basket_state');
     db.run('DELETE FROM m_basket_off');
+    db.run('DELETE FROM m_basket_anyway');
   });
 }
 
@@ -185,6 +195,7 @@ export function newTrip(db: ModuleDb, now: Date): void {
     db.run('UPDATE m_basket_trip SET started_at = ? WHERE id = 1', [now.toISOString()]);
     db.run('DELETE FROM m_basket_state');
     db.run('DELETE FROM m_basket_off');
+    db.run('DELETE FROM m_basket_anyway');
     db.run('UPDATE m_basket_items SET deleted = 1 WHERE done = 1 AND deleted = 0');
   });
 }

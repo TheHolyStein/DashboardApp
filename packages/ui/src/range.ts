@@ -8,7 +8,12 @@ export type ResolvedRange = {
   /** Local `YYYY-MM-DD`, inclusive. */
   fromDate: string;
   toDate: string;
+  /** False when a custom range was unusable (end before start, unparsable, longer than `MAX_CUSTOM_DAYS`); the range is then this week. */
+  valid: boolean;
 };
+
+/** The longest custom range, in days (inclusive). */
+export const MAX_CUSTOM_DAYS = 366;
 
 type Ymd = { y: number; m: number; d: number };
 
@@ -49,6 +54,19 @@ function parse(s: string): Ymd | null {
   return m ? { y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) } : null;
 }
 
+const daysOf = ({ y, m, d }: Ymd): number => Date.UTC(y, m - 1, d) / DAY;
+
+/** True when `from`/`to` are real `YYYY-MM-DD` dates, `to` is not before `from` and the span is at most `MAX_CUSTOM_DAYS`. */
+export function validateCustomRange(custom: { from: string; to: string } | undefined): boolean {
+  const f = custom && parse(custom.from);
+  const l = custom && parse(custom.to);
+  if (!f || !l) return false;
+  if (fmt(f) !== custom.from || fmt(l) !== custom.to) return false; // 2026-02-30 rolls over
+  if (new Date(Date.UTC(f.y, f.m - 1, f.d)).getUTCMonth() !== f.m - 1 || new Date(Date.UTC(l.y, l.m - 1, l.d)).getUTCMonth() !== l.m - 1) return false;
+  const span = daysOf(l) - daysOf(f);
+  return span >= 0 && span < MAX_CUSTOM_DAYS;
+}
+
 /** Resolve a preset to a UTC half-open interval plus the inclusive local dates, in the user's time zone. */
 export function resolveRange(
   preset: RangePreset,
@@ -61,6 +79,11 @@ export function resolveRange(
   const today: Ymd = { y: p.year!, m: p.month!, d: p.day! };
   let first = today;
   let last = today;
+  let valid = true;
+  if (preset === 'custom' && !validateCustomRange(custom)) {
+    valid = false;
+    preset = 'thisWeek';
+  }
   if (preset === 'thisWeek' || preset === 'nextWeek') {
     const dow = new Date(Date.UTC(today.y, today.m - 1, today.d)).getUTCDay();
     first = addDays(today, -((dow - weekStart + 7) % 7) + (preset === 'nextWeek' ? 7 : 0));
@@ -69,17 +92,14 @@ export function resolveRange(
     first = { y: today.y, m: today.m, d: 1 };
     last = addDays({ y: today.y, m: today.m + 1, d: 1 }, -1);
   } else if (preset === 'custom') {
-    const f = custom && parse(custom.from);
-    const l = custom && parse(custom.to);
-    if (f && l) {
-      first = f;
-      last = fmt(l) < fmt(f) ? f : l;
-    }
+    first = parse(custom!.from)!;
+    last = parse(custom!.to)!;
   }
   return {
     from: new Date(startOfDay(first, timeZone)).toISOString(),
     to: new Date(startOfDay(addDays(last, 1), timeZone)).toISOString(),
     fromDate: fmt(first),
     toDate: fmt(last),
+    valid,
   };
 }

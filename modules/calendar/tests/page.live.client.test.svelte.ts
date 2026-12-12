@@ -22,7 +22,7 @@ test('a change of the page data reloads the dated items once', async () => {
   const get = vi.fn((path: string) => Promise.resolve(path === '/calendars' ? { calendars: [] } : path === '/dated' ? { items: [], failed: [] } : { events: [] }));
   const api = { get, put: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } as unknown as ModuleApi;
   const props = $state<PageProps>({
-    data: null, updatedAt: null, stale: false, level: 'edit', api, t: identityT, locale: 'en-GB', timeZone: 'Europe/Berlin',
+    data: null, updatedAt: null, stale: false, level: 'edit', api, t: identityT, locale: 'en-GB', timeZone: 'Europe/Berlin', now: () => Date.parse('2026-12-14T09:00:00Z'),
     params: { view: 'week', date: '2026-12-14' }, navigate: vi.fn(), users: [], me: 'anna', call: vi.fn(() => Promise.resolve(undefined)),
   });
   const target = document.body.appendChild(document.createElement('div'));

@@ -5,13 +5,14 @@
   import AddItem from './AddItem.svelte';
   import RecipeStrip from './RecipeStrip.svelte';
   import Rows from './Rows.svelte';
-  import { BasketStore, type BasketSnapshot, type Grouping } from './store.svelte.js';
+  import { BasketStore, tickedCount, type BasketSnapshot, type Grouping } from './store.svelte.js';
 
-  let { data, level, api, t, locale, timeZone, users }: PageProps<BasketSnapshot> = $props();
+  let { data, level, api, t, locale, timeZone, users, call }: PageProps<BasketSnapshot> = $props();
 
-  const store = new BasketStore(() => api, () => timeZone);
+  const store = new BasketStore(() => api, () => timeZone, () => call);
   const view = $derived(store.view);
   const editable = $derived(level === 'edit');
+  const ticked = $derived(tickedCount(view));
 
   let grouping = $state<Grouping>('aisle');
   let confirming = $state(false);
@@ -67,6 +68,9 @@
         {:else}
           <Button onclick={() => void ask(true)} data-edit data-newtrip>{t('module.basket.newTrip', 'New trip')}</Button>
         {/if}
+        {#if ticked > 0 && !confirming}
+          <Button onclick={() => void store.putTickedIntoPantry()} data-edit data-putpantry>{t('module.basket.putPantry', 'Put ticked into pantry ({n})', { n: ticked })}</Button>
+        {/if}
       {/if}
     </div>
   </header>
@@ -74,15 +78,19 @@
   {#if view && view.failed.length > 0}
     <p class="notice" role="status">{t('module.basket.partial', 'Some sources could not be loaded')}</p>
   {/if}
+  {#if view && view.pantryFailed}
+    <p class="notice" role="status">{t('module.basket.pantryFailed', 'The pantry could not be loaded; nothing was taken off for what you have at home.')}</p>
+  {/if}
   {#if store.failure}
     <InlineError
       message={store.failure === 'load'
         ? t('module.basket.loadFailed', 'Could not load the basket.')
         : store.failure === 'invalid'
           ? t('module.basket.invalid', 'That is not allowed.')
-          : t('module.basket.failed', 'Could not save.')}
-      onretry={() => store.retry()}
-    />
+          : store.failure === 'pantry'
+            ? t('module.basket.pantryDenied', 'You cannot change the pantry, so nothing was put there and your ticks stay.')
+            : t('module.basket.failed', 'Could not save.')}
+    </p>
   {/if}
 
   {#if view}
@@ -98,6 +106,7 @@
       {users}
       ontoggle={(row, done) => void store.toggleRow(row, done)}
       onremove={(id) => void store.removeItem(id)}
+      onanyway={(row, on) => void store.setAnyway(row, on)}
     />
   {:else}
     <p class="loading">{t('module.basket.loading', 'Loading')}</p>

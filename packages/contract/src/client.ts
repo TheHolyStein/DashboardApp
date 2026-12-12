@@ -53,6 +53,8 @@ export interface PageProps<D = unknown> {
   t: Translate;
   locale: string;
   timeZone: string;
+  /** The shell's clock in epoch ms (the same clock the shell uses everywhere); use it instead of `Date.now()` so tests can fix it. */
+  now: () => number;
   params: Record<string, string>;
   navigate: (params: Record<string, string>) => void;
   users: ReadonlyArray<{ id: string; name: string }>;

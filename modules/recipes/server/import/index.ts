@@ -49,6 +49,9 @@ export interface ImportResult {
   warnings: string[];
 }
 
+/** Store keys that track images stored by an import, so a sweep can find ones no recipe ever adopted. */
+export const IMPORT_IMAGE_PREFIX = 'import-image:';
+
 /** Fetches `url`, extracts a draft and stores the re-encoded image. Nothing else is persisted. */
 export async function importRecipe(host: HostServices, url: string): Promise<ImportResult> {
   const html = await fetchPage(host, url);
@@ -66,6 +69,7 @@ export async function importRecipe(host: HostServices, url: string): Promise<Imp
   if (imageSrc) {
     try {
       const key = await storeRecipeImage(host, imageSrc);
+      await host.store.set(`${IMPORT_IMAGE_PREFIX}${key}`, host.now().getTime());
       out.imageBlob = key;
       out.imageUrl = `${IMAGE_ROUTE}${key}`;
     } catch (err) {
@@ -74,4 +78,19 @@ export async function importRecipe(host: HostServices, url: string): Promise<Imp
     }
   }
   return { draft: out, suggestedTags: keywords, warnings };
+}
+
+const SWEEP_AFTER_MS = 24 * 3_600_000;
+
+/** Deletes stored import images older than 24 h that no recipe references (a draft that was never saved). */
+export async function sweepImportImages(host: HostServices): Promise<void> {
+  const now = host.now().getTime();
+  for (const trackKey of await host.store.keys(IMPORT_IMAGE_PREFIX)) {
+    const at = await host.store.get<number>(trackKey);
+    if (typeof at === 'number' && now - at < SWEEP_AFTER_MS) continue;
+    const blob = trackKey.slice(IMPORT_IMAGE_PREFIX.length);
+    const used = host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_recipes_recipes WHERE image_blob = ?', [blob]);
+    if (!used?.n) await host.store.blob.delete(blob);
+    await host.store.delete(trackKey);
+  }
 }

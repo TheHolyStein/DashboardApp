@@ -25,6 +25,7 @@ const EMPTY: Snapshot = {
   next: null,
   eventsToday: 0,
   todos: { due: [], overdue: 0 },
+  meals: [],
   weatherHint: null,
   pins: [],
   alerts: [],
@@ -60,6 +61,7 @@ const DAY: DayDetail = {
   ],
   tomorrow: [{ uid: 'c', title: 'Dentist', start: '2026-11-13T09:30:00.000Z', end: '2026-11-13T10:00:00.000Z', allDay: false }],
   todos: fixture.todos,
+  meals: fixture.meals,
   alerts: fixture.alerts,
 };
 
@@ -113,6 +115,7 @@ describe('Tile', () => {
   test('tile shows todos, weather hint, pin and alerts at the default size', () => {
     render(client.Tile, { props: tileProps() });
     expect(screen.getByText('3 events today')).toBeTruthy();
+    expect(screen.getByText('1 meal planned')).toBeTruthy();
     expect(screen.getByText('2 to do, 1 overdue')).toBeTruthy();
     expect(screen.getByText('Rain expected around 10:00 AM')).toBeTruthy();
     expect(screen.getByText('Anna birthday')).toBeTruthy();
@@ -185,6 +188,8 @@ describe('Detail', () => {
     expect(screen.getByText('Team standup')).toBeTruthy();
     expect(screen.getByText('Pay rent')).toBeTruthy();
     expect(screen.getByText('Milk')).toBeTruthy();
+    expect(screen.getByText('dinner: Lentil soup')).toBeTruthy();
+    expect(screen.getAllByText('from Anna')).toHaveLength(2); // the todo and the meal
     expect(screen.getByText('Smoke alarm')).toBeTruthy();
     expect(screen.getByText('Critical')).toBeTruthy();
   });

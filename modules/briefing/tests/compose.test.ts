@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { compose, localDate } from '../server/compose.js';
+import { compose, dayStart, localDate } from '../server/compose.js';
 import { emptyState, type UserState } from '../server/state.js';
 
 const TZ = 'Europe/Berlin';
@@ -25,14 +25,15 @@ function sample(): UserState {
       ],
     },
     upcoming: { title: 'Standup', start: '2026-11-12T08:00:00.000Z' },
-    todo: {
-      date: '2026-11-12',
-      overdue: 1,
-      due: [
-        { title: 'Pay rent', list: 'deadline' },
-        { title: 'Milk', list: 'shopping' },
-      ],
-    },
+    dated: [
+      { kind: 'todo', title: 'Pay rent', start: '2026-11-12T22:59:00.000Z', allDay: true, done: false },
+      { kind: 'todo', title: 'Milk', start: '2026-11-12T09:00:00.000Z', allDay: false, done: false, by: 'Anna' },
+      { kind: 'todo', title: 'Done thing', start: '2026-11-12T09:00:00.000Z', allDay: false, done: true },
+      { kind: 'todo', title: 'Late', start: '2026-11-10T09:00:00.000Z', allDay: false, done: false },
+      { kind: 'todo', title: 'Tomorrow', start: '2026-11-13T09:00:00.000Z', allDay: false, done: false },
+      { kind: 'meal', title: 'dinner: Soup', start: '2026-11-12T17:00:00.000Z', allDay: true, done: null, by: 'Anna' },
+      { kind: 'meal', title: 'dinner: Tomorrow', start: '2026-11-13T17:00:00.000Z', allDay: true, done: null },
+    ],
     pins: [
       { key: 'p1', title: 'Anna birthday', date: '2026-11-12' },
       { key: 'p2', title: 'Tomorrow thing', date: '2026-11-13' },
@@ -62,11 +63,12 @@ describe('compose', () => {
       eventsToday: 4,
       todos: {
         due: [
-          { title: 'Pay rent', list: 'deadline' },
-          { title: 'Milk', list: 'shopping' },
+          { title: 'Pay rent' },
+          { title: 'Milk', by: 'Anna' },
         ],
         overdue: 1,
       },
+      meals: [{ title: 'dinner: Soup', by: 'Anna' }],
       weatherHint: { key: 'rainAt', vars: { at: '2026-11-12T10:00:00.000Z', mm: 1.2 } },
       pins: [{ key: 'p1', title: 'Anna birthday' }],
       alerts: [
@@ -85,6 +87,7 @@ describe('compose', () => {
       next: null,
       eventsToday: 0,
       todos: { due: [], overdue: 0 },
+      meals: [],
       weatherHint: { key: 'rainAt', vars: { at: '2026-11-12T10:00:00.000Z', mm: 1.2 } },
       pins: [],
       alerts: [],
@@ -98,6 +101,7 @@ describe('compose', () => {
       next: null,
       eventsToday: 0,
       todos: { due: [], overdue: 0 },
+      meals: [],
       weatherHint: null,
       pins: [],
       alerts: [],
@@ -177,12 +181,12 @@ describe('compose', () => {
       const state: UserState = {
         ...emptyState(),
         calendar: { date: '2026-11-11', events: [ev('e', 'Yesterday', '2026-11-12T09:00:00.000Z')] },
-        todo: { date: '2026-11-11', overdue: 3, due: [{ title: 'Old', list: 'week' }] },
       };
       const out = compose(state, NOW, TZ);
       expect(out.eventsToday).toBe(0);
       expect(out.next).toBeNull();
       expect(out.todos).toEqual({ due: [], overdue: 0 });
+      expect(out.meals).toEqual([]);
     });
 
     test('next is the soonest of the agenda and the upcoming event, never one that started', () => {
@@ -214,6 +218,25 @@ describe('compose', () => {
     };
     const titles = compose(state, NOW, TZ).alerts.map((a) => a.kind ?? a.title);
     expect(titles).toEqual(['netOffline', 'W5', 'W4', 'W3', 'W2']);
+  });
+
+  test('dated events join the calendar agenda once and an all-day date keeps its day', () => {
+    const state: UserState = {
+      ...emptyState(),
+      calendar: { date: '2026-11-12', events: [ev('e', 'Standup', '2026-11-12T08:00:00.000Z')] },
+      dated: [
+        { kind: 'event', title: 'Standup', start: '2026-11-12T08:00:00.000Z', allDay: false, done: null },
+        { kind: 'event', title: 'Holiday', start: '2026-11-12', allDay: true, done: null },
+      ],
+    };
+    expect(compose(state, NOW, TZ).eventsToday).toBe(2);
+  });
+
+  test('dayStart is the first instant of the local day, also across a DST change', () => {
+    expect(dayStart('2026-11-12', 'Europe/Berlin')).toBe('2026-11-11T23:00:00.000Z');
+    expect(dayStart('2026-10-25', 'Europe/Berlin')).toBe('2026-10-24T22:00:00.000Z');
+    expect(dayStart('2026-10-26', 'Europe/Berlin')).toBe('2026-10-25T23:00:00.000Z');
+    expect(dayStart('2026-11-12', 'Mars/Base')).toBe('2026-11-12T00:00:00.000Z');
   });
 
   test('localDate follows the time zone and survives an unknown one', () => {
