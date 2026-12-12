@@ -4,6 +4,16 @@ All notable changes. The format follows Keep a Changelog; versions follow semver
 
 ## [Unreleased]
 
+### Kitchen follow-ups
+- Pantry module: household stock with the `pantry.stock` query.
+- Basket subtracts pantry stock, offers "Buy anyway", and puts ticked items into the pantry.
+- Recipes: leftovers and planned nutrition totals in the planner.
+- German UI locale, loaded on demand for `de*` users.
+- Briefing lists todos and meals of the day from the `dated.items` query.
+- Deferred fixes: recipe import cleans up its image on failure and has a node budget; calendar shows a hint when the people filter hides everything; range picker error uses declared tokens; stocks price alerts can be deleted; the planner takes its clock from `PageProps.now`.
+- Performance tooling: `tools/perf/` (proxy baseline script, load test, process sampler, bundle sizes) and `docs/ops/release-checklist.md`.
+
+### Base build
 Everything built under plans 01 to 09. Contract version: 5.
 
 ### Foundations (plan 01)
