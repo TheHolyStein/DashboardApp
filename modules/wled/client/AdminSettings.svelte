@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ModuleApi, Translate } from '@dash/contract';
-  import { Button } from '@dash/ui';
+  import { Button, InlineError } from '@dash/ui';
 
   // Admin help for adding boards: ask the network helper which WLED boards answer on the LAN.
   // The addresses themselves are entered in the module's configuration (Settings > Modules).
@@ -32,7 +32,7 @@
   <h3>{t('m.wled.addBoards', 'Add boards')}</h3>
   <p>{t('m.wled.addHelp', 'Boards, groups and scenes are set up in the module configuration under Settings, Modules. Enter each board by its address.')}</p>
   <Button {busy} onclick={() => void search()}>{t('m.wled.discover', 'Search the network')}</Button>
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if error}<InlineError message={error} onretry={search} />{/if}
   {#if unavailable}
     <p role="status">{t('m.wled.noScanner', 'The network scanner is not available here. Enter the address by hand.')}</p>
   {:else if found && found.length === 0}

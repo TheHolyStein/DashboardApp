@@ -1,16 +1,18 @@
 <script lang="ts">
   // Full picture (or the quote), credit, a link to the source and the last 30 items. View-only: no edit controls.
   import type { DetailProps } from '@dash/contract';
-  import { Button } from '@dash/ui';
+  import { Button, InlineError, formatDateTime } from '@dash/ui';
   import type { Settings, Snapshot } from '../manifest.js';
 
   let { data, api, t, locale, close }: DetailProps<Snapshot, Settings> = $props();
 
   let history = $state.raw<Snapshot[]>([]);
   let failed = $state(false);
+  let attempt = $state(0);
 
   const kind = $derived(data?.kind);
   $effect(() => {
+    void attempt;
     if (!kind) return;
     let live = true;
     api.get<Snapshot[]>('/history', { kind }).then(
@@ -30,7 +32,7 @@
 
   const safeLink = (u: string): boolean => /^https:\/\//.test(u);
   // Calendar days, not instants: formatted in UTC on purpose.
-  const day = (iso: string): string => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
+  const day = (iso: string): string => formatDateTime(`${iso}T00:00:00Z`, { locale, timeZone: 'UTC', style: 'date' });
 </script>
 
 <section class="detail">
@@ -68,7 +70,7 @@
       {/each}
     </ul>
   {:else if failed}
-    <p role="alert">{t('m.daily.historyFailed', 'Could not load the history.')}</p>
+    <InlineError message={t('m.daily.historyFailed', 'Could not load the history.')} onretry={() => void attempt++} />
   {/if}
   <Button onclick={() => close()}>{t('m.daily.close', 'Close')}</Button>
 </section>

@@ -2,7 +2,7 @@
   // Pings tile. At the minimum size only the summary shows ("3 of 4 up"); from two rows up every target gets a line.
   // Nothing here is interactive: the shell's tile frame opens the detail pane.
   import type { TileProps } from '@dash/contract';
-  import { Icon } from '@dash/ui';
+  import { Empty, Icon } from '@dash/ui';
   import type { Settings, Snapshot } from '../manifest.js';
   import { stateLabel } from './stateLabel.js';
 
@@ -17,9 +17,9 @@
 
 <div class="pings" class:stale>
   {#if !data}
-    <p class="muted">{t('m.pings.loading', 'Loading')}</p>
+    <Empty text={t('m.pings.loading', 'Loading')} />
   {:else if targets.length === 0}
-    <p class="muted">{t('m.pings.empty', 'No targets to check')}</p>
+    <Empty text={t('m.pings.empty', 'No targets to check')} />
   {:else}
     <p class="summary" class:bad={downCount > 0}>
       <Icon name={downCount > 0 ? 'warn' : 'ok'} size={20} />

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUpdater, type ContainerLike, type RegistrationLike, type WorkerLike } from '../../src/lib/update.svelte.js';
@@ -78,6 +78,14 @@ describe('offline banner', () => {
   it('offline banner appears when stream status is offline', () => {
     render(Banners, { props: { status: 'offline', update: { available: false, apply: () => {} } } });
     expect(screen.getByText('Offline — showing last data')).toBeTruthy();
+  });
+
+  it('shows the last-synced time in the given zone and Retry calls retry', async () => {
+    const retry = vi.fn();
+    render(Banners, { props: { status: 'offline', syncedAt: Date.UTC(2026, 10, 17, 10, 0), retry, update: { available: false, apply: () => {} } } });
+    expect(screen.getByRole('status').textContent).toMatch(/Offline — showing data from/);
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 
   it('no banner while live', () => {

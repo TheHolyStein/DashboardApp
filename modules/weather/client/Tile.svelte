@@ -3,6 +3,7 @@
   // place, the day's range, the rain outlook, the worst pollen and the air quality band.
   // Nothing in the tile is interactive: the shell's tile frame opens the detail pane.
   import type { TileProps } from '@dash/contract';
+  import { Empty } from '@dash/ui';
   import type { Settings, Snapshot } from '../manifest.js';
   import ConditionIcon from './ConditionIcon.svelte';
   import { bandLabel, conditionLabel, formatClock, formatPrecip, formatTemp, levelLabel, pollenLabel } from './format.js';
@@ -20,9 +21,7 @@
 
 <div class="wx" class:stale>
   {#if needsSetup}
-    <p class="hint">
-      {level === 'edit' && isOwner ? t('m.weather.setup', 'Open settings to set up') : t('m.weather.notSetUp', 'Not set up yet')}
-    </p>
+    <Empty text={level === 'edit' && isOwner ? t('m.weather.setup', 'Open settings to set up') : t('m.weather.notSetUp', 'Not set up yet')} />
   {:else if f}
     <div class="main">
       <span class="glyph"><ConditionIcon condition={f.now.condition} label={conditionLabel(t, f.now.condition)} /></span>
@@ -57,7 +56,7 @@
       </p>
     {/if}
   {:else}
-    <p class="hint">{t('m.weather.loading', 'Loading')}</p>
+    <Empty text={t('m.weather.loading', 'Loading')} />
   {/if}
 </div>
 
@@ -112,8 +111,5 @@
     border-radius: var(--db-radius, 999px);
     background: var(--db-surface-2, transparent);
     color: var(--db-fg);
-  }
-  .hint {
-    color: var(--db-muted);
   }
 </style>

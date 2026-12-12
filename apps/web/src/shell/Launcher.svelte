@@ -165,6 +165,7 @@
     border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px);
   }
   .icon { position: relative; }
+  @media (pointer: coarse) { .icon, .menu button { min-height: 44px; } .icon { min-width: 44px; } }
   .dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--db-focus, #1f5fd1); }
   .menu {
     position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(20rem, calc(100vw - 1rem)); margin: 0; padding: 0.25rem;

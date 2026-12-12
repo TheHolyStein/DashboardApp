@@ -38,6 +38,9 @@ function createServer() {
     setup(host) {
       pusher = createSnapshotPusher(host);
     },
+    // Cross-module query answers (keys must be in manifest `provides`; apply visibility rules for ctx.userId):
+    // answer: { 'dated.items': async (ctx, args, host) => [] },
+    // Bus handlers (keys must be in manifest `subscribes`): on: { 'time.minute': async (payload, host) => {} },
     // teardown(host) { ... },   // optional: runs on shutdown before the database closes
     routes(r, host) {
       const snapshot = (): { value: number; label: string } => {

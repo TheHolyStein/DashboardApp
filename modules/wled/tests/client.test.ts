@@ -103,7 +103,7 @@ describe('Tile', () => {
     button(el, 'Living room').click();
     await settle();
     expect(button(el, 'Living room').getAttribute('aria-pressed')).toBe('mixed');
-    expect(el.querySelector('[role="alert"]')?.textContent).toBe('Could not reach every light.');
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Could not reach every light.');
   });
 
   it('offline board control disabled', () => {

@@ -2,6 +2,7 @@
   // Moon detail: the phase, rise and set and the next full and new moon come from the snapshot. The month of phases
   // and the tide curve come from GET /detail (instance-scoped, view level, nothing stored by the viewer).
   import type { DetailProps } from '@dash/contract';
+  import { Empty, InlineError } from '@dash/ui';
   import type { DetailData, Snapshot } from '../manifest.js';
   import MoonDisc from './MoonDisc.svelte';
   import { formatDateTime, formatDay, formatHeight, formatPercent, formatTime, phaseLabel, tideKindLabel } from './labels.js';
@@ -10,10 +11,12 @@
 
   let detail = $state.raw<DetailData | undefined>();
   let failed = $state(false);
+  let attempt = $state(0);
 
   // Reload when a fresh snapshot arrives. A rejected promise is not caught by a boundary: handle it here.
   $effect(() => {
     void updatedAt;
+    void attempt;
     let live = true;
     api.get<DetailData>('/detail').then(
       (d) => {
@@ -94,9 +97,9 @@
   {/if}
 
   {#if failed}
-    <p role="alert">{t('m.moon.failed', 'Could not load the month and the tides.')}</p>
+    <InlineError message={t('m.moon.failed', 'Could not load the month and the tides.')} onretry={() => { attempt++; }} />
   {:else if !detail}
-    <p class="muted">{t('m.moon.loading', 'Loading')}</p>
+    <Empty text={t('m.moon.loading', 'Loading')} />
   {:else}
     <h3>{monthTitle}</h3>
     <div class="month" role="table" aria-label={monthTitle}>

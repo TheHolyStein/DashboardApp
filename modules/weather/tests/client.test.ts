@@ -168,7 +168,7 @@ describe('Detail', () => {
   it('shows the current conditions without the route, and an error line when it fails', async () => {
     const el = render(client.Detail, detailProps(rejectingApi));
     await settle();
-    expect(el.querySelector('[role="alert"]')?.textContent).toBe('Could not load the forecast details.');
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Could not load the forecast details.');
     expect(el.textContent).toContain('20°C');
     expect(el.querySelector('.days')).toBeNull();
   });
@@ -231,12 +231,12 @@ describe('Settings', () => {
     submit();
     await settle();
     expect(get).not.toHaveBeenCalled();
-    expect(el.querySelector('[role="alert"]')?.textContent).toBe('Type at least two letters.');
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Type at least two letters.');
     input.value = 'Berlin';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     submit();
     await settle();
-    expect(el.querySelector('[role="alert"]')?.textContent).toBe('The place search is not available right now.');
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('The place search is not available right now.');
   });
 
   it('goes back to the home location and toggles what is shown', () => {

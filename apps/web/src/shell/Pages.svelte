@@ -4,7 +4,8 @@
   import type { GridFactory, IntersectionCallback as IOCallback, IntersectionLike as IO, MediaQueryLike as MQ, MediaFactory, ObserverFactory, ModuleRegistry } from '../lib/grid.js';
   import { t } from '../lib/i18n.js';
   import { pages } from '../lib/pages.svelte.js';
-  import { PANEL_ID } from '../lib/ui-state.svelte.js';
+  import { catalogUi, PANEL_ID } from '../lib/ui-state.svelte.js';
+  import { session } from '../lib/session.svelte.js';
   import { stream } from '../lib/stream.svelte.js';
   import Grid from './Grid.svelte';
   import MobileStack from './MobileStack.svelte';
@@ -33,6 +34,7 @@
 
   const mq = untrack(() => matchMedia('(min-width: 900px)'));
   let wide = $state(mq.matches); // synchronous, so desktop never flashes the stack
+  const canEdit = $derived(!!pages.current && pages.current.ownerId === session.me?.id);
   let container = $state<HTMLElement | null>(null);
 
   onMount(() => {
@@ -81,7 +83,19 @@
     {#key pages.current.id}
       <div class="page" role="tabpanel" id={PANEL_ID} aria-labelledby="tab-{pages.current.id}">
         {#if pages.current.instances.length === 0}
-          <p class="state">{t('pages.empty', 'This page is empty.')}</p>
+          <div class="state empty" data-empty-state>
+            <p>{t('pages.empty', 'This page is empty.')}</p>
+            {#if canEdit && !pages.editing}
+              <button
+                type="button"
+                data-edit
+                onclick={() => {
+                  pages.setEditing(true);
+                  catalogUi.open = true;
+                }}>{t('pages.addModule', 'Add module')}</button
+              >
+            {/if}
+          </div>
         {:else if wide}
           <Grid page={pages.current} {modules} {gridFactory} />
         {:else}
@@ -96,6 +110,7 @@
   .pages { padding: var(--db-gap, 8px) 0; }
   /* On its own surface: the theme's scene is behind it. */
   .state { padding: 1rem; color: var(--db-fg, #15181d); background: var(--db-surface, #fff); border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); }
+  .empty p { margin: 0 0 0.75rem; }
   .page { animation: page-in 150ms ease-out; }
   button {
     font: inherit; padding: 0.5rem 1rem; color: var(--db-fg, #15181d); background: var(--db-surface, #fff);

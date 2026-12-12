@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Translate } from '@dash/contract';
-  import { ChecklistRow, UserChip } from '@dash/ui';
+  import { Button, ChecklistRow, Empty, UserChip } from '@dash/ui';
   import type { BasketGroup, BasketRow } from '../server/snapshot.js';
   import { AISLES, aisleOf, qtyText, type Grouping } from './store.svelte.js';
 
@@ -72,7 +72,7 @@
       </button>
     {/if}
     {#if editable && r.manualId && r.sources.length === 0}
-      <button type="button" class="rm" aria-label={t('module.basket.remove', 'Remove {name}', { name: r.name })} onclick={() => onremove(r.manualId!)}>×</button>
+      <Button size="icon" aria-label={t('module.basket.remove', 'Remove {name}', { name: r.name })} onclick={() => onremove(r.manualId!)}>×</Button>
     {/if}
   </ChecklistRow>
 {/snippet}
@@ -106,7 +106,7 @@
 {/if}
 
 {#if rows.length === 0}
-  <p class="empty">{t('module.basket.empty', 'Nothing to buy')}</p>
+  <Empty text={t('module.basket.empty', 'Nothing to buy')} />
 {/if}
 
 {#if done.length > 0}
@@ -129,9 +129,7 @@
 <style>
   ul { list-style: none; margin: 0; padding: 0; }
   h3 { margin: 0.8rem 0 0.2rem; font-size: 0.95em; text-transform: none; }
-  .empty { color: var(--db-muted, #4a5260); padding: 1rem; text-align: center; }
   .fold { font: inherit; font-weight: 600; background: transparent; border: 0; color: var(--db-fg, #15181d); cursor: pointer; min-height: 44px; padding: 0; }
-  .rm { font: inherit; min-width: 44px; min-height: 44px; background: transparent; border: 0; color: var(--db-muted, #4a5260); cursor: pointer; }
   .anyway { font: inherit; font-size: 0.9em; min-height: 44px; padding: 0 0.7rem; background: transparent; color: var(--db-fg, #15181d); border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); cursor: pointer; }
-  .fold:focus-visible, .rm:focus-visible, .anyway:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
+  .fold:focus-visible, .anyway:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
 </style>

@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "typecheck:svelte": "node ../../tools/svelte-check.ts ."
   },
   "dependencies": {
     "@dash/contract": "workspace:*",

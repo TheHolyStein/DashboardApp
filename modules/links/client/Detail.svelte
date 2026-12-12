@@ -2,6 +2,7 @@
   // Detail pane: the same grid, larger, with a search over labels and addresses. Viewing only; no edit controls here.
   import type { DetailProps } from '@dash/contract';
   import type { Settings } from '../manifest.js';
+  import { Empty } from '@dash/ui';
   import LinkGrid from './LinkGrid.svelte';
 
   let { settings, t }: DetailProps<unknown, Settings> = $props();
@@ -23,9 +24,9 @@
     <input type="search" bind:value={query} maxlength="80" autocomplete="off" />
   </label>
   {#if all.length === 0}
-    <p>{t('m.links.none', 'No links yet.')}</p>
+    <Empty text={t('m.links.none', 'No links yet.')} />
   {:else if shown.length === 0}
-    <p>{t('m.links.noMatch', 'No links match.')}</p>
+    <Empty text={t('m.links.noMatch', 'No links match.')} />
   {:else}
     <LinkGrid links={shown} layout="grid" large />
   {/if}
@@ -49,12 +50,5 @@
     color: inherit;
     background: transparent;
     max-width: 24rem;
-  }
-  input:focus-visible {
-    outline: 2px solid var(--db-focus, #1d4ed8);
-    outline-offset: 2px;
-  }
-  p {
-    margin: 0;
   }
 </style>

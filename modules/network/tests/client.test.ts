@@ -157,7 +157,7 @@ describe('Detail', () => {
   it('shows error lines when the routes fail', async () => {
     const el = render(client.Detail, detailProps(noApi));
     await settle();
-    const alerts = [...el.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
+    const alerts = [...el.querySelectorAll('[role="alert"] .msg')].map((a) => a.textContent);
     expect(alerts).toContain('Could not load the history.');
     expect(alerts).toContain('Could not load the device list.');
   });

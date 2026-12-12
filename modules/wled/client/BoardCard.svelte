@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ModuleApi, Translate } from '@dash/contract';
-  import { Button, Icon } from '@dash/ui';
+  import { Button, Empty, Icon, InlineError } from '@dash/ui';
   import type { Patch } from '../manifest.js';
   import { pressedOf, statusOf, type Target } from './model.js';
   import BrightnessSlider from './BrightnessSlider.svelte';
@@ -62,11 +62,11 @@
         <EffectPicker boardId={target.id} current={fx} {api} {t} disabled={!controls} onpick={(f) => onapply(target, { fx: f })} />
         <section class="presets" aria-label={t('m.wled.boardPresets', 'Board presets')}>
           {#if presetsFailed}
-            <p role="alert">{t('m.wled.presetsFailed', 'Could not load the presets.')}</p>
+            <InlineError message={t('m.wled.presetsFailed', 'Could not load the presets.')} />
           {:else if presets === null}
-            <p role="status">{t('m.wled.loading', 'Loading')}</p>
+            <Empty text={t('m.wled.loading', 'Loading')} />
           {:else if presets.length === 0}
-            <p>{t('m.wled.noPresets', 'This board has no presets saved.')}</p>
+            <Empty text={t('m.wled.noPresets', 'This board has no presets saved.')} />
           {:else}
             <ul>
               {#each presets as p (p.id)}

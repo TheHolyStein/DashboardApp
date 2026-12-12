@@ -21,6 +21,7 @@ export class BasketStore {
   view = $state<BasketView | null>(null);
   failure = $state<Failure | null>(null);
   private seq = 0;
+  private last: { call: () => Promise<unknown>; optimistic: (() => void) | undefined } | null = null;
 
   constructor(
     private readonly getApi: () => ModuleApi,
@@ -51,6 +52,7 @@ export class BasketStore {
 
   /** Resolves true when the server accepted the change. */
   private async mutate(call: () => Promise<unknown>, optimistic?: () => void): Promise<boolean> {
+    this.last = { call, optimistic };
     this.failure = null;
     this.seq++; // an older refresh still in flight must not overwrite the optimistic change
     optimistic?.();
@@ -63,6 +65,16 @@ export class BasketStore {
     }
     await this.refresh(); // on failure too: drops the optimistic change
     return ok;
+  }
+
+  /** Runs the failed action again: a failed load loads again, a failed change is sent again. */
+  async retry(): Promise<void> {
+    if (this.failure === 'load' || !this.last) {
+      this.failure = null;
+      await this.refresh();
+      return;
+    }
+    await this.mutate(this.last.call, this.last.optimistic);
   }
 
   toggleRow(row: BasketRow, done: boolean): Promise<boolean> {

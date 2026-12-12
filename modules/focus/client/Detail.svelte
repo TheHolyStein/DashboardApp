@@ -3,7 +3,7 @@
   // Controls carry data-edit and are not rendered at level view or on a shared page (isOwner false). The chart
   // and the controls call caller-scoped routes, so they are not used on a shared page at all.
   import { onMount, untrack } from 'svelte';
-  import { Button, Chart, serial } from '@dash/ui';
+  import { Button, Chart, ConfirmButton, InlineError, serial } from '@dash/ui';
   import type { DetailProps } from '@dash/contract';
   import type { Settings, Snapshot, Stats } from '../manifest.js';
   import Ring from './Ring.svelte';
@@ -31,12 +31,14 @@
 
   let busy = $state(false);
   let failed = $state(false);
+  let lastType = 'start';
   let loadFailed = $state(false);
   let stats = $state.raw<Stats | undefined>(undefined);
 
   const send = serial(async (type: string): Promise<void> => {
     busy = true;
     failed = false;
+    lastType = type;
     try {
       held = accept(held, await api.post<Snapshot>('/action', { type }));
     } catch {
@@ -98,10 +100,10 @@
       {/if}
       {#if held.phase !== 'idle'}
         <Button data-edit busy={busy} onclick={() => void send('skip')}>{t('m.focus.skip', 'Skip')}</Button>
-        <Button data-edit busy={busy} onclick={() => void send('reset')}>{t('m.focus.reset', 'Reset')}</Button>
+        <span data-edit><ConfirmButton label={t('m.focus.reset', 'Reset')} confirmLabel={t('m.focus.resetConfirm', 'Reset timer?')} disabled={busy} onconfirm={() => send('reset')} /></span>
       {/if}
     </div>
-    {#if failed}<p role="alert">{t('m.focus.failed', 'Could not save.')}</p>{/if}
+    {#if failed}<InlineError message={t('m.focus.failed', 'Could not save.')} onretry={() => send(lastType)} />{/if}
 
     <h3>{t('m.focus.last14', 'Focus minutes, last 14 days')}</h3>
     {#if stats}
@@ -115,7 +117,7 @@
         ariaLabel={t('m.focus.chart', 'Focus minutes per day, last 14 days')}
       />
     {/if}
-    {#if loadFailed}<p role="alert">{t('m.focus.loadFailed', 'Could not load the saved data.')}</p>{/if}
+    {#if loadFailed}<InlineError message={t('m.focus.loadFailed', 'Could not load the saved data.')} onretry={loadStats} />{/if}
   {/if}
 </section>
 

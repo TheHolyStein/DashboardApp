@@ -248,7 +248,7 @@ describe('Detail', () => {
   test('a failed fetch shows an error line, a failed mark read too, and nothing crashes', async () => {
     const failing = fakeApi({ list: () => Promise.reject(new DashError('internal', 'boom')) });
     render(client.Detail, { props: detailProps({}, failing.api) });
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not load your notifications.'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not load your notifications.'));
     cleanup();
 
     const { api, post } = fakeApi();
@@ -256,7 +256,7 @@ describe('Detail', () => {
     render(client.Detail, { props: detailProps({}, api) });
     await waitFor(() => expect(screen.getByText('NAS failed')).toBeTruthy());
     await fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Could not save your change.'));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not save your change.'));
   });
 
   test('a new snapshot rev loads the first page again', async () => {

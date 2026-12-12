@@ -88,8 +88,8 @@
     height: 1.1rem;
     translate: -50% -50%;
     border-radius: 50%;
-    border: 2px solid #fff;
-    box-shadow: 0 0 0 1px #000;
+    border: 2px solid var(--db-surface, #fff);
+    box-shadow: 0 0 0 1px var(--db-fg, #000);
     pointer-events: none;
   }
 </style>

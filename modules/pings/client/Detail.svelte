@@ -2,7 +2,7 @@
   // Pings detail: every target's state from the snapshot; pick one for its uptime and latency history.
   // Nothing here changes stored data, so there are no edit controls.
   import type { DetailProps } from '@dash/contract';
-  import { Button, Chart, Icon } from '@dash/ui';
+  import { Button, Chart, Empty, Icon, InlineError, formatDateTime } from '@dash/ui';
   import type { DetailData, HistoryData, Settings, Snapshot } from '../manifest.js';
   import { stateLabel } from './stateLabel.js';
 
@@ -21,10 +21,10 @@
   let detail = $state.raw<DetailData | undefined>();
   let points = $state.raw<Array<[number, number]>>([]);
   let failed = $state(false);
+  let attempt = $state(0);
 
   const number = $derived(new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }));
   const percent = $derived(new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2 }));
-  const when = $derived(new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }));
   const pct = (v: number | null): string => (v === null ? '-' : percent.format(v / 100));
 
   // The history window ends at the snapshot's time, so the pane never reads the browser clock.
@@ -32,6 +32,7 @@
     const id = selected;
     const to = updatedAt ? Date.parse(updatedAt) : Number.NaN;
     const span = rangeMs;
+    void attempt;
     if (!id || Number.isNaN(to)) return;
     let live = true;
     Promise.all([
@@ -59,9 +60,9 @@
 <section class="pings-detail">
   <h2>{t('m.pings.detail', 'Pings')}</h2>
   {#if !data}
-    <p>{t('m.pings.loading', 'Loading')}</p>
+    <Empty text={t('m.pings.loading', 'Loading')} />
   {:else if targets.length === 0}
-    <p>{t('m.pings.empty', 'No targets to check')}</p>
+    <Empty text={t('m.pings.empty', 'No targets to check')} />
   {:else}
     <ul class="list">
       {#each targets as target (target.id)}
@@ -76,14 +77,14 @@
       {/each}
     </ul>
 
-    {#if failed}<p role="alert">{t('m.pings.loadFailed', 'Could not load the details.')}</p>{/if}
+    {#if failed}<InlineError message={t('m.pings.loadFailed', 'Could not load the details.')} onretry={() => { attempt++; }} />{/if}
 
     {#if selected && detail && detail.id === selected}
       <section aria-labelledby="pg-sel">
         <h3 id="pg-sel" data-user>{detail.name}</h3>
         <p class="muted">
           {stateLabel(t, detail.up)}
-          {#if detail.since}{t('m.pings.since', 'since')} <span data-value>{when.format(new Date(detail.since))}</span>{/if}
+          {#if detail.since}{t('m.pings.since', 'since')} <span data-value>{formatDateTime(detail.since, { timeZone, locale, style: 'datetime' })}</span>{/if}
         </p>
         <dl class="grid">
           <dt>{t('m.pings.uptime24', 'Uptime, 24 hours')}</dt>
@@ -93,7 +94,7 @@
         </dl>
         <div class="ranges" role="group" aria-label={t('m.pings.range', 'Time range')}>
           {#each ranges as r (r.key)}
-            <Button aria-pressed={rangeMs === r.ms} onclick={() => (rangeMs = r.ms)}>
+            <Button size="sm" aria-pressed={rangeMs === r.ms} onclick={() => (rangeMs = r.ms)}>
               <span data-value>{r.key}</span>
             </Button>
           {/each}
@@ -142,6 +143,11 @@
     font: inherit;
     text-align: start;
     cursor: pointer;
+  }
+  @media (pointer: coarse) {
+    .row {
+      min-height: 44px;
+    }
   }
   .row[aria-pressed='true'] {
     outline: 2px solid var(--db-accent);

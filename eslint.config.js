@@ -7,6 +7,12 @@ import svelteParser from 'svelte-eslint-parser';
 import tseslint from 'typescript-eslint';
 
 const tsFiles = ['**/*.ts'];
+const NOW_MSG = 'use host.now() (injected clock; deterministic in tests), never Date.now()/new Date()';
+const API_METHODS = '/^(get|delete|post|patch|put)$/';
+const API_QUERY_MSG =
+  'A "?" in the path given to api.get/delete/post/patch/put makes moduleApi reject the call client-side (no request is sent). Pass the query as the 2nd argument of api.get(path, query) / api.delete(path, query); for post/patch/put send the values in the body.';
+// Matches api.<m>(...) and <x>.api.<m>(...) / this.api.<m>(...).
+const apiCall = `CallExpression[callee.property.name=${API_METHODS}]:matches([callee.object.name='api'], [callee.object.property.name='api'])`;
 const svelteFiles = ['**/*.svelte', '**/*.svelte.ts'];
 
 // Import-boundary element types. First match wins, so specific packages precede the generic `ui` glob.
@@ -103,6 +109,8 @@ export default tseslint.config(
         'error',
         {
           default: 'disallow',
+          message:
+            'Import not allowed here. Modules import only @dash/contract, @dash/module-kit, @dash/ui and their own files; themes only @dash/contract, @dash/ui and their own files. Need another module\'s data? Declare a query in the manifest (`provides`/`queries`) and call host.query, or use a typed bus event. Need a contract change? Stop and report the needed diff (docs/agents/recipes.md).',
           rules: [
             {
               from: { type: 'app' },
@@ -150,7 +158,8 @@ export default tseslint.config(
         'error',
         ...['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) => ({
           name,
-          message: 'use host.http.fetch (guarded outbound client)',
+          message:
+            'use host.http.fetch in server code (guarded outbound client; allow-list in manifest `outbound`); client code calls its own routes through the `api` prop, never an external URL',
         })),
       ],
       'no-restricted-imports': [
@@ -163,9 +172,25 @@ export default tseslint.config(
                 'node:http', 'node:https', 'node:http2', 'node:tls', 'node:dgram', 'node:net',
                 'node:child_process', 'node:worker_threads', 'node:vm',
               ],
-              message: 'modules use host.http.fetch; raw network and process APIs are not allowed',
+              message:
+                'raw network and process APIs are not allowed in modules: use host.http.fetch (declare the host in manifest `outbound`); shell commands belong to the launcher only',
             },
           ],
+        },
+      ],
+    },
+  },
+  {
+    // moduleApi rejects "?" in the path (see docs/agents/recipes.md); catch it at lint time.
+    files: ['modules/**/*.ts', 'modules/**/*.svelte'],
+    ignores: ['modules/*/tests/**', 'modules/*/server/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        { selector: `${apiCall}[arguments.0.type='Literal'][arguments.0.value=/\\?/]`, message: API_QUERY_MSG },
+        {
+          selector: `${apiCall}[arguments.0.type='TemplateLiteral'] > TemplateLiteral.arguments:first-child > TemplateElement[value.raw=/\\?/]`,
+          message: API_QUERY_MSG,
         },
       ],
     },
@@ -188,21 +213,21 @@ export default tseslint.config(
         // Any reference to Date.now (call, alias, callback), not only a literal call; also Date['now'].
         {
           selector: "MemberExpression[object.name='Date'][property.name='now']",
-          message: 'use host.now()',
+          message: NOW_MSG,
         },
         {
           selector: "MemberExpression[object.name='Date'][property.value='now']",
-          message: 'use host.now()',
+          message: NOW_MSG,
         },
         {
           selector: "NewExpression[callee.name='Date'][arguments.length=0]",
-          message: 'use host.now()',
+          message: NOW_MSG,
         },
-        { selector: "CallExpression[callee.name='Date']", message: 'use host.now()' },
+        { selector: "CallExpression[callee.name='Date']", message: NOW_MSG },
         // Reaching Date through globalThis sidesteps the selectors above.
         {
           selector: "MemberExpression[object.name='globalThis'][property.name='Date']",
-          message: 'use host.now()',
+          message: NOW_MSG,
         },
       ],
     },

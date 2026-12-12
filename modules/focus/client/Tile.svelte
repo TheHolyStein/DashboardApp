@@ -3,7 +3,7 @@
   // The control carries data-edit, so it is not rendered at level view or on a shared page. The tile frame
   // opens the detail pane when activated, which holds the full controls.
   import { untrack } from 'svelte';
-  import { Button, serial } from '@dash/ui';
+  import { Button, InlineError, serial } from '@dash/ui';
   import type { TileProps } from '@dash/contract';
   import type { Settings, Snapshot } from '../manifest.js';
   import Ring from './Ring.svelte';
@@ -36,9 +36,11 @@
 
   let busy = $state(false);
   let failed = $state(false);
+  let lastType = 'start';
   const send = serial(async (type: string): Promise<void> => {
     busy = true;
     failed = false;
+    lastType = type;
     try {
       held = accept(held, await api.post<Snapshot>('/action', { type }));
     } catch {
@@ -59,7 +61,7 @@
       {#if level === 'edit' && isOwner}
         <Button data-edit busy={busy} variant="primary" onclick={() => void send(primary.type)}>{primary.label}</Button>
       {/if}
-      {#if failed}<p role="alert">{t('m.focus.failed', 'Could not save.')}</p>{/if}
+      {#if failed}<InlineError message={t('m.focus.failed', 'Could not save.')} onretry={() => send(lastType)} />{/if}
     </div>
   </div>
 </section>

@@ -3,6 +3,7 @@
   // is the same for the owner and on a shared page. A private board's notes are never in the snapshot.
   import { untrack } from 'svelte';
   import type { TileProps } from '@dash/contract';
+  import { formatDateTime } from '@dash/ui';
   import type { Settings, Snapshot } from '../manifest.js';
   import NoteCard from './NoteCard.svelte';
   import { newer } from './model.js';
@@ -19,7 +20,7 @@
   });
 
   const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
+    updatedAt ? formatDateTime(updatedAt, { locale, timeZone, style: 'time' }) : '',
   );
   const more = $derived(data ? data.total - data.notes.length : 0);
 </script>

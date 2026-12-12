@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ModuleApi, Translate } from '@dash/contract';
-  import { Button, serial } from '@dash/ui';
+  import { Button, Empty, InlineError, serial } from '@dash/ui';
   import type { DevicesResponse } from '../manifest.js';
   import { formatDateTime } from './format.js';
 
@@ -18,6 +18,7 @@
   let saveFailed = $state(false);
   let names = $state<Record<string, string>>({});
   let busy = $state<string | null>(null);
+  let lastMac = $state<string | null>(null);
 
   const load = async (): Promise<void> => {
     try {
@@ -37,6 +38,7 @@
   const name = serial(async (mac: string): Promise<void> => {
     const value = (names[mac] ?? '').trim();
     if (!value) return;
+    lastMac = mac;
     busy = mac;
     saveFailed = false;
     try {
@@ -53,12 +55,12 @@
 
 <section aria-labelledby="net-devices">
   <h4 id="net-devices">{t('m.network.devices', 'Devices')}</h4>
-  {#if failed}<p role="alert">{t('m.network.devicesFailed', 'Could not load the device list.')}</p>{/if}
-  {#if saveFailed}<p role="alert">{t('m.network.nameFailed', 'Could not save the name.')}</p>{/if}
+  {#if failed}<InlineError message={t('m.network.devicesFailed', 'Could not load the device list.')} onretry={load} />{/if}
+  {#if saveFailed}<InlineError message={t('m.network.nameFailed', 'Could not save the name.')} {...lastMac ? { onretry: () => name(lastMac!) } : {}} />{/if}
   {#if list && !list.available}
     <p class="muted">{t('m.network.helperMissing', 'The device scanner is not running, so devices cannot be listed.')}</p>
   {:else if list && list.devices.length === 0}
-    <p class="muted">{t('m.network.noDevices', 'No devices seen yet.')}</p>
+    <Empty text={t('m.network.noDevices', 'No devices seen yet.')} />
   {:else if list}
     <table class="devices">
       <thead>

@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import type { TileProps } from '@dash/contract';
   import { showsKind, type ItemList, type Settings, type Snapshot } from '../manifest.js';
+  import { Empty } from '@dash/ui';
   import { countdownWords, newer } from './format.js';
 
   // Read-only. The snapshot holds shared items only (it goes to every viewer of a shared page). The owner also sees their
@@ -70,7 +71,7 @@
       {/each}
     </ul>
   {:else if rows}
-    <p>{t('m.countdowns.empty', 'Nothing coming up')}</p>
+    <Empty text={t('m.countdowns.empty', 'Nothing coming up')} />
   {:else}
     <p>{t('m.countdowns.loading', 'Loading')}</p>
   {/if}

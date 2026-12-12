@@ -41,6 +41,5 @@
 <style>
   .import { border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); padding: 0.8rem; margin-bottom: 0.8rem; background: var(--db-surface, #fff); }
   input { font: inherit; min-height: 44px; padding: 0.4rem 0.7rem; border-radius: var(--db-radius, 8px); border: var(--db-border, 1px solid #c9ced6); background: var(--db-surface, #fff); color: var(--db-fg, #15181d); }
-  input:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   .row { display: flex; gap: 0.5rem; }
 </style>

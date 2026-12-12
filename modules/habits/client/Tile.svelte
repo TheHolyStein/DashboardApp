@@ -2,6 +2,7 @@
   // Habits tile: today's scheduled habits with a checkbox each. Without `data` it shows a loading line.
   import { untrack } from 'svelte';
   import type { TileProps } from '@dash/contract';
+  import { Empty, InlineError } from '@dash/ui';
   import type { HabitList, Settings, Snapshot } from '../manifest.js';
   import { newer, toSnapshot } from './model.js';
 
@@ -24,8 +25,16 @@
   const doneCount = $derived(due.filter((h) => h.doneToday).length);
 
   /** Ticks a habit for the snapshot's local date. The answer is the owner's full list, so the tile updates at once. */
+  let last: { id: string; done: boolean; box: HTMLInputElement } | null = null;
+  async function retry(): Promise<void> {
+    if (!last) return;
+    last.box.checked = last.done;
+    await toggle(last.id, last.done, last.box);
+  }
+
   async function toggle(id: string, done: boolean, box: HTMLInputElement): Promise<void> {
     if (!held || busy !== '') return;
+    last = { id, done, box };
     busy = id;
     failed = false;
     try {
@@ -44,7 +53,7 @@
   <h3>{t('m.habits.title', 'Habits')}</h3>
   {#if held}
     {#if due.length === 0}
-      <p>{t('m.habits.nothingToday', 'Nothing scheduled today.')}</p>
+      <Empty text={t('m.habits.nothingToday', 'Nothing scheduled today.')} />
     {:else}
       <p class="summary"><span data-value>{doneCount}/{due.length}</span> {t('m.habits.doneToday', 'done today')}</p>
       <ul>
@@ -69,7 +78,7 @@
         {/each}
       </ul>
     {/if}
-    {#if failed}<p role="alert">{t('m.habits.saveFailed', 'Could not save your change.')}</p>{/if}
+    {#if failed}<InlineError message={t('m.habits.saveFailed', 'Could not save your change.')} onretry={retry} />{/if}
   {:else}
     <p>{t('m.habits.loading', 'Loading')}</p>
   {/if}
@@ -83,6 +92,5 @@
   li { display: flex; align-items: center; gap: 0.4rem; padding: 0.1rem 0; }
   label { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
   .state { margin-left: auto; color: var(--db-muted); font-size: 0.85em; }
-  input:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   input:disabled { cursor: progress; }
 </style>

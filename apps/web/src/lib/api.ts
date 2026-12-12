@@ -79,13 +79,21 @@ function checkModulePath(moduleId: string, path: string): string {
     /[?#\\]/.test(path) ||
     /%(2e|2f|5c)/i.test(path) ||
     path.split('/').some((seg) => seg === '.' || seg === '..');
-  if (bad) throw new DashError('invalid', `Invalid module API path: ${path}`);
+  if (bad)
+    throw new DashError('invalid', `Invalid module API path: ${path} (no ?, # or dot segments; put query params in the query argument)`);
   const prefix = `/api/m/${moduleId}/`;
   const full = `/api/m/${moduleId}${path}`;
   const resolved = new URL(full, 'http://localhost').pathname;
   if (resolved !== full || !resolved.startsWith(prefix))
     throw new DashError('invalid', `Invalid module API path: ${path}`);
   return path;
+}
+
+type Query = Record<string, string | number | boolean>;
+
+function withQuery(full: string, query?: Query): string {
+  const qs = query ? new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString() : '';
+  return qs ? `${full}?${qs}` : full;
 }
 
 /** With `instanceId`, every call carries `x-dash-instance: <instanceId>` (the server resolves it for routes declared with `instance`). */
@@ -97,13 +105,12 @@ export function moduleApi(moduleId: ModuleId, instanceId?: InstanceId): ModuleAp
   const guard = async <T>(path: string, run: (full: string) => Promise<T>): Promise<T> =>
     run(`${base}${checkModulePath(moduleId, path)}`);
   return {
-    get: <T>(path: string, query?: Record<string, string | number | boolean>) => {
-      const qs = query ? new URLSearchParams(Object.entries(query).map(([k, v]) => [k, String(v)])).toString() : '';
-      return guard(path, (full) => request<T>('GET', `${full}${qs ? `?${qs}` : ''}`, undefined, undefined, extra));
-    },
+    get: <T>(path: string, query?: Query) =>
+      guard(path, (full) => request<T>('GET', withQuery(full, query), undefined, undefined, extra)),
     post: <T>(path: string, body?: unknown) => guard(path, (full) => request<T>('POST', full, body, undefined, extra)),
     put: <T>(path: string, body?: unknown) => guard(path, (full) => request<T>('PUT', full, body, undefined, extra)),
     patch: <T>(path: string, body?: unknown) => guard(path, (full) => request<T>('PATCH', full, body, undefined, extra)),
-    delete: <T>(path: string) => guard(path, (full) => request<T>('DELETE', full, undefined, undefined, extra)),
+    delete: <T>(path: string, query?: Query) =>
+      guard(path, (full) => request<T>('DELETE', withQuery(full, query), undefined, undefined, extra)),
   };
 }

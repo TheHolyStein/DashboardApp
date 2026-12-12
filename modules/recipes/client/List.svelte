@@ -88,7 +88,6 @@
 <style>
   .bar { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem; }
   input { flex: 1 1 12rem; font: inherit; padding: 0.4rem 0.7rem; min-height: 44px; border-radius: var(--db-radius, 8px); border: var(--db-border, 1px solid #c9ced6); background: var(--db-surface, #fff); color: var(--db-fg, #15181d); }
-  input:focus-visible, .open:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   .grid { list-style: none; margin: 0.8rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.8rem; }
   .card { display: grid; gap: 0.3rem; align-content: start; border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); overflow: hidden; background: var(--db-surface, #fff); }
   .open { display: grid; gap: 0.25rem; padding: 0; font: inherit; text-align: start; background: transparent; border: 0; color: var(--db-fg, #15181d); cursor: pointer; min-height: 44px; }

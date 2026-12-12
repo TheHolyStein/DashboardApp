@@ -147,6 +147,7 @@ describe('links', () => {
 
     const removes = [...container.querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.textContent?.trim() === 'Remove');
     await fireEvent.click(removes[0]!);
+    await fireEvent.click([...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === 'Remove link?')!);
     expect(onChange).toHaveBeenLastCalledWith({ links: [sameTab], layout: 'grid' });
 
     await fireEvent.click(button('Add link'));

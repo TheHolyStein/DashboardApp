@@ -2,7 +2,7 @@
   // Event editor. Emits the event input; the detail view decides scope (recurring events) and handles conflicts.
   import { untrack } from 'svelte';
   import type { Translate } from '@dash/contract';
-  import { Button } from '@dash/ui';
+  import { Button, ConfirmButton } from '@dash/ui';
   import { parseCommands } from '../server/commands/parse.js';
   import { addDays } from './format.js';
   import RepeatPicker from './RepeatPicker.svelte';
@@ -97,7 +97,7 @@
     {#each tokens as tok, i (i)}
       <span class="chip" data-user>{tok.kind === 'mention' ? `@${tok.handle}` : `${tok.kind === 'tag' ? '#' : '!'}${tok.name}${tok.args ? ` ${tok.args}` : ''}`}</span>
     {/each}
-    <button type="button" class="help" aria-expanded={help} onclick={() => (help = !help)}>{t('m.calendar.help', 'Commands')}</button>
+    <span class="help"><Button size="sm" aria-expanded={help} onclick={() => (help = !help)}>{t('m.calendar.help', 'Commands')}</Button></span>
   </div>
   {#if help}
     <ul class="help-list" data-testid="help">
@@ -139,7 +139,7 @@
   <div class="actions">
     <Button data-edit type="submit" {busy}>{isNew ? t('m.calendar.create', 'Create') : t('m.calendar.save', 'Save')}</Button>
     <Button type="button" onclick={oncancel}>{t('m.calendar.cancel', 'Cancel')}</Button>
-    {#if ondelete}<Button data-edit type="button" onclick={ondelete}>{t('m.calendar.delete', 'Delete')}</Button>{/if}
+    {#if ondelete}<span data-edit><ConfirmButton label={t('m.calendar.delete', 'Delete')} confirmLabel={t('m.calendar.deleteConfirm', 'Delete event?')} onconfirm={ondelete} /></span>{/if}
   </div>
 </form>
 
@@ -150,10 +150,9 @@
   .when { display: flex; flex-wrap: wrap; gap: 0.6rem; }
   .when label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
   input, select, textarea { font: inherit; color: var(--db-fg); background: var(--db-surface); border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 6px); padding: 0.3rem 0.5rem; }
-  input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; min-height: 1.5rem; }
   .chip { font-size: 0.8rem; padding: 0 0.5em; border-radius: 999px; background: var(--db-surface-2, rgba(127, 127, 127, 0.15)); }
-  .help { margin-inline-start: auto; font: inherit; font-size: 0.8rem; background: none; border: 0; color: var(--db-accent, inherit); text-decoration: underline; cursor: pointer; }
+  .help { margin-inline-start: auto; }
   .help-list { margin: 0; padding-inline-start: 1.2rem; font-size: 0.85rem; }
   .error { margin: 0; border-left: 3px solid var(--db-crit); padding-left: 0.5em; }
   .actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }

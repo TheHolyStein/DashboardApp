@@ -163,13 +163,13 @@ module A `host.bus.publish` -> manifest/schema checks -> microtask -> subscriber
 ## Tests
 - `apps/server/test/core/*.test.ts` (vitest, no network, fixtures in `test/core/fixtures`): `wiring` (start() end to end), `app`, `modules` (loader/host/router), `bus`, `store`, `snapshots.offline`, `stream`, `scheduler*` (fake timers via injected `setTimeout`, recover/recovery), `pages`, `admin-modules`, `admin-secrets`, `gating`, `hardening`, `lifecycle`, `migrate.scope`, `db*`, `secrets`, `visibility-rule`, `host-paths`, `bundle`; subdirs `launcher/`, `links/`, `push/`.
 - Helpers: `test/core/helpers.ts` (`stubAuth`, `testAuth` header-driven `x-test-user`, csrf `csrf-<id>`, `TEST_USERS`), `module-env.ts`, `pages-env.ts`, `http-env.ts`.
-- Run: `pnpm --filter @dash/server test` (no pretest: run `pnpm gen` first; root `pnpm test` runs it via pretest); `pnpm check` for everything. Tests call `start(env, {logger:false, registry, webDistDir})` with `DASH_PORT=0`.
+- Run: `pnpm --filter @dash/server test` (no pretest: run `pnpm gen` first; root `pnpm test` runs it first); `pnpm check` for everything. Tests call `start(env, {logger:false, registry, webDistDir})` with `DASH_PORT=0`.
 
 ## Extend here
 - New host service: add to `HostServices` in `packages/contract/src/host.ts` (orchestrator), add dep to `HostDeps` + member in `createHost`, build the factory in `compose.ts` and pass it in `makeHost`; test in `test/core/modules.test.ts`.
 - New core feature (timers/routes): implement `CoreFeature` factory taking `FeatureDeps`, add to the `features` array in `compose.ts`; timers only in `start`, cleanup in `stop`.
 - New stream event type: extend `StreamEvent` in `packages/contract/src/api.ts` (orchestrator), emit via `stream.sendToUser/sendCore`; client in web shell.
-- New core table: add `apps/server/drizzle/000N_name.sql` (next number), mirror in `core/schema.ts`; no code needed for migration run.
+- New core table: add `apps/server/drizzle/000N_<name>.sql` (next number), mirror in `core/schema.ts`; no code needed for migration run.
 - New core route: use `secured(app, auth, method, url, handler)` (session + CSRF), register in `app.ts` (inside `pagesApi` block if it needs `CoreRouteDeps`); keep it before `registerStatic`.
 - New env var: add parsing + problems entry in `config.ts`, extend `AppConfig` in `seams.ts` (orchestrator).
 - New housekeeping purge: add a `[name, fn]` step in `compose.ts` `housekeeping`.

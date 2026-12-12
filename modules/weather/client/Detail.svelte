@@ -2,7 +2,7 @@
   // Weather detail: current conditions from the snapshot, everything else (48 h, 7 days, pollen per day, air
   // components) from GET /detail. Nothing here changes stored data, so there are no edit controls.
   import type { DetailProps } from '@dash/contract';
-  import { Chart } from '@dash/ui';
+  import { Chart, Empty, InlineError } from '@dash/ui';
   import type { DetailData, Settings, Snapshot } from '../manifest.js';
   import ConditionIcon from './ConditionIcon.svelte';
   import PollenBar from './PollenBar.svelte';
@@ -20,10 +20,12 @@
 
   let detail = $state.raw<DetailData | undefined>();
   let failed = $state(false);
+  let attempt = $state(0);
 
   // Reload when the instance changes or a fresh snapshot arrives (the server cache keeps this cheap).
   $effect(() => {
     void updatedAt;
+    void attempt;
     if (!f) return;
     let live = true;
     api.get<DetailData>('/detail').then(
@@ -61,9 +63,9 @@
 
 <section class="wx">
   {#if data?.needsSetup}
-    <p>{t('m.weather.notSetUp', 'Not set up yet')}</p>
+    <Empty text={t('m.weather.notSetUp', 'Not set up yet')} />
   {:else if !f}
-    <p>{t('m.weather.loading', 'Loading')}</p>
+    <Empty text={t('m.weather.loading', 'Loading')} />
   {:else}
     <header class="now">
       <span class="glyph"><ConditionIcon condition={f.now.condition} label={conditionLabel(t, f.now.condition)} /></span>
@@ -78,7 +80,7 @@
       </div>
     </header>
 
-    {#if failed}<p role="alert">{t('m.weather.loadFailed', 'Could not load the forecast details.')}</p>{/if}
+    {#if failed}<InlineError message={t('m.weather.loadFailed', 'Could not load the forecast details.')} onretry={() => { attempt++; }} />{/if}
 
     {#if detail}
       <section aria-labelledby="wx-48h">

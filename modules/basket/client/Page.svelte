@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { PageProps } from '@dash/contract';
-  import { Button, RangePicker, type RangePreset } from '@dash/ui';
+  import { Button, InlineError, RangePicker, type RangePreset } from '@dash/ui';
   import AddItem from './AddItem.svelte';
   import RecipeStrip from './RecipeStrip.svelte';
   import Rows from './Rows.svelte';
@@ -82,15 +82,16 @@
     <p class="notice" role="status">{t('module.basket.pantryFailed', 'The pantry could not be loaded; nothing was taken off for what you have at home.')}</p>
   {/if}
   {#if store.failure}
-    <p class="notice" role="alert">
-      {store.failure === 'load'
+    <InlineError
+      message={store.failure === 'load'
         ? t('module.basket.loadFailed', 'Could not load the basket.')
         : store.failure === 'invalid'
           ? t('module.basket.invalid', 'That is not allowed.')
           : store.failure === 'pantry'
             ? t('module.basket.pantryDenied', 'You cannot change the pantry, so nothing was put there and your ticks stay.')
             : t('module.basket.failed', 'Could not save.')}
-    </p>
+      onretry={() => store.retry()}
+    />
   {/if}
 
   {#if view}
@@ -126,7 +127,6 @@
   .seg button:first-child { border-radius: var(--db-radius, 8px) 0 0 var(--db-radius, 8px); }
   .seg button:last-child { border-radius: 0 var(--db-radius, 8px) var(--db-radius, 8px) 0; }
   .seg button[aria-pressed='true'] { background: var(--db-surface-2, #eef0f4); border: 2px solid var(--db-accent); font-weight: 600; }
-  .seg button:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   .confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
   .notice { margin: 0; padding: 0.5rem 0.8rem; border: 2px solid var(--db-warn, var(--db-accent)); border-radius: var(--db-radius, 8px); }
   .loading { color: var(--db-muted, #4a5260); }

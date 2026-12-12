@@ -176,6 +176,9 @@ describe('Detail', () => {
     expect(buttons).toHaveLength(1);
     buttons[0]!.click();
     await settle();
+    expect(api.delete).not.toHaveBeenCalled();
+    [...root.querySelectorAll<HTMLButtonElement>('li button')].find((b) => b.textContent === 'Delete?')!.click();
+    await settle();
     expect(api.delete).toHaveBeenCalledWith('/items/mine');
   });
 });

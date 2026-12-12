@@ -2,7 +2,7 @@
   // Habits detail: per habit the streaks, a 12-week heatmap, the last seven days to tick, and (owner, edit) a form to add
   // a habit and archive one. A viewer of someone else's page (isOwner false) sees the owner's snapshot, read-only.
   import type { DetailProps } from '@dash/contract';
-  import { Button, serial } from '@dash/ui';
+  import { Button, ConfirmButton, Empty, InlineError, serial } from '@dash/ui';
   import type { HabitList, HabitView, Settings, Snapshot } from '../manifest.js';
   import { lastDays, WEEK_LABEL_DATES, weekdayLabel } from './model.js';
 
@@ -40,7 +40,9 @@
   });
 
   // Requests run one after another, so each answer is the list after all earlier changes.
+  let lastWork = $state<(() => Promise<HabitList>) | null>(null);
   const send = serial(async (work: () => Promise<HabitList>): Promise<void> => {
+    lastWork = work;
     busy = true;
     failed = false;
     try {
@@ -65,6 +67,7 @@
     const name = title.trim();
     const mask = days.reduce((m, on, i) => (on ? m | (1 << i) : m), 0);
     if (name === '' || mask === 0) {
+      lastWork = null;
       failed = true;
       return;
     }
@@ -74,6 +77,10 @@
       return res;
     });
   }
+
+  const retry = async (): Promise<void> => {
+    if (lastWork) await send(lastWork);
+  };
 
   const doneIn12Weeks = (h: HabitView): number => h.heatmap.filter((c) => c.done).length;
 </script>
@@ -126,11 +133,11 @@
               </label>
             {/each}
           </div>
-          <Button onclick={() => archive(h)} busy={busy} data-edit>{t('m.habits.archive', 'Archive')}</Button>
+          <ConfirmButton label={t('m.habits.archive', 'Archive')} confirmLabel={t('m.habits.archiveSure', 'Archive habit?')} variant="ghost" disabled={busy} onconfirm={() => archive(h)} />
         {/if}
       </article>
     {:else}
-      <p>{t('m.habits.none', 'No habits yet.')}</p>
+      <Empty text={t('m.habits.none', 'No habits yet.')} />
     {/each}
 
     {#if canEdit}
@@ -149,12 +156,12 @@
       </form>
     {/if}
   {:else if loadFailed}
-    <p role="alert">{t('m.habits.loadFailed', 'Could not load your habits.')}</p>
+    <InlineError message={t('m.habits.loadFailed', 'Could not load your habits.')} />
   {:else}
     <p>{t('m.habits.loading', 'Loading')}</p>
   {/if}
 
-  {#if failed}<p role="alert">{t('m.habits.saveFailed', 'Could not save your change.')}</p>{/if}
+  {#if failed}<InlineError message={t('m.habits.saveFailed', 'Could not save your change.')} {...lastWork ? { onretry: retry } : {}} />{/if}
   <Button onclick={() => close()}>{t('m.habits.close', 'Close')}</Button>
 </section>
 
@@ -183,5 +190,4 @@
   .add { display: grid; gap: 0.5rem; }
   .add label { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
   fieldset { display: flex; flex-wrap: wrap; gap: 0.5rem; border: 1px solid var(--db-border-color, #c9ced6); border-radius: var(--db-radius, 8px); }
-  input:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
 </style>

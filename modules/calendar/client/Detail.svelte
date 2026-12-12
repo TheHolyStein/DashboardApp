@@ -4,7 +4,7 @@
   // overwrite. On narrow screens the week view shows three days.
   import { onMount, untrack } from 'svelte';
   import type { DetailProps } from '@dash/contract';
-  import { Button } from '@dash/ui';
+  import { Button, Empty, InlineError } from '@dash/ui';
   import type { Settings } from '../manifest.js';
   import type { Snapshot } from '../server/reminders.js';
   import AddMenu from './AddMenu.svelte';
@@ -285,13 +285,13 @@
   <header class="bar">
     <div class="views" role="group" aria-label={t('m.calendar.views', 'Views')}>
       {#each VIEWS as [v, key, label] (v)}
-        <button type="button" aria-pressed={view === v} onclick={() => (view = v)}>{t(key, label)}</button>
+        <Button size="sm" variant={view === v ? 'primary' : 'ghost'} aria-pressed={view === v} onclick={() => (view = v)}>{t(key, label)}</Button>
       {/each}
     </div>
     <div class="nav">
-      <button type="button" onclick={() => step(-1)} aria-label={t('m.calendar.prev', 'Previous')}>‹</button>
-      <button type="button" onclick={() => (cursor = today)}>{t('m.calendar.today', 'Today')}</button>
-      <button type="button" onclick={() => step(1)} aria-label={t('m.calendar.next', 'Next')}>›</button>
+      <Button size="icon" onclick={() => step(-1)} aria-label={t('m.calendar.prev', 'Previous')}>‹</Button>
+      <Button size="sm" onclick={() => (cursor = today)}>{t('m.calendar.today', 'Today')}</Button>
+      <Button size="icon" onclick={() => step(1)} aria-label={t('m.calendar.next', 'Next')}>›</Button>
       <h2 class="title"><span data-value>{heading}</span></h2>
     </div>
     {#if page && level === 'edit'}
@@ -332,8 +332,8 @@
     {/if}
   {/if}
 
-  {#if store.failed}<p class="error" role="alert">{t('m.calendar.loadFailed', 'Could not load the calendar.')}</p>{/if}
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if store.failed}<InlineError message={t('m.calendar.loadFailed', 'Could not load the calendar.')} onretry={() => store.reload()} />{/if}
+  {#if error}<InlineError message={error} />{/if}
 
   {#if ask}
     <div class="dialog" role="dialog" aria-modal="false" aria-label={t('m.calendar.scope.title', 'Change a repeating event')} data-testid="scope">
@@ -384,7 +384,7 @@
     {:else if view === 'day'}
       <Day {cursor} {...gridProps} />
     {:else if agendaItems.length === 0 && agendaExtra.length === 0}
-      <p class="muted">{t('m.calendar.empty', 'No upcoming events.')}</p>
+      <Empty text={t('m.calendar.empty', 'No upcoming events.')} />
     {:else}
       <Agenda items={agendaItems} extra={agendaExtra} users={page?.users ?? []} ontoggle={toggle} onopen={openItem} {today} {t} {locale} {timeZone} onselect={select} />
     {/if}
@@ -395,9 +395,6 @@
   .cal-detail { display: grid; gap: 0.75rem; color: var(--db-fg); }
   .bar { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; }
   .views, .nav { display: flex; gap: 0.25rem; align-items: center; flex-wrap: wrap; }
-  .views button, .nav button { font: inherit; padding: 0.25rem 0.6rem; color: inherit; background: var(--db-surface); border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 6px); cursor: pointer; }
-  .views button[aria-pressed='true'] { background: var(--db-accent, #1d4ed8); color: var(--db-surface, #fff); }
-  button:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   .title { margin: 0 0 0 0.5rem; font-size: 1rem; }
   .filter { display: flex; flex-wrap: wrap; gap: 0.75rem; border: 0; margin: 0; padding: 0; }
   .filter legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -407,6 +404,4 @@
   .dialog p, .card p, .card h3 { margin: 0; }
   .desc { white-space: pre-wrap; }
   .notice { margin: 0; border-left: 3px solid var(--db-warn, var(--db-muted)); padding-left: 0.5em; }
-  .error { margin: 0; border-left: 3px solid var(--db-crit); padding-left: 0.5em; }
-  .muted { margin: 0; color: var(--db-muted); }
 </style>

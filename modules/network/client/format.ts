@@ -1,3 +1,5 @@
+import { formatDateTime as uiFormatDateTime } from '@dash/ui';
+
 const unit = (locale: string, u: string, digits = 0): Intl.NumberFormat =>
   new Intl.NumberFormat(locale, { style: 'unit', unit: u, unitDisplay: 'narrow', maximumFractionDigits: digits });
 
@@ -20,7 +22,7 @@ export function formatDuration(ms: number, locale: string): string {
 }
 
 export function formatDateTime(iso: string, locale: string, timeZone: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso));
+  return uiFormatDateTime(iso, { locale, timeZone, style: 'datetime' });
 }
 
 export const RANGES = [

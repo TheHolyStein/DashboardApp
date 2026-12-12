@@ -2,7 +2,7 @@
   // Reader list: every headline with its summary (plain text), the original link (new tab), mark read and read later.
   // Starts from the snapshot, then loads the full list (up to 100) with the caller's own read state.
   import type { DetailProps } from '@dash/contract';
-  import { Button } from '@dash/ui';
+  import { Button, Empty, InlineError } from '@dash/ui';
   import type { ItemsData, Settings, Snapshot } from '../manifest.js';
   import { accepts, imageSrc, relativeTime, safeLink } from './format.js';
 
@@ -18,17 +18,21 @@
 
   let loaded = $state.raw<ItemsData | null>(null);
   let loadFailed = $state(false);
+  let attempt = $state(0);
   let actionFailed = $state(false);
   let queued = $state.raw<ReadonlySet<string>>(new Set());
 
   // Caller-scoped: on a shared page (not the owner) the snapshot is all there is.
   $effect(() => {
     if (!isOwner) return;
+    void attempt;
     let live = true;
     api
       .get<ItemsData>('/items')
       .then((d) => {
-        if (live && accepts(loaded, d)) loaded = d;
+        if (!live) return;
+        loadFailed = false;
+        if (accepts(loaded, d)) loaded = d;
       })
       .catch(() => {
         if (live) loadFailed = true;
@@ -69,7 +73,7 @@
 
 <section class="rss-detail">
   {#if needsSetup}
-    <p>{t('m.rss.notSetUp', 'Not set up yet')}</p>
+    <Empty text={t('m.rss.notSetUp', 'Not set up yet')} />
   {:else}
     {#if brokenFeeds.length > 0}
       <p class="warn" role="status">
@@ -77,10 +81,10 @@
         {#each brokenFeeds as f, i (f.url)}{i > 0 ? ', ' : ' '}<span data-user>{f.title || f.url}</span>{/each}
       </p>
     {/if}
-    {#if loadFailed && !loaded}<p class="warn" role="alert">{t('m.rss.loadFailed', 'Could not load the full list.')}</p>{/if}
-    {#if actionFailed}<p class="warn" role="alert">{t('m.rss.actionFailed', 'That did not work. Try again.')}</p>{/if}
+    {#if loadFailed && !loaded}<InlineError message={t('m.rss.loadFailed', 'Could not load the full list.')} onretry={() => { attempt++; }} />{/if}
+    {#if actionFailed}<InlineError message={t('m.rss.actionFailed', 'That did not work. Try again.')} />{/if}
     {#if entries.length === 0}
-      <p>{t('m.rss.empty', 'No headlines yet')}</p>
+      <Empty text={t('m.rss.empty', 'No headlines yet')} />
     {:else}
       <ol>
         {#each entries as e (e.id)}
@@ -194,10 +198,6 @@
   }
   a {
     color: var(--db-accent);
-  }
-  a:focus-visible {
-    outline: 2px solid var(--db-focus, currentColor);
-    outline-offset: 2px;
   }
   .warn {
     color: var(--db-warn, var(--db-fg));

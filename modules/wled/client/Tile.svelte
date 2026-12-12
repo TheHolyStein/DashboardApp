@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { TileProps } from '@dash/contract';
-  import { Icon } from '@dash/ui';
+  import { Empty, Icon, InlineError } from '@dash/ui';
   import type { Patch, Settings, Snapshot } from '../manifest.js';
   import BrightnessSlider from './BrightnessSlider.svelte';
   import { createOptimistic, sendPatch } from './optimistic.svelte.js';
@@ -12,18 +12,18 @@
   const targets = $derived(tileTargets(opt.view, settings));
   const canEdit = $derived(level === 'edit' && isOwner);
   let error = $state(false);
+  let last = $state<{ target: Target; patch: Patch } | undefined>(undefined);
 
   async function send(target: Target, patch: Patch): Promise<void> {
     error = false;
+    last = { target, patch };
     if (!(await sendPatch(opt, api, target, patch))) error = true;
   }
 </script>
 
 <section class="wl">
   {#if !data || data.boards.length === 0}
-    <p class="hint">
-      {#if !data}{t('m.wled.loading', 'Loading')}{:else if canEdit}{t('m.wled.setup', 'Open settings to set up')}{:else}{t('m.wled.notSetUp', 'Not set up yet')}{/if}
-    </p>
+    <Empty text={!data ? t('m.wled.loading', 'Loading') : canEdit ? t('m.wled.setup', 'Open settings to set up') : t('m.wled.notSetUp', 'Not set up yet')} />
   {:else}
     <ul class="targets">
       {#each targets as target (target.id)}
@@ -59,7 +59,7 @@
         </li>
       {/each}
     </ul>
-    {#if error}<p class="err" role="alert">{t('m.wled.failed', 'Could not reach every light.')}</p>{/if}
+    {#if error}<InlineError message={t('m.wled.failed', 'Could not reach every light.')} onretry={last ? () => send(last!.target, last!.patch) : undefined} />{/if}
   {/if}
 </section>
 
@@ -77,10 +77,9 @@
   .tgt.some { border: 2px dashed var(--db-accent); }
   .tgt.offline { opacity: 0.7; }
   button.tgt:disabled { cursor: not-allowed; }
-  button.tgt:focus-visible { outline: 2px solid var(--db-focus); outline-offset: 2px; }
+  @media (pointer: coarse) { button.tgt { min-height: 44px; } }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .state { grid-column: 2; color: var(--db-muted); }
   .badge { grid-column: 1 / -1; border: 1px solid var(--db-warn); border-radius: var(--db-radius); padding: 0 0.35rem; justify-self: start; font-size: 0.85em; }
-  .hint, .err { margin: 0; }
   @container (max-width: 12rem) { .state { display: none; } .tgt { grid-template-columns: auto; justify-items: center; } }
 </style>

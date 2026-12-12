@@ -8,13 +8,21 @@ import { stream as defaultStream } from './stream.svelte.js';
 type Page = z.infer<typeof PageDto>;
 type Snapshot = z.infer<typeof SnapshotDto>;
 
+/** Key prefix; the state is stored under `dash:offline:v1:<userId>` and `LAST_USER_KEY` names the user it belongs to. */
 export const OFFLINE_KEY = 'dash:offline:v1';
+export const LAST_USER_KEY = 'dash:offline:last-user';
+export const offlineKey = (uid: string): string => `${OFFLINE_KEY}:${uid}`;
 export const WRITE_EVERY_MS = 10_000;
 export const MAX_BYTES = 2_000_000;
 const RETRY_MS = 15_000;
 
 export interface StoredState {
   v: 1;
+  /** Epoch ms of the write. */
+  savedAt?: number;
+  /** Display preferences of the user who saved it (not secrets), so offline times use their zone. */
+  locale?: string;
+  timeZone?: string;
   pages: Page[];
   snapshots: Record<string, Snapshot>;
 }
@@ -49,12 +57,13 @@ export interface OfflineDeps {
 }
 
 /**
- * Last-known state for offline starts: the page layout and the snapshots, in `sessionStorage`, written at most
- * every 10 s and on `pagehide`, capped at about 2 MB, removed on sign-out. Nothing else is kept (no csrf token,
+ * Last-known state for offline starts: the page layout and the snapshots, in `localStorage` (per user), written at most
+ * every 10 s and on `pagehide`, capped at about 2 MB, removed on sign-out or user switch. Nothing else is kept (no csrf token,
  * no user data, no notifications).
  */
 export function createOffline(deps: OfflineDeps) {
   let restored = $state(false);
+  let savedAt = $state<number | null>(null);
   let dirty = false;
   let lastWrite = -Infinity;
   let timer: unknown = null;
@@ -68,7 +77,15 @@ export function createOffline(deps: OfflineDeps) {
       if (id.startsWith('core:')) continue;
       snaps[id] = { instanceId: s.instanceId, data: s.data, updatedAt: s.updatedAt, stale: s.stale };
     }
-    return { v: 1, pages: JSON.parse(JSON.stringify(deps.pages.list)) as Page[], snapshots: snaps };
+    const prefs = (deps.session.me as { prefs?: { locale?: string; timeZone?: string } } | null)?.prefs;
+    return {
+      v: 1,
+      savedAt: deps.now(),
+      ...(prefs?.locale ? { locale: prefs.locale } : {}),
+      ...(prefs?.timeZone ? { timeZone: prefs.timeZone } : {}),
+      pages: JSON.parse(JSON.stringify(deps.pages.list)) as Page[],
+      snapshots: snaps,
+    };
   }
 
   function write(): void {
@@ -76,9 +93,14 @@ export function createOffline(deps: OfflineDeps) {
     timer = null;
     dirty = false;
     if (!deps.storage || restored || deps.pages.list.length === 0) return;
+    const uid = (deps.session.me as { id?: string } | null)?.id;
+    if (!uid) return;
     lastWrite = deps.now();
     try {
-      deps.storage.setItem(OFFLINE_KEY, serialize(snapshotState()));
+      const prev = deps.storage.getItem(LAST_USER_KEY);
+      if (prev && prev !== uid) deps.storage.removeItem(offlineKey(prev)); // another user signed in on this browser
+      deps.storage.setItem(LAST_USER_KEY, uid);
+      deps.storage.setItem(offlineKey(uid), serialize(snapshotState()));
     } catch {
       /* quota or private mode: offline start simply has nothing to restore */
     }
@@ -118,6 +140,10 @@ export function createOffline(deps: OfflineDeps) {
     get restored() {
       return restored;
     },
+    /** Epoch ms the shown stored state was saved; null when unknown or not restored. */
+    get savedAt() {
+      return restored ? savedAt : null;
+    },
     /** Begin collecting (signed in, live). */
     start(): void {
       if (active) return;
@@ -138,7 +164,8 @@ export function createOffline(deps: OfflineDeps) {
     },
     read(): StoredState | null {
       try {
-        const raw = deps.storage?.getItem(OFFLINE_KEY);
+        const uid = deps.storage?.getItem(LAST_USER_KEY);
+        const raw = uid ? deps.storage?.getItem(offlineKey(uid)) : null;
         if (!raw) return null;
         const v = JSON.parse(raw) as Partial<StoredState>;
         if (v.v !== 1 || !Array.isArray(v.pages) || v.pages.length === 0 || typeof v.snapshots !== 'object' || !v.snapshots) return null;
@@ -159,7 +186,8 @@ export function createOffline(deps: OfflineDeps) {
       for (const p of stored.pages) for (const i of p.instances) grants[i.moduleId] = 'view';
       const prefs = recallTheme();
       restored = true;
-      deps.session.me = { id: '', name: '', handle: '', role: 'member', grants, csrf: '', totpEnabled: false, prefs: { ...prefs, locale: 'en', timeZone: 'UTC' } };
+      savedAt = typeof stored.savedAt === 'number' ? stored.savedAt : null;
+      deps.session.me = { id: '', name: '', handle: '', role: 'member', grants, csrf: '', totpEnabled: false, prefs: { ...prefs, locale: stored.locale || 'en', timeZone: stored.timeZone || 'UTC' } };
       deps.session.status = 'signedIn';
       for (const [id, s] of Object.entries(stored.snapshots)) deps.stream.snapshots[id] = { ...s, stale: true };
       deps.pages.restore(stored.pages);
@@ -174,7 +202,9 @@ export function createOffline(deps: OfflineDeps) {
       stopRetry();
       restored = false;
       try {
-        deps.storage?.removeItem(OFFLINE_KEY);
+        const uid = deps.storage?.getItem(LAST_USER_KEY);
+        if (uid) deps.storage?.removeItem(offlineKey(uid));
+        deps.storage?.removeItem(LAST_USER_KEY);
       } catch {
         /* ignore */
       }
@@ -182,16 +212,16 @@ export function createOffline(deps: OfflineDeps) {
   };
 }
 
-function sessionStorageOrNull(): Storage | null {
+function storageOrNull(): Storage | null {
   try {
-    return window.sessionStorage;
+    return window.localStorage;
   } catch {
     return null;
   }
 }
 
 export const offline = createOffline({
-  storage: sessionStorageOrNull(),
+  storage: storageOrNull(),
   now: () => performance.now() + performance.timeOrigin,
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),

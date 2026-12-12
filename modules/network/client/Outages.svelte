@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ModuleApi, Translate } from '@dash/contract';
+  import { Empty, InlineError } from '@dash/ui';
   import type { Outage } from '../manifest.js';
   import { formatDateTime, formatDuration } from './format.js';
 
@@ -7,10 +8,12 @@
 
   let outages = $state.raw<Outage[] | undefined>();
   let failed = $state(false);
+  let attempt = $state(0);
 
   // Reload when a new snapshot arrives (an outage may have opened or closed); a new minute is often enough but the list is tiny.
   $effect(() => {
     void updatedAt;
+    void attempt;
     let live = true;
     api.get<Outage[]>('/outages').then(
       (o) => {
@@ -32,9 +35,9 @@
 
 <section aria-labelledby="net-outages">
   <h4 id="net-outages">{t('m.network.outages', 'Outages')}</h4>
-  {#if failed}<p role="alert">{t('m.network.outagesFailed', 'Could not load the outage list.')}</p>{/if}
+  {#if failed}<InlineError message={t('m.network.outagesFailed', 'Could not load the outage list.')} onretry={() => void attempt++} />{/if}
   {#if outages && outages.length === 0}
-    <p class="muted">{t('m.network.noOutages', 'No outages recorded.')}</p>
+    <Empty text={t('m.network.noOutages', 'No outages recorded.')} />
   {:else if outages}
     <ul class="outages">
       {#each outages as o (o.start)}

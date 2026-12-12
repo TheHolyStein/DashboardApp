@@ -2,7 +2,7 @@
   // One recipe: servings stepper that scales the quantities live, ingredients as tickable rows for cooking, steps, nutrition.
   import { untrack } from 'svelte';
   import type { ModuleApi, Translate } from '@dash/contract';
-  import { Button, ChecklistRow, Empty, TagChip } from '@dash/ui';
+  import { Button, ChecklistRow, ConfirmButton, Empty, TagChip } from '@dash/ui';
   import { scaledLine, totalMin, uiTags, type ApiTag, type Nutrition, type Recipe } from './store.svelte.js';
 
   type Props = {
@@ -22,7 +22,6 @@
   let status = $state<'loading' | 'ready' | 'missing'>('loading');
   let servings = $state(1);
   let ticked = $state<number[]>([]);
-  let confirming = $state(false);
   let seq = 0;
 
   $effect(() => {
@@ -31,7 +30,6 @@
     untrack(() => {
       status = 'loading';
       ticked = [];
-      confirming = false;
     });
     api
       .get<Recipe>(`/recipes/${encodeURIComponent(wanted)}`)
@@ -101,9 +99,9 @@
       <h3>{t('module.recipes.ingredients', 'Ingredients')}</h3>
       <div class="stepper" role="group" aria-label={t('module.recipes.servings', 'Servings')}>
         <span>{t('module.recipes.servings', 'Servings')}</span>
-        <button type="button" class="tap" aria-label={t('module.recipes.fewer', 'Fewer servings')} disabled={servings <= 1} onclick={() => step(-1)}>−</button>
+        <Button size="icon" aria-label={t('module.recipes.fewer', 'Fewer servings')} disabled={servings <= 1} onclick={() => step(-1)}>−</Button>
         <output aria-live="polite" data-value data-servings>{servings}</output>
-        <button type="button" class="tap" aria-label={t('module.recipes.more', 'More servings')} disabled={servings >= 50} onclick={() => step(1)}>+</button>
+        <Button size="icon" aria-label={t('module.recipes.more', 'More servings')} disabled={servings >= 50} onclick={() => step(1)}>+</Button>
       </div>
       {#each recipe.ingredients as ing, i (i)}
         {#if ing.section && ing.section !== recipe.ingredients[i - 1]?.section}<h4 data-user>{ing.section}</h4>{/if}
@@ -128,13 +126,12 @@
         {#if onplan}<Button variant="primary" data-edit onclick={() => recipe && onplan?.(recipe)}>{t('module.recipes.plan', 'Plan…')}</Button>{/if}
         {#if onedit}<Button data-edit onclick={() => onedit?.()}>{t('module.recipes.edit', 'Edit')}</Button>{/if}
         {#if ondelete}
-          {#if confirming}
-            <span role="alert">{t('module.recipes.confirmDelete', 'Delete this recipe and its upcoming meals?')}</span>
-            <Button variant="danger" data-edit onclick={() => ondelete?.()}>{t('module.recipes.confirm', 'Yes, delete')}</Button>
-            <Button onclick={() => (confirming = false)}>{t('module.recipes.cancel', 'Cancel')}</Button>
-          {:else}
-            <Button variant="danger" data-edit onclick={() => (confirming = true)}>{t('module.recipes.delete', 'Delete')}</Button>
-          {/if}
+          <ConfirmButton
+            label={t('module.recipes.delete', 'Delete')}
+            confirmLabel={t('module.recipes.confirm', 'Yes, delete')}
+            ariaLabel={t('module.recipes.confirmDelete', 'Delete this recipe and its upcoming meals?')}
+            onconfirm={() => ondelete?.()}
+          />
         {/if}
       </div>
     {/if}
@@ -149,12 +146,8 @@
   .tags { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   .nut { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; list-style: none; margin: 0; padding: 0; }
   .stepper { display: flex; align-items: center; gap: 0.6rem; margin-block: 0.4rem; }
-  .tap { font: inherit; min-width: 44px; min-height: 44px; border-radius: var(--db-radius, 8px); border: var(--db-border, 1px solid #c9ced6); background: transparent; color: var(--db-fg, #15181d); cursor: pointer; }
-  .tap:disabled { opacity: 0.55; cursor: not-allowed; }
-  .tap:focus-visible { outline: 2px solid var(--db-focus, #1d4ed8); outline-offset: 2px; }
   h4 { margin-top: 0.5rem; }
   .steps { margin: 0; padding-inline-start: 1.4rem; display: grid; gap: 0.5rem; }
   .steps .sec { list-style: none; font-weight: 600; margin-inline-start: -1.4rem; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-  @media (pointer: fine) and (min-width: 641px) { .tap { min-width: 2.25rem; min-height: 2.25rem; } }
 </style>

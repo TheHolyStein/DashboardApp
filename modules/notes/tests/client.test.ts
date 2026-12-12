@@ -124,6 +124,21 @@ describe('Detail', () => {
   });
 });
 
+describe('Detail delete', () => {
+  it('delete needs a confirm and sends the version as a query option, not in the path', async () => {
+    const list: NoteList = { epoch: snapshot.epoch, rev: snapshot.rev, board: 'shared', notes: [note({ id: 'a', version: 4 })] };
+    const del = vi.fn(() => Promise.resolve({ ...list, notes: [] }));
+    const { getByText } = render(client.Detail, { props: detailProps({ api: api({ get: vi.fn(() => Promise.resolve(list)), delete: del }) }) });
+    await settle();
+    getByText('Delete').click();
+    await settle();
+    expect(del).not.toHaveBeenCalled();
+    getByText('Delete note?').click();
+    await settle();
+    expect(del).toHaveBeenCalledWith('/notes/a', { version: 4 });
+  });
+});
+
 describe('Tile', () => {
   it('a private board tile shows the private line and no notes', () => {
     const { container } = render(client.Tile, {

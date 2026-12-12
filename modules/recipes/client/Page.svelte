@@ -2,7 +2,7 @@
   // Full page at ?p=recipes. `params.view` picks list | recipe | edit | plan; navigate() switches.
   import { untrack } from 'svelte';
   import type { PageProps } from '@dash/contract';
-  import { Button } from '@dash/ui';
+  import { Button, InlineError } from '@dash/ui';
   import Editor from './Editor.svelte';
   import ImportDialog from './ImportDialog.svelte';
   import List from './List.svelte';
@@ -28,6 +28,7 @@
     navigate({ view: 'edit', id: 'new' });
   }
   async function remove(): Promise<void> {
+    removeError = false;
     try {
       await api.delete(`/recipes/${encodeURIComponent(id)}`);
       navigate({ view: 'list' });
@@ -48,7 +49,7 @@
     <List {api} {t} tags={store.tags} {canEdit} onopen={(rid) => navigate({ view: 'recipe', id: rid })} onnew={() => { imported = null; navigate({ view: 'edit', id: 'new' }); }} onimport={() => (importing = true)} />
   {:else if view === 'recipe'}
     <div><Button onclick={() => navigate({ view: 'list' })}>{t('module.recipes.back', 'Back')}</Button></div>
-    {#if removeError}<p role="alert">{t('module.recipes.deleteFailed', 'Could not delete the recipe.')}</p>{/if}
+    {#if removeError}<InlineError message={t('module.recipes.deleteFailed', 'Could not delete the recipe.')} onretry={remove} />{/if}
     <RecipeView
       {api} {id} {t} {locale} tags={store.tags} {canEdit}
       onedit={() => navigate({ view: 'edit', id })}

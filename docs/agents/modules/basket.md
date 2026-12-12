@@ -14,7 +14,7 @@ Household shopping basket: ingredients needed for a chosen range (from `shopping
 | `server/stock.ts` | `subtractStock`: takes the pantry's share off a merged row (units g/kg, ml/l convertible) |
 | `server/migrations.ts` | Migration 1: `m_basket_items`, `m_basket_state`, `m_basket_off`, `m_basket_trip`; migration 2: `m_basket_anyway` |
 | `client/Page.svelte` | Page: `RangePicker`, By aisle / By recipe toggle, New trip (confirm), `RecipeStrip`, `Rows`, `AddItem` |
-| `client/store.svelte.ts` | `BasketStore`: `GET /view?tz=` on mount and on every snapshot change, optimistic mutations, newest answer wins (sequence counter) |
+| `client/store.svelte.ts` | `BasketStore`: `GET /view` (query `tz`) on mount and on every snapshot change, optimistic mutations, newest answer wins (sequence counter) |
 | `client/{RecipeStrip,Rows,AddItem,Tile,Detail}.svelte` | Strip chips with on/off checkbox, `ChecklistRow` rows + collapsed "In the basket", add field, tile, detail |
 | `fixtures/tile.json`, `fixtures/detail.json` | `BasketView`-shaped fixtures |
 | `tests/` | `helpers.ts` (mock `pantry.stock` provider), `items`, `needs`, `pantry`, `requests`, `server` (contract suite), `client` |
@@ -25,7 +25,7 @@ Household shopping basket: ingredients needed for a chosen range (from `shopping
 
 | Method path | Level | Notes |
 |---|---|---|
-| GET `/view` | view | `?tz=`; answers `BasketView` for the caller. Never prunes |
+| GET `/view` | view | query `tz`; answers `BasketView` for the caller. Never prunes |
 | POST `/items` | edit | manual item `{name, qty?, unit?, note?}` (category guessed server-side); answers `{id}`; unknown unit text becomes null unit |
 | PATCH `/items/:id` | edit | edit manual item |
 | DELETE `/items/:id` | edit | remove manual item (204) |
@@ -51,7 +51,7 @@ Handlers return 204 (undefined) unless noted. Errors: `invalid` (422), `not_foun
 
 ## Flow
 
-1. Page mounts / snapshot changes -> `store.refresh()` -> `GET /view?tz=<user zone>`.
+1. Page mounts / snapshot changes -> `store.refresh()` -> `GET /view` with query `tz` = user zone.
 2. `viewFor`: resolve the trip range in the zone -> `host.query('shopping.needs', range, {as: user})` -> `buildView` merges needs + manual items (`mergeNeeds`: normalised name, compatible unit, g/kg and ml/l only; incompatible units side by side) -> rows carry source recipes and creator ids.
 3. Tick: `POST /needs/:key/toggle` (optimistic in the store, then refetch; failed POST keeps the typed text and shows an error).
 4. Recipe strip: `POST /groups/:id/toggle`; "off" groups leave the totals.

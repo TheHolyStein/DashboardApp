@@ -69,7 +69,7 @@
     margin: 0;
     padding: 0.5rem 0.75rem;
     color: #fff;
-    background: rgb(0 0 0 / 0.65);
+    background: var(--db-scrim, rgb(0 0 0 / 0.65));
     font-size: 0.85rem;
   }
   .stale {

@@ -49,7 +49,7 @@ Read-only storage health, volume usage, disk status and temperature of a Synolog
 
 **HTTP routes** (module-relative, all `level: 'view'`):
 - `GET /detail` → `NasReading` (last stored reading). `not_found` if no reading yet.
-- `GET /history?series&from&to` → `{ series, points: [t_ms, value][] }`. `series` min 1 max 64. `from` default `to - 24h`; `to` default now. `invalid` if `from > to`. Max 600 points (slice-averaged).
+- `GET /history` (query `series`, `from`, `to`) → `{ series, points: [t_ms, value][] }`. `series` min 1 max 64. `from` default `to - 24h`; `to` default now. `invalid` if `from > to`. Max 600 points (slice-averaged).
 
 **Bus events published** (`host.bus.publish`):
 - `nas.health.changed` `{ status: Health, detail: string }`: only on status transition.

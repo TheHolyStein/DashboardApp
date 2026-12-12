@@ -10,6 +10,7 @@
   import { stream } from '../lib/stream.svelte.js';
   import { settingsArea } from '../lib/ui-state.svelte.js';
   import BackgroundHost from '../theme/BackgroundHost.svelte';
+  import { t } from '../lib/i18n.js';
   import { sceneEnv } from '../theme/env.svelte.js';
   import Banners from './Banners.svelte';
   import Catalog from './Catalog.svelte';
@@ -18,6 +19,7 @@
   import PageHost from './PageHost.svelte';
   import PageTabs from './PageTabs.svelte';
   import Pages from './Pages.svelte';
+  import Shortcuts from './Shortcuts.svelte';
   import SettingsDialog from './SettingsDialog.svelte';
   import TabBar from './TabBar.svelte';
   import TopBar from './TopBar.svelte';
@@ -40,6 +42,12 @@
   $effect(() => {
     if (session.me) page.dropIfUnavailable();
   });
+
+  // A hash link would change the URL (the router owns it): move focus instead.
+  function skip(e: MouseEvent): void {
+    e.preventDefault();
+    document.getElementById('main-content')?.focus();
+  }
 
   onMount(() => {
     sceneEnv.bindSnapshots(() => ({ weather: firstData('weather'), moon: firstData('moon') }));
@@ -65,9 +73,10 @@
   });
 </script>
 
+<a class="skip" href="#main-content" onclick={skip}>{t('shell.skip', 'Skip to content')}</a>
 <BackgroundHost background={pages.current?.background ?? null} page={pages.currentId ?? undefined} />
 <Banners />
-<main class="signed-in" data-region="shell-content" style:padding-bottom={tabBarShown ? '4.5rem' : undefined}>
+<main id="main-content" tabindex="-1" class="signed-in" data-region="shell-content" style:padding-bottom={tabBarShown ? '4.5rem' : undefined}>
   <TopBar><PageTabs /></TopBar>
   {#if page.current}<PageHost />{:else}<Pages />{/if}
   <DetailHost />
@@ -77,8 +86,12 @@
   {#if tabBarShown}<TabBar />{/if}
 </main>
 <NotificationToasts />
+<Shortcuts />
 
 <style>
   /* No background here: the theme's layer sits at z-index -1 behind this. */
+  .skip { position: absolute; left: 0.5rem; top: -4rem; z-index: 100; padding: 0.5rem 1rem; color: var(--db-fg, #15181d); background: var(--db-surface, #fff); border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); }
+  .skip:focus { top: 0.5rem; }
+  .signed-in:focus { outline: none; }
   .signed-in { padding: 0 0.5rem 1rem; background: transparent; }
 </style>
