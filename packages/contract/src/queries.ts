@@ -13,12 +13,15 @@ export const ShoppingNeed = z.object({
   category: z.string().nullable(), groupId: z.string(), groupTitle: z.string(),
   groupDate: z.string(), createdBy: z.string().nullable(),
 });
+/** One thing the household has at home; `name` is normalized (lower case, no plural/adjective noise), qty and unit are null when unknown. */
+export const PantryStock = z.object({ name: z.string(), qty: z.number().nullable(), unit: z.string().nullable() });
 const Range = z.object({ from: z.string(), to: z.string() });   // UTC ISO, half-open
 
 /** Cross-module query catalog. Adding a query = adding a key here. */
 export const queries = {
   'dated.items':    { args: Range, result: DatedItem },
   'shopping.needs': { args: Range, result: ShoppingNeed },
+  'pantry.stock':   { args: z.object({}), result: PantryStock },
 } as const;
 export type QueryName = keyof typeof queries;
 export type QueryArgs<Q extends QueryName> = z.infer<(typeof queries)[Q]['args']>;

@@ -32,6 +32,9 @@ export const events = {
   'basket.add.request':       z.object({ sourceKey: z.string(), name: z.string(), qty: z.number().nullable(), unit: z.string().nullable(),
                                 note: z.string().nullable(), createdBy: z.string().nullable() }),
   'basket.remove.request':    z.object({ sourceKey: z.string() }),
+  /** Basket -> pantry: bought things go to the household stock (merged by normalized name and compatible unit). */
+  'pantry.add.request':       z.object({ items: z.array(z.object({ name: z.string(), qty: z.number().nullable().optional(), unit: z.string().nullable().optional() })),
+                                by: z.string().nullable() }),
   'todo.changed':             z.object({ itemId: z.string(), kind: z.enum(['created','updated','done','deleted']) }),
   'wled.apply.request':       z.object({ target: z.string(), preset: z.string().optional(), on: z.boolean().optional(),
                                 color: z.string().optional(), effect: z.string().optional(), flash: z.boolean().optional(),

@@ -13,3 +13,8 @@ test('DatedItem rejects a missing href', () => {
 });
 test('shopping.needs args reject a non-string range', () =>
   expect(queries['shopping.needs'].args.safeParse({ from: 1 }).success).toBe(false));
+test('pantry.stock takes no arguments and answers name, qty and unit', () => {
+  expect(queries['pantry.stock'].args.safeParse({}).success).toBe(true);
+  expect(queries['pantry.stock'].result.safeParse({ name: 'flour', qty: 500, unit: 'g' }).success).toBe(true);
+  expect(queries['pantry.stock'].result.safeParse({ name: 'salt' }).success).toBe(false);
+});
