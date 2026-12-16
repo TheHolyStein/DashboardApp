@@ -1,29 +1,82 @@
-import { z } from 'zod';
 import { defineManifest } from '@dash/module-kit';
+import { z } from 'zod';
+
+export const MAX_OPTIONS = 10;
+export const MIN_OPTIONS = 2;
+export const MAX_SNAPSHOT_POLLS = 6;
+
+/** One option of an open poll in the shared snapshot: counts only, never who voted. */
+export interface SnapshotOption {
+  id: string;
+  label: string;
+  count: number;
+}
+
+export interface SnapshotPoll {
+  id: string;
+  question: string;
+  multiple: boolean;
+  anonymous: boolean;
+  allowAdd: boolean;
+  closesAt: string | null;
+  totalVoters: number;
+  options: SnapshotOption[];
+}
+
+/** Shared (module-wide) snapshot: open polls, newest first. No per-user choice, no voter names. */
+export interface Snapshot {
+  rev: number;
+  openTotal: number;
+  polls: SnapshotPoll[];
+}
+
+export interface WireOption {
+  id: string;
+  label: string;
+  count: number;
+  /** Percent of voters (0..100, rounded). */
+  pct: number;
+  /** Voter names; present only on named polls, otherwise the key is absent. */
+  voters?: string[];
+}
+
+/** A poll as one caller sees it (GET /polls). `mine` is the caller's own choice. */
+export interface WirePoll {
+  id: string;
+  question: string;
+  multiple: boolean;
+  anonymous: boolean;
+  allowAdd: boolean;
+  createdBy: { id: string; name: string };
+  createdAt: string;
+  closesAt: string | null;
+  closedAt: string | null;
+  open: boolean;
+  totalVoters: number;
+  options: WireOption[];
+  mine: string[];
+  canManage: boolean;
+}
+
+export interface PollList {
+  rev: number;
+  polls: WirePoll[];
+}
 
 export default defineManifest({
   id: 'polls',
   name: 'Polls',
-  description: 'TODO: one sentence about what Polls shows.',
+  description: 'Household polls: ask a question, let everyone vote, see results as bars.',
   version: '0.1.0',
   icon: 'note',
   scope: 'shared',
   multiInstance: false,
-  tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 4 } },
-  // Per-instance settings (edited in the tile's settings pane). Secrets: manifest `secrets: [{ name, label }]` + host.secrets, never here.
-  // settings: z.object({ city: z.string().trim().min(1).max(80).default('Berlin') }),
+  tile: { default: { w: 3, h: 3 }, min: { w: 2, h: 2 }, max: { w: 6, h: 6 } },
   settings: z.object({}),
   config: z.object({}),
   levels: ['view', 'edit'],
-  // Jobs (`name` must match a key of `jobs:` in server/index.ts):
-  // jobs: [{ name: 'refresh', intervalSec: 900, mode: 'always', per: 'module', timeoutSec: 30 }],
-  jobs: [],
+  jobs: [{ name: 'closeDue', intervalSec: 60, mode: 'always', per: 'module', timeoutSec: 30 }],
   publishes: [],
   subscribes: [],
   outbound: [],
-  // Full page at ?p=<id> (needs `page` in client/index.ts too):
-  // page: { order: 50, title: 'Polls', icon: 'note' },
-  // Cross-module data (never import another module): `provides`/`queries` name entries of the query catalog
-  // (packages/contract/src/queries.ts); answer them in server `answer`, ask them with host.query.
-  // provides: ['dated.items'], queries: ['shopping.needs'],
 });

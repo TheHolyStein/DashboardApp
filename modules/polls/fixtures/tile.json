@@ -1,1 +1,33 @@
-{ "value": 42, "label": "Example" }
+{
+  "rev": 1781000000000,
+  "openTotal": 2,
+  "polls": [
+    {
+      "id": "p1",
+      "question": "Pizza or pasta tonight?",
+      "multiple": false,
+      "anonymous": false,
+      "allowAdd": true,
+      "closesAt": "2026-12-14T18:00:00.000Z",
+      "totalVoters": 3,
+      "options": [
+        { "id": "o1", "label": "Pizza", "count": 2 },
+        { "id": "o2", "label": "Pasta", "count": 1 },
+        { "id": "o3", "label": "Sushi", "count": 0 }
+      ]
+    },
+    {
+      "id": "p2",
+      "question": "Which weekend for the trip?",
+      "multiple": true,
+      "anonymous": true,
+      "allowAdd": false,
+      "closesAt": null,
+      "totalVoters": 1,
+      "options": [
+        { "id": "o4", "label": "Mar 6", "count": 1 },
+        { "id": "o5", "label": "Mar 13", "count": 0 }
+      ]
+    }
+  ]
+}
