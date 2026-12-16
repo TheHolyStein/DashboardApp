@@ -1,39 +1,199 @@
 import { describe, expect, it } from 'vitest';
 import { createMockHostWithSetup, createMockRouter } from '@dash/module-kit/testing';
 import server from '../server/index.js';
+import type { Overview, Snapshot } from '../manifest.js';
 
-async function setup() {
-  const host = await createMockHostWithSetup(server); // applies the migrations, then runs setup (creates the pusher)
-  return { host, router: createMockRouter(server, host) };
+const NOW = new Date('2026-01-07T12:00:00.000Z'); // a Wednesday
+const HOUR = 3_600_000;
+
+async function setup(zone = 'UTC') {
+  const host = await createMockHostWithSetup(server, {
+    now: NOW,
+    prepare: (h) => {
+      h.setInstances([
+        { id: 'i1', ownerId: 'u1', pageId: 'p1', settings: {} },
+        { id: 'i2', ownerId: 'u2', pageId: 'p2', settings: {} },
+      ]);
+      h.setUsers([
+        { id: 'u1', name: 'One', handle: 'one', timeZone: zone },
+        { id: 'u2', name: 'Two', handle: 'two' },
+      ]);
+    },
+  });
+  const router = createMockRouter(server, host);
+  const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, level: 'view' | 'edit', body?: unknown, user = 'u1') =>
+    router.call(method, path, { level, body, user: { id: user } });
+  const project = async (name = 'Alpha', user = 'u1'): Promise<string> =>
+    ((await call('POST', '/projects', 'edit', { name, color: 'ok' }, user)).body as { id: string }).id;
+  const entry = (projectId: string, start: string, end: string, note = '') => call('POST', '/entries', 'edit', { projectId, start, end, note });
+  const overview = async (user = 'u1') => (await call('GET', '/overview', 'view', undefined, user)).body as Overview;
+  return { host, router, call, project, entry, overview };
 }
 
-describe('items routes', () => {
-  it('creates an item with a time-ordered id and pushes one snapshot', async () => {
-    const { host, router } = await setup();
-    const res = await router.call('POST', '/items', { level: 'edit', body: { label: 'First' } });
+describe('projects', () => {
+  it('creates, validates, patches, archives and deletes (204)', async () => {
+    const { call, project, overview } = await setup();
+    const id = await project();
+    expect((await call('POST', '/projects', 'edit', { name: '', color: 'ok' })).status).toBe(422);
+    expect((await call('POST', '/projects', 'edit', { name: 'x', color: 'pink' })).status).toBe(422);
+    expect((await call('POST', '/projects', 'view', { name: 'x', color: 'ok' })).status).toBe(403);
+    expect((await call('PATCH', `/projects/${id}`, 'edit', { name: 'Beta', archived: true })).status).toBe(204);
+    expect((await overview()).projects).toEqual([{ id, name: 'Beta', color: 'ok', archived: true }]);
+    expect((await call('DELETE', `/projects/${id}`, 'edit')).status).toBe(204);
+    expect((await overview()).projects).toEqual([]);
+  });
+});
+
+describe('timer', () => {
+  it('starting another project stops the running one; one running per user', async () => {
+    const { host, call, project } = await setup();
+    const a = await project('A');
+    const b = await project('B');
+    const first = (await call('POST', '/timer/start', 'edit', { projectId: a })).body as Snapshot;
+    expect(first.running?.projectId).toBe(a);
+    host.advance(HOUR);
+    const second = (await call('POST', '/timer/start', 'edit', { projectId: b })).body as Snapshot;
+    expect(second.running?.projectId).toBe(b);
+    expect(second.todayDoneMs).toBe(HOUR);
+    expect(second.rev).toBeGreaterThan(first.rev);
+    const open = host.store.db.all<{ n: number }>('SELECT COUNT(*) AS n FROM m_timetrack_entries WHERE end_at IS NULL');
+    expect(open[0]?.n).toBe(1);
+    const stopped = (await call('POST', '/timer/stop', 'edit')).body as Snapshot;
+    expect(stopped.running).toBeNull();
+  });
+
+  it('start on the same project is a no-op; archived or foreign projects are rejected', async () => {
+    const { host, call, project } = await setup();
+    const a = await project('A');
+    const other = await project('Theirs', 'u2');
+    await call('POST', '/timer/start', 'edit', { projectId: a });
+    host.advance(HOUR);
+    const again = (await call('POST', '/timer/start', 'edit', { projectId: a })).body as Snapshot;
+    expect(again.todayDoneMs).toBe(0);
+    expect((await call('POST', '/timer/start', 'edit', { projectId: other })).status).toBe(404);
+    await call('PATCH', `/projects/${a}`, 'edit', { archived: true }); // stops the timer too
+    expect((await call('POST', '/timer/start', 'edit', { projectId: a })).status).toBe(422);
+    expect(((await call('POST', '/timer/stop', 'edit')).body as Snapshot).running).toBeNull();
+  });
+
+  it('view level cannot start', async () => {
+    const { call, project } = await setup();
+    const a = await project();
+    expect((await call('POST', '/timer/start', 'view', { projectId: a })).status).toBe(403);
+    expect((await call('POST', '/timer/stop', 'view')).status).toBe(403);
+  });
+
+  it('pushes only to the owner instances', async () => {
+    const { host, call, project } = await setup();
+    const a = await project();
+    await call('POST', '/timer/start', 'edit', { projectId: a });
+    expect(host.pushed.every((p) => p.instanceId === 'i1')).toBe(true);
+    expect(host.pushed.length).toBeGreaterThan(0);
+  });
+});
+
+describe('entries and totals', () => {
+  it('manual entry in the user zone, totals today and week, edit and delete', async () => {
+    const { call, project, entry, overview } = await setup('Europe/Berlin'); // UTC+1 in January
+    const a = await project();
+    const res = await entry(a, '2026-01-07T08:00', '2026-01-07T10:30', 'Work');
     expect(res.status).toBe(200);
-    expect((res.body as { id: string }).id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-    expect(host.pushed).toEqual([{ instanceId: null, data: { value: 1, label: 'First' } }]);
+    await entry(a, '2026-01-05T09:00', '2026-01-05T10:00'); // Monday of the same ISO week
+    await entry(a, '2026-01-04T09:00', '2026-01-04T10:00'); // Sunday: last week
+    const o = await overview();
+    expect(o.today[a]).toBe(2.5 * HOUR);
+    expect(o.week[a]).toBe(3.5 * HOUR);
+    expect(o.days).toHaveLength(14);
+    expect(o.entries[0]).toMatchObject({ start: '2026-01-07T07:00:00.000Z', startLocal: '2026-01-07T08:00', note: 'Work' });
+    const id = o.entries[0]?.id ?? '';
+    expect((await call('PATCH', `/entries/${id}`, 'edit', { end: '2026-01-07T09:00' })).status).toBe(204);
+    expect((await overview()).today[a]).toBe(HOUR);
+    expect((await call('DELETE', `/entries/${id}`, 'edit')).status).toBe(204);
+    expect((await overview()).today[a]).toBeUndefined();
   });
 
-  it('the instance route needs an instance the caller may see', async () => {
-    const { host, router } = await setup();
-    host.setInstances([{ id: 'i1', ownerId: 'u1', pageId: 'p1', settings: {} }, { id: 'i2', ownerId: 'u2', pageId: 'p2', settings: {} }]);
-    expect((await router.call('GET', '/instance', { level: 'view', instance: 'i1' })).body).toEqual({ instanceId: 'i1', settings: {} });
-    expect((await router.call('GET', '/instance', { level: 'view', instance: 'i2' })).status).toBe(404);
-    expect((await router.call('GET', '/instance', { level: 'view' })).status).toBe(404);
+  it('splits an entry spanning midnight by local day', async () => {
+    const { project, entry, overview } = await setup('Europe/Berlin');
+    const a = await project();
+    await entry(a, '2026-01-06T22:00', '2026-01-07T02:00');
+    const o = await overview();
+    expect(o.today[a]).toBe(2 * HOUR);
+    expect(o.days.find((d) => d.date === '2026-01-06')?.ms[a]).toBe(2 * HOUR);
   });
 
-  it('rejects an invalid body with 422 and a viewer with 403', async () => {
-    const { router } = await setup();
-    expect((await router.call('POST', '/items', { level: 'edit', body: { label: '' } })).status).toBe(422);
-    expect((await router.call('POST', '/items', { level: 'view', body: { label: 'x' } })).status).toBe(403);
+  it('rejects bad spans with 422', async () => {
+    const { project, entry, call } = await setup();
+    const a = await project();
+    expect((await entry(a, '2026-01-07T10:00', '2026-01-07T09:00')).status).toBe(422);
+    expect((await entry(a, '2026-01-07T13:00', '2026-01-07T14:00')).status).toBe(422); // future
+    expect((await entry(a, '2026-01-05T08:00', '2026-01-06T10:00')).status).toBe(422); // > 24 h
+    expect((await call('POST', '/entries', 'edit', { projectId: a, start: 'x', end: 'y' })).status).toBe(422);
+    expect((await call('POST', '/entries', 'view', { projectId: a, start: '2026-01-07T08:00', end: '2026-01-07T09:00' })).status).toBe(403);
   });
 
-  it('delete answers 204 and an unchanged snapshot is not pushed twice', async () => {
-    const { host, router } = await setup();
-    expect((await router.call('DELETE', '/items/none', { level: 'edit' })).status).toBe(204);
-    expect((await router.call('DELETE', '/items/none', { level: 'edit' })).status).toBe(204);
-    expect(host.pushed).toHaveLength(1);
+  it('counts the running entry in the totals', async () => {
+    const { host, call, project, overview } = await setup();
+    const a = await project();
+    await call('POST', '/timer/start', 'edit', { projectId: a });
+    host.advance(90 * 60_000);
+    expect((await overview()).today[a]).toBe(1.5 * HOUR);
+  });
+
+  it('a running entry cannot get an end', async () => {
+    const { call, project, overview } = await setup();
+    const a = await project();
+    await call('POST', '/timer/start', 'edit', { projectId: a });
+    const id = (await overview()).entries[0]?.id ?? '';
+    expect((await call('PATCH', `/entries/${id}`, 'edit', { end: '2026-01-07T12:00' })).status).toBe(422);
+  });
+});
+
+describe('privacy', () => {
+  it('users never see or touch each other data', async () => {
+    const { call, project, entry, overview } = await setup();
+    const a = await project('Mine');
+    await entry(a, '2026-01-07T08:00', '2026-01-07T09:00');
+    const e = (await overview()).entries[0]?.id ?? '';
+    expect((await overview('u2')).projects).toEqual([]);
+    expect((await overview('u2')).entries).toEqual([]);
+    expect((await call('DELETE', `/entries/${e}`, 'edit', undefined, 'u2')).status).toBe(404);
+    expect((await call('PATCH', `/projects/${a}`, 'edit', { name: 'x' }, 'u2')).status).toBe(404);
+    expect((await call('DELETE', `/projects/${a}`, 'edit', undefined, 'u2')).status).toBe(404);
+    const csv = (await call('GET', '/export', 'view', undefined, 'u2')).body as { data: Uint8Array };
+    expect(new TextDecoder().decode(csv.data)).not.toContain('Mine');
+  });
+
+  it('snapshots of one owner carry only that owner projects', async () => {
+    const { host, project } = await setup();
+    await project('Secret');
+    expect(host.pushed.some((p) => p.instanceId === 'i2')).toBe(false);
+  });
+});
+
+describe('CSV export', () => {
+  it('returns text/csv with escaped fields and formula guard', async () => {
+    const { call, project, entry } = await setup();
+    const a = await project('=SUM(A1)');
+    await entry(a, '2026-01-07T08:00', '2026-01-07T09:00', 'say "hi", ok\n+x');
+    const res = await call('GET', '/export', 'view');
+    expect(res.status).toBe(200);
+    const body = res.body as { data: Uint8Array; contentType: string };
+    expect(body.contentType).toContain('text/csv');
+    const text = new TextDecoder().decode(body.data);
+    expect(text).toContain("'=SUM(A1),2026-01-07,2026-01-07T08:00:00.000Z,2026-01-07T09:00:00.000Z,60,\"say \"\"hi\"\", ok\n+x\"");
+  });
+});
+
+describe('rollover job', () => {
+  it('pushes a new snapshot when the local day changes', async () => {
+    const { host } = await setup();
+    const run = () => server.jobs!['rollover']!({ host, instance: null, signal: new AbortController().signal });
+    await run();
+    const n = host.pushed.length;
+    await run();
+    expect(host.pushed).toHaveLength(n); // unchanged: deduped
+    host.advance(13 * HOUR);
+    await run();
+    expect(host.pushed.length).toBe(n + 2);
   });
 });

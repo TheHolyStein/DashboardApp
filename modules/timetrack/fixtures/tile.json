@@ -1,1 +1,12 @@
-{ "value": 42, "label": "Example" }
+{
+  "epoch": "boot-1",
+  "rev": 3,
+  "dayStart": "2026-01-01T00:00:00.000Z",
+  "todayDoneMs": 5400000,
+  "running": { "entryId": "e1", "projectId": "p1", "startedAt": "2026-01-01T09:00:00.000Z" },
+  "lastProjectId": "p1",
+  "projects": [
+    { "id": "p1", "name": "Website", "color": "accent", "archived": false },
+    { "id": "p2", "name": "Admin", "color": "warn", "archived": false }
+  ]
+}

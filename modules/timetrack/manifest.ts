@@ -1,29 +1,86 @@
 import { z } from 'zod';
 import { defineManifest } from '@dash/module-kit';
 
+/** Project colours are theme tokens (`--db-<key>`), so every theme restyles them. */
+export const COLORS = ['accent', 'accent-2', 'ok', 'warn', 'crit', 'muted'] as const;
+export type Color = (typeof COLORS)[number];
+
+export interface Project {
+  id: string;
+  name: string;
+  color: Color;
+  archived: boolean;
+}
+
+export interface Running {
+  entryId: string;
+  projectId: string;
+  /** ISO UTC. The client counts up from here. */
+  startedAt: string;
+}
+
+/**
+ * What the server pushes to the owner's instances. `epoch` names the server boot and `rev` rises with every change
+ * of the owner's data; clients keep the newest by `accept` (client/format.ts). `todayDoneMs` counts finished
+ * entries since `dayStart` (the start of the owner's local day, ISO UTC); the running entry is added by the client.
+ */
+export interface Snapshot {
+  epoch: string;
+  rev: number;
+  dayStart: string;
+  todayDoneMs: number;
+  running: Running | null;
+  /** Project of the newest entry (if still active): the tile's one-tap start. */
+  lastProjectId: string | null;
+  /** Active (not archived) projects only. */
+  projects: Project[];
+}
+
+export interface Entry {
+  id: string;
+  projectId: string;
+  /** ISO UTC. */
+  start: string;
+  /** ISO UTC; null while running. */
+  end: string | null;
+  /** `YYYY-MM-DDTHH:mm` in the owner's zone (for datetime-local inputs). */
+  startLocal: string;
+  endLocal: string | null;
+  note: string;
+}
+
+export interface DayTotals {
+  date: string;
+  ms: Record<string, number>;
+}
+
+/** `GET /overview`: everything the detail view shows. Totals include the running entry up to `asOf`. */
+export interface Overview {
+  asOf: string;
+  projects: Project[];
+  entries: Entry[];
+  today: Record<string, number>;
+  week: Record<string, number>;
+  days: DayTotals[];
+  todayTotal: number;
+  weekTotal: number;
+}
+
 export default defineManifest({
   id: 'timetrack',
   name: 'Timetrack',
-  description: 'TODO: one sentence about what Timetrack shows.',
+  description: 'Track time per project with a running timer and manual entries, with daily and weekly totals and a CSV export.',
   version: '0.1.0',
-  icon: 'note',
-  scope: 'shared',
+  icon: 'timer',
+  scope: 'user',
   multiInstance: false,
-  tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 4 } },
-  // Per-instance settings (edited in the tile's settings pane). Secrets: manifest `secrets: [{ name, label }]` + host.secrets, never here.
-  // settings: z.object({ city: z.string().trim().min(1).max(80).default('Berlin') }),
+  tile: { default: { w: 2, h: 2 }, min: { w: 2, h: 1 }, max: { w: 4, h: 4 } },
   settings: z.object({}),
   config: z.object({}),
   levels: ['view', 'edit'],
-  // Jobs (`name` must match a key of `jobs:` in server/index.ts):
-  // jobs: [{ name: 'refresh', intervalSec: 900, mode: 'always', per: 'module', timeoutSec: 30 }],
-  jobs: [],
+  // Pushes a fresh snapshot when the local day rolls over and after a restart.
+  jobs: [{ name: 'rollover', intervalSec: 60, mode: 'always', per: 'module' }],
   publishes: [],
   subscribes: [],
   outbound: [],
-  // Full page at ?p=<id> (needs `page` in client/index.ts too):
-  // page: { order: 50, title: 'Timetrack', icon: 'note' },
-  // Cross-module data (never import another module): `provides`/`queries` name entries of the query catalog
-  // (packages/contract/src/queries.ts); answer them in server `answer`, ask them with host.query.
-  // provides: ['dated.items'], queries: ['shopping.needs'],
 });
