@@ -4,21 +4,16 @@
   import { onMount, untrack } from 'svelte';
   import { Button, Chart, ConfirmButton, Empty, InlineError, formatDateTime, serial } from '@dash/ui';
   import type { DetailProps } from '@dash/contract';
-  import { COLORS, type Color, type Entry, type Overview, type Snapshot } from '../manifest.js';
+  import { COLORS, type Color, type Entry, type Overview, type Snapshot, type State } from '../manifest.js';
   import EntryForm, { type Values } from './EntryForm.svelte';
   import { projectTotals, totalPoints } from './chart.js';
   import { useClock } from './clock.svelte.js';
-  import { EMPTY_SNAPSHOT, accept, elapsedMs, hm, hms, swatch, todayMs } from './format.js';
+  import { EMPTY_STATE, accept, elapsedMs, hm, hms, overlong, swatch, todayMs } from './format.js';
 
   let { data, level, isOwner, api, t, locale, timeZone }: DetailProps<Snapshot> = $props();
 
-  let held = $state.raw<Snapshot>(untrack(() => data ?? EMPTY_SNAPSHOT));
-  $effect.pre(() => {
-    const next = data;
-    untrack(() => {
-      if (next) held = accept(held, next);
-    });
-  });
+  // The pushed snapshot is public; the owner's private state comes from `GET /state` (see Tile).
+  let held = $state.raw<State>(EMPTY_STATE);
 
   const clock = useClock(() => held.running !== null);
   const nowMs = $derived(clock.now.getTime());
@@ -28,6 +23,8 @@
   let loadFailed = $state(false);
   let busy = $state(false);
   let failed = $state(false);
+  let overlap = $state(false);
+  let capped = $state(false);
   let again: () => Promise<void> = async () => undefined;
 
   async function load(): Promise<void> {
@@ -39,16 +36,21 @@
       loadFailed = true;
     }
   }
-  onMount(() => void load());
-  // Another device changed something: read the totals again.
-  let seen = untrack(() => held.rev);
+  async function loadState(): Promise<void> {
+    if (!isOwner) return;
+    try {
+      held = accept(held, await api.get<State>('/state'));
+    } catch {
+      loadFailed = true;
+    }
+  }
+  const reload = (): Promise<void> => Promise.all([loadState(), load()]).then(() => undefined);
+  onMount(() => void reload());
+  // Another device changed something (the pushed rev moved): read everything again.
   $effect(() => {
-    const rev = held.rev;
+    const next = data;
     untrack(() => {
-      if (rev !== seen) {
-        seen = rev;
-        void load();
-      }
+      if (next && (next.epoch !== held.epoch || next.rev > held.rev)) void reload();
     });
   });
 
@@ -56,13 +58,19 @@
   const act = serial(async (run: () => Promise<unknown>): Promise<boolean> => {
     busy = true;
     failed = false;
+    overlap = false;
+    capped = false;
     again = async () => void (await act(run));
     try {
       const res = await run();
-      if (res && typeof res === 'object' && 'epoch' in res) held = accept(held, res as Snapshot);
-      await load();
+      if (res && typeof res === 'object' && 'epoch' in res) {
+        held = accept(held, res as State);
+        capped = (res as State).capped === true;
+      }
+      await reload();
       return true;
-    } catch {
+    } catch (err) {
+      overlap = (err as { code?: string }).code === 'conflict';
       failed = true;
       return false;
     } finally {
@@ -108,7 +116,20 @@
   }
 
   async function saveEntry(id: string | undefined, v: Values): Promise<void> {
-    const body = { projectId: v.projectId, start: v.start, end: v.end, note: v.note };
+    let body: Record<string, string> = { projectId: v.projectId, start: v.start, end: v.end, note: v.note };
+    if (id) {
+      // Only changed fields go to the server: an untouched start or end keeps its exact time (no truncation to the minute).
+      const entry = overview?.entries.find((e) => e.id === id);
+      const before = entry ? valuesOf(entry) : undefined;
+      const open = entry?.end === null;
+      body = Object.fromEntries(
+        Object.entries(body).filter(([k, val]) => !(open && k === 'end') && (!before || before[k as keyof Values] !== val)),
+      );
+      if (Object.keys(body).length === 0) {
+        editing = undefined;
+        return;
+      }
+    }
     const ok = await act(() => (id ? api.patch(`/entries/${id}`, body) : api.post('/entries', body)));
     if (ok) {
       editing = undefined;
@@ -128,7 +149,9 @@
   <h2>{t('m.timetrack.detail', 'Time tracking')}</h2>
 
   <div class="now">
-    {#if held.running}
+    {#if !isOwner}
+      <p class="muted">{data?.running ? t('m.timetrack.runningShared', 'A timer is running') : t('m.timetrack.idle', 'No timer running')}</p>
+    {:else if held.running}
       <p class="project">
         {#if runningProject}<span class="dot" style:background={swatch(runningProject.color)}></span>{/if}
         <span data-user>{runningProject?.name ?? ''}</span>
@@ -139,13 +162,15 @@
       <p class="muted">{t('m.timetrack.idle', 'No timer running')}</p>
     {/if}
   </div>
-  <p>
+  {#if isOwner}<p>
     <span>{t('m.timetrack.today', 'Today')}</span> <span data-value>{hm(overview ? overview.todayTotal + extra : todayMs(held, nowMs))}</span>
     {#if overview}
       <span class="muted">{t('m.timetrack.week', 'This week')}</span> <span data-value>{hm(overview.weekTotal + extra)}</span>
     {/if}
-  </p>
-  {#if failed}<InlineError message={t('m.timetrack.failed', 'Could not save.')} onretry={() => again()} />{/if}
+  </p>{/if}
+  {#if overlong(held.running, nowMs)}<p class="muted">{t('m.timetrack.overlong', 'Running for over 24 hours. The entry is cut at 24 hours when you stop it.')}</p>{/if}
+  {#if capped}<p class="muted">{t('m.timetrack.capped', 'The forgotten timer was cut at 24 hours. Edit the entry if needed.')}</p>{/if}
+  {#if failed}<InlineError message={overlap ? t('m.timetrack.overlap', 'This overlaps another entry.') : t('m.timetrack.failed', 'Could not save.')} onretry={() => again()} />{/if}
   {#if loadFailed}<InlineError message={t('m.timetrack.loadFailed', 'Could not load the data.')} onretry={load} />{/if}
 
   {#if isOwner}
@@ -256,6 +281,7 @@
           {#if editing === e.id && canEdit}
             <div data-edit>
               <EntryForm
+                open={e.end === null}
                 projects={projects.filter((p) => !p.archived || p.id === e.projectId)}
                 initial={valuesOf(e)}
                 {busy}

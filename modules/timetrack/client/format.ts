@@ -1,6 +1,6 @@
-import type { Color, Project, Running, Snapshot } from '../manifest.js';
+import type { Color, Project, Running, State } from '../manifest.js';
 
-export const EMPTY_SNAPSHOT: Snapshot = {
+export const EMPTY_STATE: State = {
   epoch: '',
   rev: -1,
   dayStart: '1970-01-01T00:00:00.000Z',
@@ -35,15 +35,20 @@ export function elapsedMs(running: Running | null, nowMs: number): number {
 }
 
 /** Today's total: finished entries plus the part of the running one that falls into today. */
-export function todayMs(s: Snapshot, nowMs: number): number {
+export function todayMs(s: State, nowMs: number): number {
   if (!s.running) return s.todayDoneMs;
   const from = Math.max(Date.parse(s.running.startedAt), Date.parse(s.dayStart));
   return s.todayDoneMs + Math.max(0, nowMs - from);
 }
 
 /** The project the tile's one-tap start uses: the last one, else the first active one. */
-export function quickProject(s: Snapshot): Project | undefined {
+export function quickProject(s: State): Project | undefined {
   return s.projects.find((p) => p.id === s.lastProjectId) ?? s.projects[0];
 }
+
+export const DAY_MS = 86_400_000;
+
+/** True when the running entry is older than 24 h (it is cut at 24 h when stopped). */
+export const overlong = (running: Running | null, nowMs: number): boolean => elapsedMs(running, nowMs) > DAY_MS;
 
 export const swatch = (color: Color): string => `var(--db-${color})`;

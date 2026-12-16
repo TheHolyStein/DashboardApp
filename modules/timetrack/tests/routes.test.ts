@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createMockHostWithSetup, createMockRouter } from '@dash/module-kit/testing';
 import server from '../server/index.js';
-import type { Overview, Snapshot } from '../manifest.js';
+import type { Overview, State } from '../manifest.js';
 
 const NOW = new Date('2026-01-07T12:00:00.000Z'); // a Wednesday
 const HOUR = 3_600_000;
@@ -49,16 +49,16 @@ describe('timer', () => {
     const { host, call, project } = await setup();
     const a = await project('A');
     const b = await project('B');
-    const first = (await call('POST', '/timer/start', 'edit', { projectId: a })).body as Snapshot;
+    const first = (await call('POST', '/timer/start', 'edit', { projectId: a })).body as State;
     expect(first.running?.projectId).toBe(a);
     host.advance(HOUR);
-    const second = (await call('POST', '/timer/start', 'edit', { projectId: b })).body as Snapshot;
+    const second = (await call('POST', '/timer/start', 'edit', { projectId: b })).body as State;
     expect(second.running?.projectId).toBe(b);
     expect(second.todayDoneMs).toBe(HOUR);
     expect(second.rev).toBeGreaterThan(first.rev);
     const open = host.store.db.all<{ n: number }>('SELECT COUNT(*) AS n FROM m_timetrack_entries WHERE end_at IS NULL');
     expect(open[0]?.n).toBe(1);
-    const stopped = (await call('POST', '/timer/stop', 'edit')).body as Snapshot;
+    const stopped = (await call('POST', '/timer/stop', 'edit')).body as State;
     expect(stopped.running).toBeNull();
   });
 
@@ -68,12 +68,12 @@ describe('timer', () => {
     const other = await project('Theirs', 'u2');
     await call('POST', '/timer/start', 'edit', { projectId: a });
     host.advance(HOUR);
-    const again = (await call('POST', '/timer/start', 'edit', { projectId: a })).body as Snapshot;
+    const again = (await call('POST', '/timer/start', 'edit', { projectId: a })).body as State;
     expect(again.todayDoneMs).toBe(0);
     expect((await call('POST', '/timer/start', 'edit', { projectId: other })).status).toBe(404);
     await call('PATCH', `/projects/${a}`, 'edit', { archived: true }); // stops the timer too
     expect((await call('POST', '/timer/start', 'edit', { projectId: a })).status).toBe(422);
-    expect(((await call('POST', '/timer/stop', 'edit')).body as Snapshot).running).toBeNull();
+    expect(((await call('POST', '/timer/stop', 'edit')).body as State).running).toBeNull();
   });
 
   it('view level cannot start', async () => {
@@ -83,12 +83,43 @@ describe('timer', () => {
     expect((await call('POST', '/timer/stop', 'view')).status).toBe(403);
   });
 
-  it('pushes only to the owner instances', async () => {
-    const { host, call, project } = await setup();
-    const a = await project();
+  it('pushes only to the owner instances, and a snapshot holds nothing private', async () => {
+    const { host, call, project, entry } = await setup();
+    const a = await project('SecretName');
     await call('POST', '/timer/start', 'edit', { projectId: a });
-    expect(host.pushed.every((p) => p.instanceId === 'i1')).toBe(true);
+    await entry(a, '2026-01-07T08:00', '2026-01-07T09:00', 'private note');
     expect(host.pushed.length).toBeGreaterThan(0);
+    expect(host.pushed.every((p) => p.instanceId === 'i1')).toBe(true);
+    const text = JSON.stringify(host.pushed);
+    expect(text).not.toContain('SecretName');
+    expect(text).not.toContain('private note');
+    expect(text).not.toContain(a);
+    expect(host.pushed.every((p) => Object.keys(p.data as object).sort().join() === 'epoch,rev,running')).toBe(true);
+    expect((host.pushed.at(-1)?.data as { running: boolean }).running).toBe(true);
+  });
+
+  it('GET /state is the caller own private state', async () => {
+    const { call, project } = await setup();
+    await project('Mine');
+    expect(((await call('GET', '/state', 'view')).body as State).projects.map((p) => p.name)).toEqual(['Mine']);
+    expect(((await call('GET', '/state', 'view', undefined, 'u2')).body as State).projects).toEqual([]);
+  });
+
+  it('a forgotten timer is cut at 24 h on stop and on switch', async () => {
+    const { host, call, project, overview } = await setup();
+    const a = await project('A');
+    const b = await project('B');
+    await call('POST', '/timer/start', 'edit', { projectId: a });
+    host.advance(30 * HOUR);
+    const stopped = (await call('POST', '/timer/stop', 'edit')).body as State;
+    expect(stopped.capped).toBe(true);
+    expect((await overview()).entries[0]).toMatchObject({ end: new Date(NOW.getTime() + 24 * HOUR).toISOString() });
+    await call('POST', '/timer/start', 'edit', { projectId: a });
+    host.advance(25 * HOUR);
+    const switched = (await call('POST', '/timer/start', 'edit', { projectId: b })).body as State;
+    expect(switched.capped).toBe(true);
+    host.advance(HOUR);
+    expect(((await call('POST', '/timer/stop', 'edit')).body as State).capped).toBeUndefined();
   });
 });
 
@@ -145,6 +176,43 @@ describe('entries and totals', () => {
     await call('POST', '/timer/start', 'edit', { projectId: a });
     const id = (await overview()).entries[0]?.id ?? '';
     expect((await call('PATCH', `/entries/${id}`, 'edit', { end: '2026-01-07T12:00' })).status).toBe(422);
+  });
+});
+
+describe('overlap and running edits', () => {
+  it('rejects manual entries overlapping another entry with 409, allows touching ones', async () => {
+    const { call, project, entry, overview } = await setup();
+    const a = await project();
+    await entry(a, '2026-01-07T08:00', '2026-01-07T10:00');
+    expect((await entry(a, '2026-01-07T09:00', '2026-01-07T11:00')).status).toBe(409);
+    expect((await entry(a, '2026-01-07T07:00', '2026-01-07T08:30')).status).toBe(409);
+    expect((await entry(a, '2026-01-07T10:00', '2026-01-07T11:00')).status).toBe(200);
+    const id = (await overview()).entries.find((e) => e.startLocal === '2026-01-07T10:00')?.id ?? '';
+    expect((await call('PATCH', `/entries/${id}`, 'edit', { start: '2026-01-07T09:00' })).status).toBe(409);
+    expect((await call('PATCH', `/entries/${id}`, 'edit', { note: 'x' })).status).toBe(204);
+  });
+
+  it('a running entry can be edited (start, project, note) without an end', async () => {
+    const { host, call, project, overview } = await setup();
+    const a = await project('A');
+    const b = await project('B');
+    host.advance(2 * HOUR);
+    await call('POST', '/timer/start', 'edit', { projectId: a });
+    const id = (await overview()).entries[0]?.id ?? '';
+    expect((await call('PATCH', `/entries/${id}`, 'edit', { start: '2026-01-07T13:00', projectId: b, note: 'n' })).status).toBe(204);
+    expect((await overview()).entries[0]).toMatchObject({ projectId: b, note: 'n', end: null, startLocal: '2026-01-07T13:00' });
+  });
+
+  it('a note-only patch keeps the exact start and end', async () => {
+    const { host, call, project, overview } = await setup();
+    const a = await project();
+    host.advance(1234);
+    await call('POST', '/timer/start', 'edit', { projectId: a });
+    host.advance(61_789);
+    await call('POST', '/timer/stop', 'edit');
+    const before = (await overview()).entries[0];
+    await call('PATCH', `/entries/${before?.id}`, 'edit', { note: 'only' });
+    expect((await overview()).entries[0]).toMatchObject({ start: before?.start, end: before?.end, note: 'only' });
   });
 });
 

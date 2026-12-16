@@ -14,6 +14,7 @@
   let {
     projects,
     initial,
+    open = false,
     busy,
     t,
     onsubmit,
@@ -21,6 +22,8 @@
   }: {
     projects: Project[];
     initial?: Values;
+    /** A running entry: it has no end yet, so the end input is hidden. */
+    open?: boolean;
     busy: boolean;
     t: Translate;
     onsubmit: (v: Values) => void;
@@ -48,7 +51,7 @@
     </select>
   </label>
   <label>{t('m.timetrack.from', 'From')} <input type="datetime-local" bind:value={start} required /></label>
-  <label>{t('m.timetrack.to', 'To')} <input type="datetime-local" bind:value={end} required /></label>
+  {#if !open}<label>{t('m.timetrack.to', 'To')} <input type="datetime-local" bind:value={end} required /></label>{/if}
   <label>{t('m.timetrack.note', 'Note')} <input type="text" bind:value={note} maxlength="120" /></label>
   <div class="row">
     <Button type="submit" variant="primary" {busy}>{t('m.timetrack.save', 'Save')}</Button>

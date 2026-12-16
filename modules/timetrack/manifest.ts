@@ -20,11 +20,22 @@ export interface Running {
 }
 
 /**
- * What the server pushes to the owner's instances. `epoch` names the server boot and `rev` rises with every change
- * of the owner's data; clients keep the newest by `accept` (client/format.ts). `todayDoneMs` counts finished
- * entries since `dayStart` (the start of the owner's local day, ISO UTC); the running entry is added by the client.
+ * What the server pushes to the owner's instances. A shared page delivers it to every viewer, so it carries nothing
+ * private: `epoch` names the server boot, `rev` rises with every change of the owner's data (the owner's client
+ * then reads `GET /state`), `running` says only whether a timer runs.
  */
 export interface Snapshot {
+  epoch: string;
+  rev: number;
+  running: boolean;
+}
+
+/**
+ * The owner's private state, from the caller-scoped `GET /state` (and the timer routes). `todayDoneMs` counts finished
+ * entries since `dayStart` (start of the local day, ISO UTC); the client adds the running entry. `capped` is set only
+ * on a timer-route answer when a forgotten timer was cut at 24 h.
+ */
+export interface State {
   epoch: string;
   rev: number;
   dayStart: string;
@@ -34,6 +45,7 @@ export interface Snapshot {
   lastProjectId: string | null;
   /** Active (not archived) projects only. */
   projects: Project[];
+  capped?: boolean;
 }
 
 export interface Entry {

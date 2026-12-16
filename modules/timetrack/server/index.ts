@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { BinaryResponse, DashError, type HostServices, type UserId } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { COLORS, type Entry, type Overview, type Project, type Snapshot } from '../manifest.js';
+import manifest, { COLORS, type Entry, type Overview, type Project, type Snapshot, type State } from '../manifest.js';
 import { csvLine } from './csv.js';
 import { dayStart, lastDays, localDay, localToUtc, sinceDay, toLocalInput } from './time.js';
 import { aggregate, type TimeRow } from './totals.js';
@@ -25,6 +25,7 @@ const PatchEntry = z.object({
 
 const MAX_PROJECTS = 50;
 const MAX_ENTRY_MS = 24 * 3_600_000;
+const OPEN_END = '9999-12-31T00:00:00.000Z';
 const FUTURE_SLACK_MS = 60_000;
 const RECENT_ENTRIES = 100;
 const EXPORT_LIMIT = 50_000;
@@ -79,7 +80,7 @@ function createServer() {
     );
 
   /** The owner's snapshot content, without epoch/rev. Synchronous: reads only the database. */
-  const content = (host: HostServices, owner: UserId, timeZone: string): Omit<Snapshot, 'epoch' | 'rev'> => {
+  const content = (host: HostServices, owner: UserId, timeZone: string): Omit<State, 'epoch' | 'rev'> => {
     const nowMs = host.now().getTime();
     const today = localDay(nowMs, timeZone);
     const finished = rowsSince(host, owner, today).filter((r) => r.end_at !== null);
@@ -99,17 +100,41 @@ function createServer() {
     };
   };
 
-  /** Builds the owner's snapshot (rev rises only on a change) and pushes it to the owner's instances. */
-  const commit = async (host: HostServices, owner: UserId, timeZone: string): Promise<Snapshot> => {
+  /**
+   * Builds the owner's state (rev rises only on a change) and pushes the public snapshot to the owner's instances.
+   * The pushed snapshot has no private data: a shared page delivers it to every viewer.
+   */
+  const commit = async (host: HostServices, owner: UserId, timeZone: string): Promise<State> => {
     const body = content(host, owner, timeZone);
     const text = JSON.stringify(body);
     if (last.get(owner) !== text) {
       last.set(owner, text);
       revs.set(owner, (revs.get(owner) ?? 0) + 1);
     }
-    const snapshot: Snapshot = { epoch, rev: revs.get(owner) ?? 0, ...body };
+    const state: State = { epoch, rev: revs.get(owner) ?? 0, ...body };
+    const snapshot: Snapshot = { epoch, rev: state.rev, running: state.running !== null };
     for (const instance of await host.instances()) if (instance.ownerId === owner) need().push(instance.id, snapshot);
-    return snapshot;
+    return state;
+  };
+
+  /** Ends the owner's running entry at now, but at most 24 h after its start (a forgotten timer). True when cut. */
+  const stopRunning = (host: HostServices, owner: UserId): boolean => {
+    const running = runningRow(host, owner);
+    if (!running) return false;
+    const nowMs = host.now().getTime();
+    const startMs = Date.parse(running.start_at);
+    const capped = nowMs - startMs > MAX_ENTRY_MS;
+    host.store.db.run('UPDATE m_timetrack_entries SET end_at = ? WHERE id = ?', [new Date(capped ? startMs + MAX_ENTRY_MS : nowMs).toISOString(), running.id]);
+    return capped;
+  };
+
+  /** Throws when [startMs, endMs) overlaps another entry of the owner (a running one is open-ended). */
+  const checkOverlap = (host: HostServices, owner: UserId, startMs: number, endMs: number | null, exceptId: string): void => {
+    const hit = host.store.db.get<{ id: string }>(
+      'SELECT id FROM m_timetrack_entries WHERE user_id = ? AND id <> ? AND start_at < ? AND (end_at IS NULL OR end_at > ?) LIMIT 1',
+      [owner, exceptId, endMs === null ? OPEN_END : new Date(endMs).toISOString(), new Date(startMs).toISOString()],
+    );
+    if (hit) throw new DashError('conflict', 'This overlaps another entry');
   };
 
   const ownProject = (host: HostServices, owner: UserId, id: string): ProjectRow => {
@@ -187,6 +212,9 @@ function createServer() {
     },
 
     routes(r, host) {
+      // The owner's private state (the pushed snapshot has none): the caller's own data only.
+      r.get('/state', { level: 'view' }, async (req) => commit(host, req.user.id, await zoneOf(host, req.user.id)));
+
       r.get('/overview', { level: 'view' }, async (req): Promise<Overview> => {
         const owner = req.user.id;
         const tz = await zoneOf(host, owner);
@@ -251,13 +279,7 @@ function createServer() {
             owner,
           ]);
           // An archived project cannot keep a timer running.
-          if (b.archived === true) {
-            host.store.db.run('UPDATE m_timetrack_entries SET end_at = ? WHERE user_id = ? AND project_id = ? AND end_at IS NULL', [
-              host.now().toISOString(),
-              owner,
-              row.id,
-            ]);
-          }
+          if (b.archived === true && runningRow(host, owner)?.project_id === row.id) stopRunning(host, owner);
         });
         await commit(host, owner, tz);
         return undefined;
@@ -282,10 +304,11 @@ function createServer() {
         const project = ownProject(host, owner, req.body.projectId);
         if (project.archived === 1) throw new DashError('invalid', 'The project is archived');
         const nowIso = host.now().toISOString();
+        let capped = false;
         host.store.db.transaction(() => {
           const running = runningRow(host, owner);
           if (running?.project_id === project.id) return; // already running on this project
-          host.store.db.run('UPDATE m_timetrack_entries SET end_at = ? WHERE user_id = ? AND end_at IS NULL', [nowIso, owner]);
+          capped = stopRunning(host, owner);
           host.store.db.run('INSERT INTO m_timetrack_entries (id, user_id, project_id, start_at, end_at, note, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)', [
             newId(host.now()),
             owner,
@@ -295,14 +318,14 @@ function createServer() {
             nowIso,
           ]);
         });
-        return commit(host, owner, tz);
+        return { ...(await commit(host, owner, tz)), ...(capped ? { capped } : {}) };
       });
 
       r.post('/timer/stop', { level: 'edit' }, async (req) => {
         const owner = req.user.id;
         const tz = await zoneOf(host, owner);
-        host.store.db.run('UPDATE m_timetrack_entries SET end_at = ? WHERE user_id = ? AND end_at IS NULL', [host.now().toISOString(), owner]);
-        return commit(host, owner, tz);
+        const capped = stopRunning(host, owner);
+        return { ...(await commit(host, owner, tz)), ...(capped ? { capped } : {}) };
       });
 
       // ---- entries (manual times are wall times in the owner's zone)
@@ -313,6 +336,7 @@ function createServer() {
         const startMs = localToUtc(req.body.start, tz);
         const endMs = localToUtc(req.body.end, tz);
         checkSpan(startMs, endMs, host.now().getTime());
+        checkOverlap(host, owner, startMs, endMs, '');
         const id = newId(host.now());
         host.store.db.run('INSERT INTO m_timetrack_entries (id, user_id, project_id, start_at, end_at, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [
           id,
@@ -337,6 +361,7 @@ function createServer() {
         const startMs = b.start === undefined ? Date.parse(row.start_at) : localToUtc(b.start, tz);
         const endMs = row.end_at === null ? null : b.end === undefined ? Date.parse(row.end_at) : localToUtc(b.end, tz);
         checkSpan(startMs, endMs, host.now().getTime());
+        checkOverlap(host, owner, startMs, endMs, row.id);
         host.store.db.run('UPDATE m_timetrack_entries SET project_id = ?, start_at = ?, end_at = ?, note = ? WHERE id = ? AND user_id = ?', [
           b.projectId ?? row.project_id,
           new Date(startMs).toISOString(),
