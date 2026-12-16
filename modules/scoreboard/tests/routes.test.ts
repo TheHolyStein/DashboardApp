@@ -36,6 +36,13 @@ describe('games', () => {
     expect((await edit(router, 'POST', '/games', { name: 'x', rule: 'high', players: [{ name: 'A' }, { name: 'B' }] })).status).toBe(409);
   });
 
+  it('two concurrent starts: one wins, one gets 409', async () => {
+    const { router } = await setup();
+    const body = { name: 'Uno', rule: 'high', players: [{ userId: 'u1' }, { name: 'Oma' }] };
+    const res = await Promise.all([edit(router, 'POST', '/games', body), edit(router, 'POST', '/games', body)]);
+    expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
   it('validates the start body', async () => {
     const { router } = await setup();
     const bad = (players: unknown) => edit(router, 'POST', '/games', { name: 'G', rule: 'high', players });

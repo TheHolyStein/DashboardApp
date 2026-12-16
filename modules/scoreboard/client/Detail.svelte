@@ -40,13 +40,17 @@
     });
   });
 
-  let lastCall: (() => Promise<State>) | null = null;
-  const change = serial(async (call: () => Promise<State>): Promise<boolean> => {
+  let lastCall: (() => Promise<State | undefined>) | null = null;
+  const change = serial(async (call: () => Promise<State | undefined>): Promise<boolean> => {
     lastCall = call;
     busy = true;
     try {
-      board = await call();
-      failed = false;
+      const next = await call();
+      if (next === undefined) await load(); // a 204 answer carries no state
+      else {
+        board = next;
+        failed = false;
+      }
       return true;
     } catch {
       failed = true;
@@ -65,7 +69,7 @@
     void change(() => api.post<State>('/games', g));
   const addRound = (scores: Record<string, number>): Promise<boolean> => change(() => api.post<State>(`/games/${gid()}/rounds`, { scores }));
   const editRound = (id: string, scores: Record<string, number>): Promise<boolean> => change(() => api.put<State>(`/games/${gid()}/rounds/${id}`, { scores }));
-  const delRound = (id: string): void => void change(() => api.delete<State>(`/games/${gid()}/rounds/${id}`));
+  const delRound = (id: string): void => void change(() => api.delete<State | undefined>(`/games/${gid()}/rounds/${id}`));
   const finish = (): void => void change(() => api.post<State>(`/games/${gid()}/finish`));
   const abandon = (): void => void change(() => api.post<State>(`/games/${gid()}/abandon`));
   const addTally = (): void => {
@@ -76,7 +80,7 @@
   };
   const adjust = (id: string, delta: 1 | -1): void => void change(() => api.post<State>(`/tallies/${id}/adjust`, { delta }));
   const resetTally = (id: string): void => void change(() => api.post<State>(`/tallies/${id}/reset`));
-  const delTally = (id: string): void => void change(() => api.delete<State>(`/tallies/${id}`));
+  const delTally = (id: string): void => void change(() => api.delete<State | undefined>(`/tallies/${id}`));
 </script>
 
 <section>

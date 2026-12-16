@@ -86,4 +86,21 @@ describe('scoreboard client', () => {
     expect(root.querySelector('[data-edit]')).toBeNull();
     expect(root.textContent).toContain('Sixes');
   });
+
+  test('deleting a counter (204, no body) reloads instead of blanking the detail', async () => {
+    const after: State = { ...full, tallies: [] };
+    const get = vi.fn().mockResolvedValueOnce(full).mockResolvedValue(after);
+    const del = vi.fn(() => Promise.resolve(undefined));
+    const root = show(client.Detail, { ...common, data: snap, level: 'edit', api: { get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: del } });
+    await settle();
+    const click = async (text: string): Promise<void> => {
+      [...root.querySelectorAll<HTMLButtonElement>('.actions button')].find((x) => x.textContent?.trim() === text)?.click();
+      await settle();
+    };
+    await click('Delete');
+    await click('Delete?');
+    expect(del.mock.calls[0]?.[0]).toBe('/tallies/t1');
+    expect(root.textContent).not.toContain('Loading');
+    expect(root.textContent).toContain('No counters yet');
+  });
 });

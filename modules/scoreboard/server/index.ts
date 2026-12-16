@@ -236,8 +236,9 @@ function createServer() {
       r.get('/state', { level: 'view' }, () => stateOf());
 
       r.post('/games', { level: 'edit', body: NewGame }, async (req) => {
-        if (loadGames(db, "WHERE status = 'active'", [], 1).length > 0) throw new DashError('conflict', 'a game is already running');
         const users = new Map((await host.users()).map((u) => [u.id, u.name]));
+        // every await is done: check and insert in one synchronous step
+        if (loadGames(db, "WHERE status = 'active'", [], 1).length > 0) throw new DashError('conflict', 'a game is already running');
         const players: WirePlayer[] = [];
         for (const p of req.body.players) {
           if (p.userId !== undefined) {
