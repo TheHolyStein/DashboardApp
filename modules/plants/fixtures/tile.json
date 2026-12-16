@@ -1,1 +1,8 @@
-{ "value": 42, "label": "Example" }
+{
+  "today": "2026-12-12",
+  "plants": [
+    { "id": "p1", "name": "Monstera", "location": "Living room", "waterEvery": 7, "fertEvery": 30, "notes": "Bright, indirect light", "waterDays": -2, "fertDays": 5, "lastWatered": "2026-12-03T09:00:00.000Z", "lastWateredBy": "Mia", "lastFertilized": "2026-11-17T09:00:00.000Z", "lastFertilizedBy": "Tom" },
+    { "id": "p2", "name": "Basil", "location": "Kitchen", "waterEvery": 2, "fertEvery": 0, "notes": "", "waterDays": 0, "fertDays": null, "lastWatered": "2026-12-10T08:00:00.000Z", "lastWateredBy": "Tom", "lastFertilized": null, "lastFertilizedBy": null },
+    { "id": "p3", "name": "Cactus", "location": "Office", "waterEvery": 21, "fertEvery": 0, "notes": "", "waterDays": 14, "fertDays": null, "lastWatered": "2026-12-05T08:00:00.000Z", "lastWateredBy": null, "lastFertilized": null, "lastFertilizedBy": null }
+  ]
+}
