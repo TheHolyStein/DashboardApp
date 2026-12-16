@@ -131,6 +131,43 @@ describe('books and sessions', () => {
   });
 });
 
+describe('review fixes', () => {
+  it('a back-dated finishing session moves started_on back so later patches still work', async () => {
+    const { router } = await setup();
+    const id = (await add(router, { status: 'reading' })).books[0]!.id; // startedOn 2026-12-12
+    const res = await router.call('POST', `/books/${id}/sessions`, { level: 'edit', body: { pages: 100, date: '2026-12-05' } });
+    expect((res.body as Overview).books[0]).toMatchObject({ status: 'finished', startedOn: '2026-12-05', finishedOn: '2026-12-05' });
+    expect((await router.call('PATCH', `/books/${id}`, { level: 'edit', body: { rating: 5 } })).status).toBe(200);
+  });
+
+  it('undo takes back the last session, reopens a finished book; edit page and dates', async () => {
+    const { router } = await setup();
+    const id = (await add(router, { status: 'reading' })).books[0]!.id;
+    expect((await router.call('POST', `/books/${id}/sessions/undo`, { level: 'edit' })).status).toBe(422);
+    await router.call('POST', `/books/${id}/sessions`, { level: 'edit', body: { pages: 30 } });
+    await router.call('POST', `/books/${id}/sessions`, { level: 'edit', body: { pages: 70 } });
+    let o = (await router.call('POST', `/books/${id}/sessions/undo`, { level: 'edit' })).body as Overview;
+    expect(o.books[0]).toMatchObject({ currentPage: 30, status: 'reading', finishedOn: null });
+    expect(o.pagesThisYear).toBe(30);
+    expect((await router.call('POST', `/books/${id}/sessions/undo`, { level: 'view' })).status).toBe(403);
+    expect((await router.call('POST', `/books/${id}/sessions/undo`, { level: 'edit', user: { id: 'u2' } })).status).toBe(404);
+    // mis-tap on Finished, then back to reading with a corrected page
+    await router.call('PATCH', `/books/${id}`, { level: 'edit', body: { status: 'finished' } });
+    o = (await router.call('PATCH', `/books/${id}`, { level: 'edit', body: { status: 'reading', currentPage: 30, startedOn: '2026-12-01' } })).body as Overview;
+    expect(o.books[0]).toMatchObject({ currentPage: 30, finishedOn: null, startedOn: '2026-12-01' });
+  });
+
+  it('the snapshot carries only books being read, no ratings or other statuses', async () => {
+    const { host, router } = await setup();
+    await add(router, { title: 'Wishlist', status: 'want' });
+    await add(router, { title: 'Dropped', status: 'abandoned' });
+    await add(router, { title: 'Now', status: 'reading' });
+    const snap = JSON.stringify(lastSnapshot(host));
+    expect(snap).toContain('Now');
+    expect(snap).not.toMatch(/Wishlist|Dropped|rating/);
+  });
+});
+
 describe('isbn lookup', () => {
   const ok = (host: MockHost): void => {
     host.respond('openlibrary.org/isbn/', { data: loadFixture(moduleDir, 'isbn') });

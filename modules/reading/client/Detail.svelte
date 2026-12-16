@@ -84,6 +84,10 @@
     void send(() => api.patch<Overview>(`/books/${b.id}`, body));
   }
 
+  function undo(b: BookView): void {
+    void send(() => api.post<Overview>(`/books/${b.id}/sessions/undo`));
+  }
+
   function remove(b: BookView): void {
     void send(async () => {
       await api.delete(`/books/${b.id}`);
@@ -173,7 +177,7 @@
         {#each books as b (b.id)}
           <li class="book">
             <span data-user>{b.title}</span> <span class="muted" data-user>{b.author}</span>
-            <span class="muted"><span data-value>{number.format(b.totalPages)}</span> {t('m.reading.pages', 'Pages')}</span>
+            <span class="muted"><span data-value>{number.format(b.currentPage)}/{number.format(b.totalPages)}</span> {t('m.reading.pages', 'Pages')}{#if b.startedOn} · {t('m.reading.startedOn', 'Started')} <span data-value>{b.startedOn}</span>{/if}{#if b.finishedOn} · {t('m.reading.finishedOn', 'Finished')} <span data-value>{b.finishedOn}</span>{/if}</span>
             {#if canEdit}
               <span class="row" data-edit>
                 <label>
@@ -189,6 +193,21 @@
                     {#each [1, 2, 3, 4, 5] as n (n)}<option value={String(n)} data-value>{n}</option>{/each}
                   </select>
                 </label>
+                <label>
+                  {t('m.reading.currentPage', 'Current page')}
+                  <input type="number" inputmode="numeric" min="0" max={b.totalPages} value={b.currentPage} disabled={busy} onchange={(e) => patch(b, { currentPage: Number(e.currentTarget.value) })} />
+                </label>
+                <label>
+                  {t('m.reading.startedOn', 'Started')}
+                  <input type="date" value={b.startedOn ?? ''} disabled={busy} onchange={(e) => patch(b, { startedOn: e.currentTarget.value === '' ? null : e.currentTarget.value })} />
+                </label>
+                {#if b.status === 'finished'}
+                  <label>
+                    {t('m.reading.finishedOn', 'Finished')}
+                    <input type="date" value={b.finishedOn ?? ''} disabled={busy} onchange={(e) => patch(b, { finishedOn: e.currentTarget.value === '' ? null : e.currentTarget.value })} />
+                  </label>
+                {/if}
+                <Button disabled={busy} onclick={() => undo(b)}>{t('m.reading.undo', 'Undo last session')}</Button>
                 <ConfirmButton label={t('m.reading.remove', 'Remove')} confirmLabel={t('m.reading.removeConfirm', 'Remove book?')} disabled={busy} onconfirm={() => remove(b)} />
               </span>
             {:else}

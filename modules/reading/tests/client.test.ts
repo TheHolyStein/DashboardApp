@@ -38,7 +38,7 @@ describe('Detail', () => {
     await fireEvent.input(input, { target: { value: '20' } });
     await fireEvent.click(screen.getByRole('button', { name: 'Log' }));
     await waitFor(() => expect(post).toHaveBeenCalledWith('/books/b1/sessions', { pages: 20 }));
-    expect(await screen.findByText('30/100')).toBeTruthy();
+    expect((await screen.findAllByText('30/100')).length).toBeGreaterThan(0);
   });
 
   it('shows no edit controls to a viewer or a non-owner', async () => {

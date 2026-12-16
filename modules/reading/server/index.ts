@@ -344,9 +344,30 @@ function createServer() {
             pages,
           ]);
           db.run(
-            'UPDATE m_reading_books SET current_page = ?, status = ?, started_on = COALESCE(started_on, ?), finished_on = ?, updated_at = ? WHERE id = ?',
-            [current, done ? 'finished' : 'reading', date, done ? date : null, host.now().toISOString(), row.id],
+            'UPDATE m_reading_books SET current_page = ?, status = ?, started_on = CASE WHEN started_on IS NULL OR started_on > ? THEN ? ELSE started_on END, finished_on = ?, updated_at = ? WHERE id = ?',
+            [current, done ? 'finished' : 'reading', date, date, done ? date : null, host.now().toISOString(), row.id],
           );
+        });
+        return afterWrite(host, req.user.id, zone, goalOf(req.instance));
+      });
+
+      // Takes back the most recent session of a book: the page goes back, a finished book is being read again.
+      r.post('/books/:id/sessions/undo', { level: 'edit', instance: 'optional' }, async (req) => {
+        const zone = await zoneOf(host, req.user.id);
+        const row = ownedBook(req.params['id'] ?? '', req.user.id);
+        const last = db.get<{ id: string; pages: number }>(
+          'SELECT id, pages FROM m_reading_sessions WHERE book_id = ? AND owner_id = ? ORDER BY rowid DESC LIMIT 1',
+          [row.id, req.user.id],
+        );
+        if (!last) return invalid('this book has no session to undo');
+        db.transaction(() => {
+          db.run('DELETE FROM m_reading_sessions WHERE id = ?', [last.id]);
+          db.run('UPDATE m_reading_books SET current_page = ?, status = ?, finished_on = NULL, updated_at = ? WHERE id = ?', [
+            Math.max(0, row.current_page - last.pages),
+            row.status === 'finished' ? 'reading' : row.status,
+            host.now().toISOString(),
+            row.id,
+          ]);
         });
         return afterWrite(host, req.user.id, zone, goalOf(req.instance));
       });
