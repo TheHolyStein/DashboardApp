@@ -35,8 +35,10 @@ Mutation -> write -> `pushSnapshot` (rebuilds overview, pusher dedupes). Hourly 
 - Household zone: config `timeZone`, else first admin's zone, else UTC; invalid zones fall back.
 - Replaced reading = new baseline: segment before it is skipped (also reduces coverage, so months are `partial`). Negative deltas are clamped to 0.
 - Month value null = no segment covers it. Projection needs >= 1 day covered; basis window = last 365 days before the newest reading.
-- Cost = consumption*price + base fee per month with data; null when no price and no fee. Price changes apply retroactively.
+- Cost = consumption*price + base fee prorated by covered time of the month (yearly projection: 12 full fees); null when no price and no fee. Price changes apply retroactively.
 - Reminder only fires while some meter lacks a reading since the start of the month; sets the ledger only when it notifies.
+- Limits: 20 meters, 5000 readings per meter (422 `limit`). The overview loads only readings since min(now-800 d, newest-366 d) plus one baseline reading before; deletes load all.
+- Detail: edit-meter form (PATCH); reading input shows a parsed preview with delta, and an entry like "1,234" (one separator, 3 digits) that implies >20x the consumption of the other reading needs a confirm checkbox (`readingPreview` in client/format.ts).
 - `who` is stored as the user's name at write time.
 
 ## Tests

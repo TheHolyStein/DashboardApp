@@ -38,7 +38,7 @@ describe('analysis', () => {
     const feb = a.months.find((m) => m.month === '2026-02');
     expect(jan?.milli).toBe(1_600); // 16 days
     expect(feb?.milli).toBe(1_500); // 15 days
-    expect(jan?.costCents).toBe(Math.round((1.6 * 0.3) * 100) + 1000);
+    expect(jan?.costCents).toBe(48 + Math.round((1000 * 16) / 31)); // 1.6 units * 0.30 + fee for 16 of 31 days
     expect(a.months).toHaveLength(12);
     expect(a.avgPerDayMilli).toBe(100);
     expect(a.projectedYearMilli).toBe(36_500);
@@ -71,5 +71,13 @@ describe('analysis', () => {
     const a = analyse(rs, { priceE4: null, baseFeeCents: 0 }, Date.parse('2026-02-01T00:00:00Z'), zone);
     expect(a.projectedYearCostCents).toBeNull();
     expect(a.months.at(-2)?.costCents).toBeNull();
+  });
+
+  it('prorates the base fee by covered time', () => {
+    // covers Jan 16..Feb 1 (16 of 31 days), fee 3100 cents, no price
+    const rs = [rd('a', '2026-01-16T00:00:00Z', 0), rd('b', '2026-02-01T00:00:00Z', 160)];
+    const a = analyse(rs, { priceE4: null, baseFeeCents: 3100 }, Date.parse('2026-03-01T00:00:00Z'), zone);
+    expect(a.months.find((m) => m.month === '2026-01')?.costCents).toBe(1600);
+    expect(a.projectedYearCostCents).toBe(12 * 3100);
   });
 });

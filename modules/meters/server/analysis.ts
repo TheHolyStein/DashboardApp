@@ -69,8 +69,11 @@ export interface Pricing {
   baseFeeCents: number;
 }
 
-const costOf = (milli: number, p: Pricing): number | null =>
-  p.priceE4 === null && p.baseFeeCents === 0 ? null : (p.priceE4 === null ? 0 : costCents(milli, p.priceE4)) + p.baseFeeCents;
+/** Cost of `milli`; the base fee counts in proportion to `feeShare` (covered part of the month, 0..1 as num/den). */
+const costOf = (milli: number, p: Pricing, feeNum = 1, feeDen = 1): number | null =>
+  p.priceE4 === null && p.baseFeeCents === 0
+    ? null
+    : (p.priceE4 === null ? 0 : costCents(milli, p.priceE4)) + mulDiv(p.baseFeeCents, feeNum, feeDen);
 
 /** `rs` sorted by time. Months are calendar months of `zone`; the last 12 end with the current one. */
 export function analyse(rs: Rd[], pricing: Pricing, nowMs: number, zone: string): Analysis {
@@ -88,7 +91,7 @@ export function analyse(rs: Rd[], pricing: Pricing, nowMs: number, zone: string)
     months.push({
       month: monthKey(ym.year, ym.month),
       milli: has ? milli : null,
-      costCents: has ? costOf(milli, pricing) : null,
+      costCents: has ? costOf(milli, pricing, Math.min(coveredMs, end - start), end - start) : null,
       partial: coveredMs < end - start,
     });
   }

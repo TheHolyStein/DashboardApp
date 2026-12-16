@@ -37,3 +37,30 @@ export function wallToIso(local: string, zone: string): string | null {
 
 /** Decimal input as typed ("12,5") to the form the server accepts. */
 export const normalizeDecimal = (text: string): string => text.trim().replace(',', '.');
+
+export interface ReadingPreview {
+  /** The value as it will be saved (thousandths), null when the text is not a valid number. */
+  milli: number | null;
+  /** Exactly one separator followed by exactly three digits: "1,234" may mean 1.234 or 1234. */
+  ambiguous: boolean;
+  /** The other reading of an ambiguous entry. */
+  altMilli: number | null;
+  /** The other reading is much more plausible-looking than the parsed one (asks for confirmation). */
+  suspicious: boolean;
+}
+
+/** Mirrors the server's parsing (separator = decimal point) and flags ambiguous entries that imply an odd consumption. */
+export function readingPreview(text: string, lastMilli: number | null): ReadingPreview {
+  const m = /^(\d{1,9})(?:[.,](\d{1,3}))?$/.exec(text.trim());
+  if (!m) return { milli: null, ambiguous: false, altMilli: null, suspicious: false };
+  const milli = Number(m[1]) * 1000 + Number((m[2] ?? '').padEnd(3, '0') || '0');
+  const ambiguous = m[2] !== undefined && m[2].length === 3;
+  const altMilli = ambiguous ? Number(`${m[1]}${m[2]}`) * 1000 : null;
+  let suspicious = false;
+  if (ambiguous && altMilli !== null && lastMilli !== null) {
+    const dA = milli - lastMilli;
+    const dB = altMilli - lastMilli;
+    suspicious = dA >= 0 && dB >= 0 && dB > 20 * dA;
+  }
+  return { milli, ambiguous, altMilli, suspicious };
+}

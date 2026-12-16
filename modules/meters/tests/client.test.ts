@@ -4,7 +4,7 @@ import { runClientContractSuite } from '@dash/module-kit/client';
 import { loadFixture } from '@dash/module-kit/testing';
 import { identityT } from '@dash/ui';
 import client from '../client/index.js';
-import { normalizeDecimal, wallToIso } from '../client/format.js';
+import { normalizeDecimal, readingPreview, wallToIso } from '../client/format.js';
 import type { Overview, Snapshot } from '../manifest.js';
 
 const moduleDir = import.meta.dirname + '/..';
@@ -37,6 +37,17 @@ describe('format', () => {
   });
 });
 
+describe('readingPreview', () => {
+  it('parses and flags an ambiguous entry that implies an odd consumption', () => {
+    expect(readingPreview('12,5', 1000).ambiguous).toBe(false);
+    expect(readingPreview('abc', 1000).milli).toBeNull();
+    const p = readingPreview('1,234', 1_000_000); // 1.234 is below the last value: the server rejects it, no confirmation
+    expect(p).toMatchObject({ milli: 1234, altMilli: 1_234_000, suspicious: false });
+    expect(readingPreview('1.234', 1_233).suspicious).toBe(true); // 1.234 vs 1234 after 1.233
+    expect(readingPreview('1.234', null).suspicious).toBe(false);
+  });
+});
+
 describe('components', () => {
   it('tile lists meters with age and estimate', async () => {
     const el = await show(client.Tile, { ...common, data: tile, size: { w: 3, h: 2 }, level: 'view', openDetail: () => undefined });
@@ -58,6 +69,45 @@ describe('components', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(post).toHaveBeenCalledWith('/meters/m1/readings', { value: '12346.5', replaced: false });
     expect(get.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('detail edits a meter through PATCH', async () => {
+    const patch = vi.fn(() => Promise.resolve({ id: 'm1' }));
+    const api = { get: vi.fn(() => Promise.resolve(detail)), post: vi.fn(), put: vi.fn(), patch, delete: vi.fn() };
+    const el = await show(client.Detail, { ...common, data: tile, level: 'edit', api, params: {}, close: () => undefined });
+    const open = [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes('Edit meter'));
+    open?.click();
+    flushSync();
+    const form = [...el.querySelectorAll<HTMLFormElement>('form')].find((f) => f.querySelector('input[maxlength="60"]'));
+    const price = form?.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]')[0];
+    expect(price?.value).toBe('0.3245');
+    if (!price || !form) return;
+    price.value = '0,31';
+    price.dispatchEvent(new Event('input', { bubbles: true }));
+    form.requestSubmit();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(patch).toHaveBeenCalledWith('/meters/m1', expect.objectContaining({ price: '0.31', unit: 'kWh', name: 'Electricity' }));
+  });
+
+  it('an ambiguous entry needs confirmation before saving', async () => {
+    const post = vi.fn(() => Promise.resolve({ id: 'x' }));
+    const api = { get: vi.fn(() => Promise.resolve(detail)), post, put: vi.fn(), patch: vi.fn(), delete: vi.fn() };
+    const el = await show(client.Detail, { ...common, data: tile, level: 'edit', api, params: {}, close: () => undefined });
+    const input = el.querySelector<HTMLInputElement>('form input[inputmode="decimal"]');
+    if (!input) throw new Error('no input');
+    input.value = '12345.600'; // last is 12345.6: 12345.600 -> alt 12345600 is far off
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(el.textContent).toContain('since last');
+    el.querySelector<HTMLFormElement>('form')?.requestSubmit();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(post).not.toHaveBeenCalled();
+    const box = el.querySelector<HTMLInputElement>('label.confirm input');
+    box?.click();
+    flushSync();
+    el.querySelector<HTMLFormElement>('form')?.requestSubmit();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('viewer sees no edit controls', async () => {

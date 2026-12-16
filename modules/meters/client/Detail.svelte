@@ -4,7 +4,7 @@
   import type { DetailProps } from '@dash/contract';
   import { Button, Chart, ConfirmButton, Empty, InlineError, serial } from '@dash/ui';
   import { METER_KINDS, type MeterKind, type Overview, type Snapshot, type WireMeter } from '../manifest.js';
-  import { formatDateTime, formatMilli, formatMoney, formatMonth, normalizeDecimal, wallToIso } from './format.js';
+  import { formatDateTime, formatMilli, formatMoney, formatMonth, normalizeDecimal, readingPreview, wallToIso } from './format.js';
 
   let { data, level, isOwner, api, t, locale, timeZone }: DetailProps<Snapshot> = $props();
 
@@ -72,7 +72,10 @@
   let valueOf = $state<Record<string, string>>({});
   let atOf = $state<Record<string, string>>({});
   let replacedOf = $state<Record<string, boolean>>({});
+  let confirmedOf = $state<Record<string, boolean>>({});
+  const previewOf = (m: WireMeter) => readingPreview(valueOf[m.id] ?? '', m.latestMilli);
   async function addReading(m: WireMeter): Promise<void> {
+    if (previewOf(m).suspicious && !confirmedOf[m.id]) return;
     const at = atOf[m.id] ? wallToIso(atOf[m.id] as string, timeZone) : null;
     const ok = await run(() =>
       api.post(`/meters/${m.id}/readings`, {
@@ -85,7 +88,36 @@
       valueOf[m.id] = '';
       atOf[m.id] = '';
       replacedOf[m.id] = false;
+      confirmedOf[m.id] = false;
     }
+  }
+
+  // Edit meter
+  let editing = $state<string | null>(null);
+  let eName = $state('');
+  let eKind = $state<MeterKind>('electricity');
+  let eUnit = $state('');
+  let ePrice = $state('');
+  let eFee = $state('');
+  function startEdit(m: WireMeter): void {
+    editing = m.id;
+    eName = m.name;
+    eKind = m.kind;
+    eUnit = m.unit;
+    ePrice = m.price ?? '';
+    eFee = m.baseFee;
+  }
+  async function saveEdit(m: WireMeter): Promise<void> {
+    const ok = await run(() =>
+      api.patch(`/meters/${m.id}`, {
+        name: eName,
+        kind: eKind,
+        unit: eUnit,
+        price: ePrice.trim() === '' ? null : normalizeDecimal(ePrice),
+        baseFee: eFee.trim() === '' ? '0' : normalizeDecimal(eFee),
+      }),
+    );
+    if (ok) editing = null;
   }
 
   // Add meter
@@ -175,6 +207,19 @@
             {t('m.meters.value', 'Reading')} ({m.unit})
             <input inputmode="decimal" bind:value={valueOf[m.id]} required data-edit />
           </label>
+          {#if previewOf(m).milli !== null}
+            {@const pv = previewOf(m)}
+            <p class="preview">
+              <span data-value>= {formatMilli(pv.milli ?? 0, locale)} {m.unit}{#if m.latestMilli !== null}, {(pv.milli ?? 0) >= m.latestMilli ? '+' : ''}{formatMilli((pv.milli ?? 0) - m.latestMilli, locale)}{/if}</span>
+              {#if m.latestMilli !== null}<span>{t('m.meters.sinceLast', 'since last')}</span>{/if}
+            </p>
+            {#if pv.suspicious}
+              <label class="confirm">
+                <input type="checkbox" bind:checked={confirmedOf[m.id]} data-edit />
+                <span>{t('m.meters.confirmValue', 'Yes, this is not a thousands separator:')} <span data-value>{formatMilli(pv.milli ?? 0, locale)} {m.unit}</span></span>
+              </label>
+            {/if}
+          {/if}
           <label>
             {t('m.meters.at', 'Time (optional)')}
             <input type="datetime-local" bind:value={atOf[m.id]} data-edit />
@@ -207,6 +252,31 @@
           </li>
         {/each}
       </ul>
+
+      {#if canEdit && editing === m.id}
+        <form
+          data-edit
+          onsubmit={(e) => {
+            e.preventDefault();
+            void saveEdit(m);
+          }}
+        >
+          <label>{t('m.meters.name', 'Name')}<input bind:value={eName} maxlength="60" required data-edit /></label>
+          <label>
+            {t('m.meters.kind', 'Kind')}
+            <select bind:value={eKind} data-edit>
+              {#each METER_KINDS as k (k)}<option value={k}>{kindNames[k]}</option>{/each}
+            </select>
+          </label>
+          <label>{t('m.meters.unit', 'Unit')}<input bind:value={eUnit} maxlength="16" required data-edit /></label>
+          <label>{t('m.meters.price', 'Price per unit (optional)')}<input inputmode="decimal" bind:value={ePrice} data-edit /></label>
+          <label>{t('m.meters.baseFee', 'Monthly base fee (optional)')}<input inputmode="decimal" bind:value={eFee} data-edit /></label>
+          <Button type="submit" {busy} data-edit>{t('m.meters.save', 'Save')}</Button>
+          <Button type="button" variant="ghost" onclick={() => (editing = null)} data-edit>{t('m.meters.cancel', 'Cancel')}</Button>
+        </form>
+      {:else if canEdit}
+        <Button type="button" size="sm" variant="ghost" onclick={() => startEdit(m)} data-edit>{t('m.meters.editMeter', 'Edit meter')}</Button>
+      {/if}
 
       {#if canEdit}
         <ConfirmButton

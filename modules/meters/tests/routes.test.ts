@@ -100,6 +100,45 @@ describe('meters routes', () => {
   });
 });
 
+describe('limits', () => {
+  it('caps readings per meter', async () => {
+    const { host, router } = await setup();
+    const id = await meter(router);
+    host.store.db.transaction(() => {
+      for (let i = 0; i < 5000; i++) {
+        host.store.db.run(
+          'INSERT INTO m_meters_readings (id, meter_id, at, value_milli, user_id, user_name, replaced, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)',
+          [`r${i}`, id, new Date(Date.UTC(2020, 0, 1) + i * 3_600_000).toISOString(), i, 'u1', 'Anna', '2020-01-01T00:00:00Z'],
+        );
+      }
+    });
+    const res = await reading(router, id, '9999', '2026-12-01T00:00:00Z');
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(res.body)).toContain('limit');
+  });
+
+  it('leaves readings older than the lookback out of the overview but keeps a baseline', async () => {
+    const { router } = await setup();
+    const id = await meter(router);
+    for (const [v, at] of [['1', '2020-01-01T00:00:00Z'], ['2', '2021-01-01T00:00:00Z'], ['3', '2026-11-01T00:00:00Z'], ['4', '2026-12-01T00:00:00Z']] as const) {
+      await reading(router, id, v, at);
+    }
+    const m = (await overview(router)).meters[0];
+    expect(m?.readings.map((r) => r.value)).toEqual(['4', '3', '2']);
+    expect(m?.months.at(-2)?.milli).toBe(999);
+  });
+
+  it('prorates the base fee in month costs', async () => {
+    const { router } = await setup();
+    const id = await meter(router, { price: null, baseFee: '31' });
+    await reading(router, id, '0', '2026-11-16T00:00:00Z');
+    await reading(router, id, '5', '2026-12-01T00:00:00Z');
+    const nov = (await overview(router)).meters[0]?.months.find((x) => x.month === '2026-11');
+    expect(nov?.costCents).toBeGreaterThan(1400);
+    expect(nov?.costCents).toBeLessThan(1600); // about half of 3100
+  });
+});
+
 describe('reminder job', () => {
   const run = async (host: Awaited<ReturnType<typeof setup>>['host']) => {
     const job = server.jobs?.['refresh'];

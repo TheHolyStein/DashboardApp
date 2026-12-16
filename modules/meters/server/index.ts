@@ -20,6 +20,9 @@ const REMINDED_KEY = 'reminded';
 const REMIND_HOUR = 9;
 const MAX_METERS = 20;
 const MAX_READINGS_SHOWN = 50;
+const MAX_READINGS = 5000;
+/** The view needs 12 months and a 365-day window before the newest reading; older readings are not loaded. */
+const LOOKBACK_MS = 800 * 86_400_000;
 
 const Value = z.string().trim().refine((v) => parseScaled(v, 3) !== null, 'not a number with at most 3 decimals');
 const Price = z.string().trim().refine((v) => parseScaled(v, 4) !== null, 'not an amount with at most 4 decimals');
@@ -85,11 +88,21 @@ function createServer() {
 
   const allMeters = (host: HostServices): MeterRow[] =>
     host.store.db.all<MeterRow>('SELECT id, name, kind, unit, price_e4, base_fee_cents FROM m_meters_meters ORDER BY created_at, id');
-  const readingsOf = (host: HostServices, meterId: string): ReadingRow[] =>
-    host.store.db.all<ReadingRow>(
-      'SELECT id, meter_id, at, value_milli, user_name, replaced FROM m_meters_readings WHERE meter_id = ? ORDER BY at, created_at, id',
-      [meterId],
+  const COLS = 'id, meter_id, at, value_milli, user_name, replaced';
+  /** Readings the view needs: everything since the lookback cut, plus the one before it as baseline. */
+  const readingsOf = (host: HostServices, meterId: string, nowMs?: number): ReadingRow[] => {
+    const db = host.store.db;
+    if (nowMs === undefined) {
+      return db.all<ReadingRow>(`SELECT ${COLS} FROM m_meters_readings WHERE meter_id = ? ORDER BY at, created_at, id`, [meterId]);
+    }
+    const newest = db.get<{ at: string }>('SELECT at FROM m_meters_readings WHERE meter_id = ? ORDER BY at DESC LIMIT 1', [meterId]);
+    if (!newest) return [];
+    const cut = new Date(Math.min(nowMs - LOOKBACK_MS, Date.parse(newest.at) - 366 * 86_400_000)).toISOString();
+    return db.all<ReadingRow>(
+      `SELECT ${COLS} FROM m_meters_readings WHERE meter_id = ? AND at >= COALESCE((SELECT MAX(at) FROM m_meters_readings WHERE meter_id = ? AND at < ?), ?) ORDER BY at, created_at, id`,
+      [meterId, meterId, cut, cut],
     );
+  };
   const meterOrThrow = (host: HostServices, id: string | undefined): MeterRow => {
     const m = host.store.db.get<MeterRow>(
       'SELECT id, name, kind, unit, price_e4, base_fee_cents FROM m_meters_meters WHERE id = ?',
@@ -118,7 +131,7 @@ function createServer() {
     const zone = await zoneOf(host, cfg);
     const nowMs = host.now().getTime();
     const meters: WireMeter[] = allMeters(host).map((m) => {
-      const rows = readingsOf(host, m.id);
+      const rows = readingsOf(host, m.id, nowMs);
       const rds = rows.map(toRd);
       const a = analyse(rds, pricing(m), nowMs, zone);
       const deltas = deltasOf(rds);
@@ -174,7 +187,7 @@ function createServer() {
     if (reminded === key || p.day < cfg.reminderDay || p.hour < REMIND_HOUR) return;
     const start = monthStart(p.year, p.month, zone);
     const unread = allMeters(host).filter((m) => {
-      const last = readingsOf(host, m.id).at(-1);
+      const last = readingsOf(host, m.id, nowMs).at(-1);
       return !last || Date.parse(last.at) < start;
     });
     if (unread.length === 0) return;
@@ -292,6 +305,8 @@ function createServer() {
         if (Date.parse(at) > now.getTime() + 3_600_000) throw new DashError('invalid', 'A reading cannot be in the future', { reason: 'future' });
         const id = newId(now);
         db.transaction(() => {
+          const n = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_meters_readings WHERE meter_id = ?', [m.id])?.n ?? 0;
+          if (n >= MAX_READINGS) throw new DashError('invalid', `At most ${MAX_READINGS} readings per meter`, { reason: 'limit' });
           const prev = db.get<ReadingRow>(
             'SELECT * FROM m_meters_readings WHERE meter_id = ? AND at <= ? ORDER BY at DESC, created_at DESC, id DESC LIMIT 1',
             [m.id, at],
