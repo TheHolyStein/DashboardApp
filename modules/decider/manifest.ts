@@ -1,29 +1,64 @@
 import { z } from 'zod';
 import { defineManifest } from '@dash/module-kit';
 
+export type ResultKind = 'dice' | 'coin' | 'pick' | 'rotation';
+
+/** One outcome. Dice: `label` is the notation, `rolls`/`total`. Coin: `coin`. Pick/rotation: `label` is the list name, `text` the choice. */
+export interface DecisionResult {
+  id: string;
+  kind: ResultKind;
+  label: string;
+  total: number | null;
+  rolls: number[] | null;
+  modifier: number | null;
+  coin: 'heads' | 'tails' | null;
+  text: string | null;
+  /** Rotation only: members still waiting this cycle, after this turn. */
+  remaining: number | null;
+  /** Rotation only: members in the list. */
+  size: number | null;
+  by: string;
+  at: string;
+}
+
+export interface ListInfo {
+  id: string;
+  kind: 'pick' | 'rotation';
+  name: string;
+  count: number;
+}
+
+/** The module-wide shared snapshot: identical for every viewer. */
+export interface Snapshot {
+  results: DecisionResult[];
+  lists: ListInfo[];
+}
+
+/** Full list for the editor (`GET /lists`). `used` = rotation members that already had a turn this cycle. */
+export interface ListFull {
+  id: string;
+  kind: 'pick' | 'rotation';
+  name: string;
+  items: string[];
+  used: string[];
+}
+
+export const HISTORY = 10;
+
 export default defineManifest({
   id: 'decider',
   name: 'Decider',
-  description: 'TODO: one sentence about what Decider shows.',
+  description: 'Dice, coin flip, random picks from saved lists and fair rotations, with results shared on every screen.',
   version: '0.1.0',
   icon: 'note',
   scope: 'shared',
   multiInstance: false,
-  tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 4 } },
-  // Per-instance settings (edited in the tile's settings pane). Secrets: manifest `secrets: [{ name, label }]` + host.secrets, never here.
-  // settings: z.object({ city: z.string().trim().min(1).max(80).default('Berlin') }),
+  tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 2 }, max: { w: 6, h: 4 } },
   settings: z.object({}),
   config: z.object({}),
   levels: ['view', 'edit'],
-  // Jobs (`name` must match a key of `jobs:` in server/index.ts):
-  // jobs: [{ name: 'refresh', intervalSec: 900, mode: 'always', per: 'module', timeoutSec: 30 }],
   jobs: [],
   publishes: [],
   subscribes: [],
   outbound: [],
-  // Full page at ?p=<id> (needs `page` in client/index.ts too):
-  // page: { order: 50, title: 'Decider', icon: 'note' },
-  // Cross-module data (never import another module): `provides`/`queries` name entries of the query catalog
-  // (packages/contract/src/queries.ts); answer them in server `answer`, ask them with host.query.
-  // provides: ['dated.items'], queries: ['shopping.needs'],
 });

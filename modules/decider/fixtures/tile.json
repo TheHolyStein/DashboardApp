@@ -1,1 +1,11 @@
-{ "value": 42, "label": "Example" }
+{
+  "results": [
+    { "id": "r3", "kind": "dice", "label": "2d6+1", "total": 10, "rolls": [3, 6], "modifier": 1, "coin": null, "text": null, "remaining": null, "size": null, "by": "Mia", "at": "2026-12-12T18:30:00.000Z" },
+    { "id": "r2", "kind": "rotation", "label": "Bins", "total": null, "rolls": null, "modifier": null, "coin": null, "text": "Tom", "remaining": 1, "size": 3, "by": "Tom", "at": "2026-12-12T18:00:00.000Z" },
+    { "id": "r1", "kind": "coin", "label": "", "total": null, "rolls": null, "modifier": null, "coin": "heads", "text": null, "remaining": null, "size": null, "by": "Mia", "at": "2026-12-12T17:00:00.000Z" }
+  ],
+  "lists": [
+    { "id": "l1", "kind": "pick", "name": "Dinner", "count": 4 },
+    { "id": "l2", "kind": "rotation", "name": "Bins", "count": 3 }
+  ]
+}
