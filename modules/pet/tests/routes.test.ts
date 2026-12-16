@@ -66,7 +66,7 @@ describe('state and actions', () => {
   it('keeps only the last 20 log entries', async () => {
     const { host, send, last } = await setup();
     for (let i = 0; i < 25; i++) {
-      host.advance(1000);
+      host.advance(5 * MIN);
       await send('timer.finished', { id: `t${i}`, label: 'Focus' });
     }
     expect(last().log).toHaveLength(20);
@@ -91,6 +91,41 @@ describe('events', () => {
     expect(last().xp).toBe(10);
     expect(last().log.map((e) => e.kind)).toEqual(['focus', 'todo', 'timer']);
     expect(last().log[0]?.who).toBeNull();
+  });
+});
+
+describe('reward limits', () => {
+  it('rewards a todo id once per day, however often it is toggled', async () => {
+    const { host, send, last } = await setup();
+    for (let i = 0; i < 5; i++) await send('todo.changed', { itemId: 'a', kind: 'done' });
+    expect(last().xp).toBe(3);
+    await send('todo.changed', { itemId: 'b', kind: 'done' });
+    expect(last().xp).toBe(6);
+    host.advance(24 * 60 * MIN);
+    await send('todo.changed', { itemId: 'a', kind: 'done' });
+    expect(last().xp).toBe(9);
+  });
+
+  it('rewards timers and focus rounds at most once per 5 minutes', async () => {
+    const { host, send, last } = await setup();
+    await send('timer.finished', { id: '1', label: 'x' });
+    host.advance(1000);
+    await send('timer.finished', { id: '2', label: 'x' });
+    expect(last().xp).toBe(5);
+    host.advance(5 * MIN);
+    await send('timer.finished', { id: '3', label: 'x' });
+    expect(last().xp).toBe(10);
+    await send('focus.phase', { phase: 'work' });
+    await send('focus.phase', { phase: 'work' });
+    expect(last().xp).toBe(12);
+    expect(last().log).toHaveLength(3);
+  });
+
+  it('bounds the stored todo ids', async () => {
+    const { host, send } = await setup();
+    for (let i = 0; i < 230; i++) await send('todo.changed', { itemId: `t${i}`, kind: 'done' });
+    const state = await host.store.get<{ rewards: { todos: string[] } }>('pet');
+    expect(state?.rewards.todos).toHaveLength(200);
   });
 });
 

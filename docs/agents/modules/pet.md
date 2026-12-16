@@ -25,6 +25,10 @@ Shared household pet. Module id `pet`, version 0.1.0, scope `shared`, `multiInst
 - Job `hungry` every 900 s: notify (warn, `m.pet.notify.hungry`) once per UTC day when fullness < 20.
 - DB: `m_pet_log (id, at, kind, who)`, trimmed to the last 20. Store key `pet` holds the state (name, species, bornAt, stats, at, xp, cooldowns, notifiedDay).
 
+## Reward limits
+
+Anti-farming (`gate` in `server/index.ts`, state `rewards`): a todo id earns once per UTC day (list reset each day, capped at `MAX_REWARDED_TODOS` = 200; beyond that no reward); `timer.finished` and `focus.phase` work each earn at most once per `REWARD_GAP_MS` = 5 min. Ignored events change and log nothing. Manual actions are limited by cooldowns only.
+
 ## Flow
 
 1. Any change: `exclusive` -> load (creates "Pip", blob, 80/80/80 on first use) -> `settle` (decay to `host.now()`) -> apply `EFFECTS[kind]` -> save, log, push.

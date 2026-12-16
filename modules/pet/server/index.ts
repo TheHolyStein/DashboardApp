@@ -33,7 +33,13 @@ interface State {
   cooldowns: Record<ActionType, string | null>;
   /** UTC day (YYYY-MM-DD) of the last hunger notification. */
   notifiedDay: string | null;
+  /** Reward limits: todo ids rewarded today and the last timer/focus reward time. Bounded, see `gate`. */
+  rewards?: { day: string; todos: string[]; timerAt: string | null; focusAt: string | null };
 }
+
+/** Each todo id earns at most once per UTC day; timer and focus rewards at most once per 5 minutes. */
+export const REWARD_GAP_MS = 5 * 60_000;
+export const MAX_REWARDED_TODOS = 200;
 
 interface LogRow {
   id: string;
@@ -112,10 +118,21 @@ function createServer() {
   };
 
   /** Settles, applies the effect of `kind`, logs it, saves and pushes. `check` may throw before anything changes. */
-  const happen = (host: HostServices, kind: LogKind, who: string | null, check?: (s: State) => void): Promise<Snapshot> =>
+  const happen = (
+    host: HostServices,
+    kind: LogKind,
+    who: string | null,
+    check?: (s: State) => void,
+    gate?: (s: State) => State | null,
+  ): Promise<Snapshot | null> =>
     exclusive(async () => {
-      const s = settle(await load(host), host);
+      let s = settle(await load(host), host);
       check?.(s);
+      if (gate) {
+        const gated = gate(s);
+        if (!gated) return null;
+        s = gated;
+      }
       const effect = EFFECTS[kind];
       const next: State = { ...s, stats: applyEffect(s.stats, effect), xp: s.xp + effect.xp };
       if ((ACTION_TYPES as readonly string[]).includes(kind)) {
@@ -128,8 +145,21 @@ function createServer() {
       return snap;
     });
 
-  const onEvent = (kind: LogKind) => async (_payload: unknown, host: HostServices): Promise<void> => {
-    await happen(host, kind, null);
+  const rewardsOf = (s: State, host: HostServices): NonNullable<State['rewards']> => {
+    const day = host.now().toISOString().slice(0, 10);
+    return s.rewards?.day === day ? s.rewards : { day, todos: [], timerAt: s.rewards?.timerAt ?? null, focusAt: s.rewards?.focusAt ?? null };
+  };
+  const timeGate = (field: 'timerAt' | 'focusAt', host: HostServices) => (s: State): State | null => {
+    const r = rewardsOf(s, host);
+    const last = r[field];
+    const nowMs = host.now().getTime();
+    if (last && nowMs - Date.parse(last) < REWARD_GAP_MS) return null;
+    return { ...s, rewards: { ...r, [field]: host.now().toISOString() } };
+  };
+  const todoGate = (itemId: string, host: HostServices) => (s: State): State | null => {
+    const r = rewardsOf(s, host);
+    if (r.todos.includes(itemId) || r.todos.length >= MAX_REWARDED_TODOS) return null;
+    return { ...s, rewards: { ...r, todos: [...r.todos, itemId] } };
   };
 
   return defineServer({
@@ -183,12 +213,14 @@ function createServer() {
         }),
     },
     on: {
-      'timer.finished': onEvent('timer'),
+      'timer.finished': async (_payload, host) => {
+        await happen(host, 'timer', null, undefined, timeGate('timerAt', host));
+      },
       'todo.changed': async (payload, host) => {
-        if (payload.kind === 'done') await happen(host, 'todo', null);
+        if (payload.kind === 'done') await happen(host, 'todo', null, undefined, todoGate(payload.itemId, host));
       },
       'focus.phase': async (payload, host) => {
-        if (payload.phase === 'work') await happen(host, 'focus', null);
+        if (payload.phase === 'work') await happen(host, 'focus', null, undefined, timeGate('focusAt', host));
       },
     },
     routes(r, host) {
@@ -198,6 +230,9 @@ function createServer() {
         happen(host, req.body.type, req.user.name, (s) => {
           const left = cooldownLeft(s.cooldowns[req.body.type], host.now().getTime());
           if (left > 0) throw new DashError('conflict', 'Not ready yet', { retryAfterMs: left });
+        }).then((snap) => {
+          if (!snap) throw new DashError('internal', 'No change');
+          return snap;
         }),
       );
 
