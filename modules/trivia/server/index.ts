@@ -1,12 +1,21 @@
+import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { DashError, type HostServices } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, type SnapshotPusher } from '@dash/module-kit';
 import manifest, { type Config, type Difficulty, type HistoryItem, type Mine, type ScoreRow, type Snapshot } from '../manifest.js';
 import { BUNDLED } from './bundled.js';
-import { addDays, dayNumber, localDay, shuffled, streak } from './day.js';
+import { addDays, dayNumber, localDay, hash32, shuffleWith, streak } from './day.js';
 import { plain } from './text.js';
 
-const Answer = z.object({ choice: z.number().int().min(0).max(3) });
+const Answer = z.object({ qid: z.string().min(1).max(16), choice: z.number().int().min(0).max(3) });
+
+/** Random source in [0,1) from the OS CSPRNG; tests inject their own. */
+export type Rand = () => number;
+const secureRand: Rand = () => randomInt(0, 2 ** 32) / 2 ** 32;
+const RETRY_MS = 3_600_000;
+
+/** Identifies the question exactly as shown (date, text, choice order); changes when the question is swapped. */
+export const qidOf = (r: { date: string; question: string; choices: string }): string => hash32(`${r.date}|${r.question}|${r.choices}`).toString(16);
 
 const Api = z.object({
   response_code: z.literal(0),
@@ -51,20 +60,20 @@ interface AnswerRow {
 const HISTORY_DAYS = 7;
 const STREAK_LOOKBACK = 400;
 
-export function bundledFor(date: string): Fresh {
+export function bundledFor(date: string, rand: Rand = secureRand): Fresh {
   const b = BUNDLED[dayNumber(date) % BUNDLED.length] as (typeof BUNDLED)[number];
   return {
     question: b.question,
     category: b.category,
     difficulty: b.difficulty,
     source: 'bundled',
-    choices: shuffled([b.correct, ...b.wrong], `${date}|${b.question}`),
+    choices: shuffleWith([b.correct, ...b.wrong], rand),
     correct: b.correct,
   };
 }
 
 /** Validates an Open Trivia DB response into plain text; undefined when it is unusable. */
-export function parseOpenTdb(raw: unknown, date: string): Fresh | undefined {
+export function parseOpenTdb(raw: unknown, rand: Rand = secureRand): Fresh | undefined {
   const parsed = Api.safeParse(raw);
   if (!parsed.success) return undefined;
   const r = parsed.data.results[0];
@@ -79,12 +88,12 @@ export function parseOpenTdb(raw: unknown, date: string): Fresh | undefined {
     category: plain(r.category, 60) || 'General',
     difficulty: r.difficulty,
     source: 'opentdb',
-    choices: shuffled(all, `${date}|${question}`),
+    choices: shuffleWith(all, rand),
     correct,
   };
 }
 
-function createServer() {
+export function createServer(rand: Rand = secureRand) {
   let pusher: SnapshotPusher | undefined;
   const pusherOf = (): SnapshotPusher => {
     if (!pusher) throw new Error('setup has not run');
@@ -112,14 +121,14 @@ function createServer() {
   const rowOf = (host: HostServices, date: string): DayRow | undefined =>
     host.store.db.get<DayRow>('SELECT * FROM m_trivia_days WHERE date = ?', [date]);
 
-  async function fetchFresh(host: HostServices, date: string, signal: AbortSignal): Promise<Fresh | undefined> {
+  async function fetchFresh(host: HostServices, signal: AbortSignal): Promise<Fresh | undefined> {
     const cfg = await configOf(host);
     const qs = new URLSearchParams({ amount: '1', type: 'multiple' });
     if (cfg.category > 0) qs.set('category', String(cfg.category));
     if (cfg.difficulty !== 'any') qs.set('difficulty', cfg.difficulty);
     try {
       const res = await abortable(signal, host.http.fetch<unknown>(`https://opentdb.com/api.php?${qs.toString()}`, { timeoutMs: 10_000 }));
-      return parseOpenTdb(res.data, date);
+      return parseOpenTdb(res.data, rand);
     } catch (err) {
       if (signal.aborted) throw err;
       host.log.warn('opentdb fetch failed', { error: err instanceof Error ? err.message : String(err) });
@@ -134,8 +143,13 @@ function createServer() {
     if (existing && existing.source === 'opentdb') return;
     const answered = host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_trivia_answers WHERE date = ?', [date])?.n ?? 0;
     if (existing && answered > 0) return;
-    const fresh = await fetchFresh(host, date, signal);
-    const q = fresh ?? (existing ? undefined : bundledFor(date));
+    // A failed fetch is remembered (persisted): upgrading a bundled day is retried at most once an hour.
+    const failedAt = await host.store.get<string>('failedAt');
+    if (existing && failedAt && host.now().getTime() - Date.parse(failedAt) < RETRY_MS) return;
+    const fresh = await fetchFresh(host, signal);
+    if (fresh) await host.store.delete('failedAt');
+    else await host.store.set('failedAt', host.now().toISOString());
+    const q = fresh ?? (existing ? undefined : bundledFor(date, rand));
     if (!q) return;
     const args = [date, q.question, q.category, q.difficulty, q.source, JSON.stringify(q.choices), q.correct, host.now().toISOString()];
     if (!existing) {
@@ -188,6 +202,7 @@ function createServer() {
       .sort((a, b) => a.localeCompare(b));
     return {
       date: today,
+      qid: qidOf(row),
       question: row.question,
       category: row.category,
       difficulty: row.difficulty,
@@ -204,6 +219,7 @@ function createServer() {
     const a = host.store.db.get<AnswerRow>('SELECT date, user_id, choice, correct FROM m_trivia_answers WHERE date = ? AND user_id = ?', [date, userId]);
     return {
       date,
+      qid: row ? qidOf(row) : '',
       answered: a !== undefined,
       choice: a?.choice ?? null,
       correct: a ? a.correct === 1 : null,
@@ -261,6 +277,7 @@ function createServer() {
         const date = await todayOf(host);
         const row = rowOf(host, date);
         if (!row) throw new DashError('not_found', 'No question yet');
+        if (req.body.qid !== qidOf(row)) throw new DashError('conflict', 'The question changed');
         const choices = JSON.parse(row.choices) as string[];
         const picked = choices[req.body.choice];
         if (picked === undefined) throw new DashError('invalid', 'No such answer');

@@ -10,8 +10,9 @@
     api,
     t,
     compact = false,
+    onopen,
     onmine,
-  }: { data: Snapshot; mine: Mine | undefined; api: ModuleApi; t: Translate; compact?: boolean; onmine: (m: Mine) => void } = $props();
+  }: { data: Snapshot; mine: Mine | undefined; api: ModuleApi; t: Translate; compact?: boolean; onopen?: () => void; onmine: (m: Mine) => void } = $props();
 
   let busy = $state(false);
   let failed = $state(false);
@@ -21,9 +22,9 @@
     busy = true;
     failed = false;
     try {
-      onmine(await api.post<Mine>('/answer', { choice }));
+      onmine(await api.post<Mine>('/answer', { qid: data.qid, choice }));
     } catch {
-      failed = true; // e.g. already answered elsewhere: reload own state
+      failed = true; // e.g. 409: answered elsewhere or the question changed; reload own state
       try {
         onmine(await api.get<Mine>('/mine'));
       } catch {
@@ -44,6 +45,9 @@
         {t('m.trivia.streak', 'Streak:')} <span data-value>{mine.streak}</span>
       {/if}
     </p>
+  {/if}
+  {#if compact && !mine?.answered && onopen}
+    <button type="button" class="open" onclick={() => onopen()}>{t('m.trivia.answerNow', 'Answer')}</button>
   {/if}
   {#if !compact || mine?.answered}
     <ul class:answered={mine?.answered}>

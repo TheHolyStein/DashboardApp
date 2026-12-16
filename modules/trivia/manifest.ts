@@ -23,6 +23,8 @@ export interface ScoreRow {
 /** Shared snapshot: never contains the correct answer or anyone's choice. */
 export interface Snapshot {
   date: string;
+  /** Identifies this exact question; sent back with an answer. */
+  qid: string;
   question: string;
   category: string;
   difficulty: Difficulty;
@@ -36,6 +38,7 @@ export interface Snapshot {
 /** The caller's own state for today (GET /mine, POST /answer). The correct answer appears only after answering. */
 export interface Mine {
   date: string;
+  qid: string;
   answered: boolean;
   choice: number | null;
   correct: boolean | null;

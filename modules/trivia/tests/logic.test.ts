@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeEntities, plain } from '../server/text.js';
-import { addDays, localDay, shuffled, streak } from '../server/day.js';
+import { addDays, localDay, shuffleWith, streak } from '../server/day.js';
 import { BUNDLED } from '../server/bundled.js';
 
 describe('entities', () => {
@@ -22,10 +22,11 @@ describe('days', () => {
     expect(localDay(at, 'Europe/Berlin')).toBe('2026-12-13');
     expect(localDay(at, 'Nope/Zone')).toBe('2026-12-12');
   });
-  it('shuffle is deterministic and a permutation', () => {
-    const a = shuffled(['a', 'b', 'c', 'd'], 's1');
-    expect(shuffled(['a', 'b', 'c', 'd'], 's1')).toEqual(a);
-    expect([...a].sort()).toEqual(['a', 'b', 'c', 'd']);
+  it('shuffleWith uses the injected source and is a permutation', () => {
+    const zero = shuffleWith(['a', 'b', 'c', 'd'], () => 0);
+    expect(shuffleWith(['a', 'b', 'c', 'd'], () => 0)).toEqual(zero);
+    expect([...zero].sort()).toEqual(['a', 'b', 'c', 'd']);
+    expect(shuffleWith(['a', 'b', 'c', 'd'], () => 0.99)).toEqual(['a', 'b', 'c', 'd']);
   });
   it('streak counts back from today, or from yesterday while open', () => {
     const days = new Set(['2026-12-10', '2026-12-11']);

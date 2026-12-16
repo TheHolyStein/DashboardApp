@@ -1,13 +1,29 @@
 {
   "date": "2026-12-12",
+  "qid": "1a2b3c4d",
   "question": "What is the capital of Australia?",
   "category": "Geography",
   "difficulty": "easy",
   "source": "bundled",
-  "choices": ["Perth", "Canberra", "Sydney", "Melbourne"],
-  "answeredToday": ["Dani"],
+  "choices": [
+    "Perth",
+    "Canberra",
+    "Sydney",
+    "Melbourne"
+  ],
+  "answeredToday": [
+    "Dani"
+  ],
   "scoreboard": [
-    { "name": "Dani", "correct30": 12, "streak": 4 },
-    { "name": "Alex", "correct30": 9, "streak": 0 }
+    {
+      "name": "Dani",
+      "correct30": 12,
+      "streak": 4
+    },
+    {
+      "name": "Alex",
+      "correct30": 9,
+      "streak": 0
+    }
   ]
 }

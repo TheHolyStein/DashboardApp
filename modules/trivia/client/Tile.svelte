@@ -3,7 +3,7 @@
   import type { Mine, Snapshot } from '../manifest.js';
   import Question from './Question.svelte';
 
-  let { data, api, size, t }: TileProps<Snapshot> = $props();
+  let { data, api, size, t, openDetail }: TileProps<Snapshot> = $props();
 
   // The caller's own state (answered? correct answer?) is fetched, never part of the shared snapshot.
   let mine = $state.raw<Mine | undefined>(undefined);
@@ -30,7 +30,7 @@
 <section>
   <h3>{t('m.trivia.title', 'Trivia')}</h3>
   {#if data}
-    <Question {data} mine={mineToday} {api} {t} compact={size.h < 2} onmine={(m) => (mine = m)} />
+    <Question {data} mine={mineToday} {api} {t} compact={size.h < 2} onopen={() => openDetail()} onmine={(m) => (mine = m)} />
   {:else}
     <p>{t('m.trivia.loading', 'Loading')}</p>
   {/if}

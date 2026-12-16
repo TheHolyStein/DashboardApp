@@ -13,8 +13,8 @@ const dir = import.meta.dirname + '/..';
 runClientContractSuite(client, { moduleDir: dir, tileFixture: 'tile' });
 
 const snap = loadFixture<Snapshot>(dir, 'tile');
-const open: Mine = { date: snap.date, answered: false, choice: null, correct: null, correctAnswer: null, streak: 0 };
-const done: Mine = { date: snap.date, answered: true, choice: 1, correct: true, correctAnswer: 'Canberra', streak: 3 };
+const open: Mine = { date: snap.date, qid: snap.qid, answered: false, choice: null, correct: null, correctAnswer: null, streak: 0 };
+const done: Mine = { date: snap.date, qid: snap.qid, answered: true, choice: 1, correct: true, correctAnswer: 'Canberra', streak: 3 };
 const past: HistoryItem[] = [{ date: '2026-12-11', question: 'Old?', category: 'x', difficulty: 'easy', source: 'bundled', choices: ['a', 'b', 'c', 'd'], correctAnswer: 'b', myChoice: 0 }];
 
 function api(mine: Mine) {
@@ -33,7 +33,7 @@ describe('Tile', () => {
     const s = api(open);
     render(Tile, { props: tile(s.api) });
     await fireEvent.click(screen.getByText('Canberra'));
-    expect(s.post).toHaveBeenCalledWith('/answer', { choice: 1 });
+    expect(s.post).toHaveBeenCalledWith('/answer', { qid: snap.qid, choice: 1 });
     await waitFor(() => expect(screen.getByText(/Correct!/)).toBeTruthy());
     expect(screen.getAllByRole('button').every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
   });
@@ -43,9 +43,12 @@ describe('Tile', () => {
     await waitFor(() => expect(screen.getByText('(correct)')).toBeTruthy());
   });
 
-  it('a one-row tile shows only the question', () => {
-    render(Tile, { props: tile(api(open).api, { size: { w: 2, h: 1 } }) });
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  it('a one-row tile shows the question and an Answer button that opens the detail', async () => {
+    const openDetail = vi.fn();
+    render(Tile, { props: tile(api(open).api, { size: { w: 2, h: 1 }, openDetail }) });
+    expect(screen.queryByText('Canberra')).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Answer' }));
+    expect(openDetail).toHaveBeenCalled();
   });
 });
 
