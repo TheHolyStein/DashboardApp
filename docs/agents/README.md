@@ -56,6 +56,27 @@ Rules that apply everywhere: root `CLAUDE.md` (constraints, ownership table, com
 | todo | household lists (day/week/month/deadline/chores), sub-items, repeating chores with rotation; provides `dated.items` |
 | weather | Open-Meteo forecast, rain, pollen, AQI |
 | wled | WLED boards/groups, effects, scenes |
+| bills | recurring household bills: due dates, mark paid, monthly totals, reminders; provides `dated.items` |
+| breathe | guided breathing patterns, per-user sessions and streak, break reminders; listens to `focus.phase` |
+| checklists | reusable checklist templates, runs with ticks, history |
+| decider | dice, coin, pick lists and fair rotation, server-side randomness |
+| expenses | household expense splitting, balances, settle-up |
+| goals | per-user numeric goals with pace and milestones, optionally shared |
+| journal | private daily journal: mood, energy, gratitude, prompt, streak |
+| kanban | shared boards with columns and cards; provides `dated.items`; full page |
+| maintenance | recurring home/car maintenance tasks, history and cost, reminders; provides `dated.items` |
+| matrix | Eisenhower matrix, private or shared per instance; sends items to `todo` |
+| meters | utility meter readings, consumption, cost projection, monthly reminder |
+| pet | household virtual pet fed by finished timers and todos |
+| plants | plant watering/fertilizing schedule, reminders; provides `dated.items` |
+| polls | household polls, anonymous or named, auto-close |
+| pomodoro | customizable per-user Pomodoro: presets, labels, sounds, goal streak, stats (`focus` is the simple timer) |
+| reading | per-user books, reading sessions, yearly goal, ISBN lookup (Open Library) |
+| scoreboard | game-night scores, win stats, tally counters |
+| sudoku | daily generated sudoku per difficulty, household leaderboard |
+| timetrack | per-user time tracking by project, CSV export |
+| trivia | question of the day (Open Trivia DB, bundled fallback), household scoreboard |
+| water | per-user water intake, goal ring, streak, reminders |
 
 ## Cross-module queries and full pages
 - **Queries** (`packages/contract/src/queries.ts`): a catalog next to the events (`dated.items`, `shopping.needs`, `pantry.stock`; each with zod `args` and `result`). A module lists names it answers in manifest `provides` and implements `ModuleServer.answer`; modules that ask list them in `queries` and call `host.query(name, args, {as: userId})` -> `{items: [... & {source}], failed: moduleId[]}`. Core fans out in-process to all enabled providers in parallel (2 s timeout each), validates results against the result schema, drops providers the user has no grant for, and lists failing ones in `failed`. Providers apply their own visibility rules for `ctx.userId` (the contract suite case `queryPrivacy` checks nothing hidden leaks). Providers publish `query.changed {name, source}` when data behind a query changes; askers subscribe and refresh.

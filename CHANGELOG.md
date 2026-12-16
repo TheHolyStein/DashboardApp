@@ -4,6 +4,12 @@ All notable changes. The format follows Keep a Changelog; versions follow semver
 
 ## [Unreleased]
 
+### Productivity, practical and fun modules
+- Pomodoro: customizable per-user timer with presets, task labels, synthesized sounds, daily goal, streak and stats.
+- Productivity: kanban (full page), goals, time tracking with CSV export, private journal, Eisenhower matrix, reading tracker, breathing exercises.
+- Practical: bills, plants, maintenance, utility meters, expense splitting, water intake, reusable checklists. Due bills, plants, maintenance tasks and kanban cards show up in the calendar.
+- Fun: decider (dice, coin, lists, fair rotation), daily sudoku, game scoreboard, polls, household pet, question of the day.
+
 ### Kitchen follow-ups
 - Pantry module: household stock with the `pantry.stock` query.
 - Basket subtracts pantry stock, offers "Buy anyway", and puts ticked items into the pantry.
