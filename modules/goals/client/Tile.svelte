@@ -2,14 +2,34 @@
   // Goals tile: the top goals as progress bars with percent and pace. Read-only; editing happens in the detail view.
   import type { TileProps } from '@dash/contract';
   import { Empty } from '@dash/ui';
-  import type { Settings, Snapshot } from '../manifest.js';
+  import type { GoalList, Settings, Snapshot } from '../manifest.js';
   import Bar from './Bar.svelte';
   import Status from './Status.svelte';
 
-  let { data, t, locale, size }: TileProps<Snapshot, Settings> = $props();
+  let { data, t, locale, size, isOwner, api }: TileProps<Snapshot, Settings> = $props();
+
+  // The pushed snapshot holds only goals marked shared (it reaches every viewer of a shared page). The owner reads the
+  // full list, private goals included, through the caller-scoped route, again whenever the snapshot revision changes.
+  let list = $state.raw<GoalList | undefined>(undefined);
+  $effect(() => {
+    if (!isOwner || !data) return;
+    void data.rev;
+    void data.date;
+    let alive = true;
+    void api.get<GoalList>('/goals').then(
+      (res) => {
+        if (alive) list = res;
+      },
+      () => {},
+    );
+    return () => {
+      alive = false;
+    };
+  });
+  const source = $derived(isOwner && list ? list.goals : (data?.goals ?? []));
   const nf = $derived(new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }));
   const rows = $derived(Math.max(1, Math.min(6, Math.floor((size?.h ?? 2) * 1.5))));
-  const goals = $derived((data?.goals ?? []).slice(0, rows));
+  const goals = $derived(source.slice(0, rows));
 </script>
 
 <section class="goals">

@@ -27,16 +27,17 @@ Per-user numeric goals with deadline, progress entries, milestones and linear pa
 | `POST /goals/:id/entries` | edit | `{amount != 0, note?, date?}` | `GoalList`; 422 future date |
 | `DELETE /goals/:id/entries/:entryId` | edit | - | 204; 404 |
 
-Tables: `m_goals_goals`, `m_goals_milestones`, `m_goals_entries`. Snapshot per instance owner: `{date, goals[<=12]}`, own goals plus other users' shared goals (`mine:false`, `ownerName`).
+Tables: `m_goals_goals`, `m_goals_milestones`, `m_goals_entries`. Snapshot per instance owner: `{date, rev, goals[<=12]}`, ONLY the owner's goals with `shared=1` (it reaches every viewer of a shared page). `rev` = `epoch:n`, bumped on every write. The owner's Tile/Detail read the full list (private goals, others' shared) via `GET /goals` and refetch when `rev`/`date` change.
 
 ## Flow
 
-Write -> DB -> `pushAll` (every instance: snapshot built from its owner's zone; pusher dedupes) -> return fresh `GoalList`. Midnight job (600 s) re-pushes so pace follows the local date.
+Write -> DB -> `rev++` -> `pushAll` (every instance: public snapshot built from its owner's zone; pusher dedupes) -> return fresh `GoalList`. Midnight job (600 s) re-pushes so pace follows the local date.
 
 ## Invariants / gotchas
 
 - Ownership: write routes use `ownGoal` (404 for others). Entries visible to non-owners only if `shared = 1`.
-- Private goals appear only in the owner's snapshot; shared ones go to all instances, so unsharing/deleting must push (it does).
+- Never put private goals, titles, counts or numbers into a snapshot (test: `host.pushed` has no private text). Unsharing/deleting pushes (rev bump).
+- Caps: 100 goals/user, 20 milestones/goal, 2000 entries/goal -> 422 with `details.limit`; Detail shows `m.goals.limit`. `viewsFor` aggregates only goals visible to the caller.
 - `percent` is not capped (overshoot); the bar clamps. `delta = progress - expected`, rounded to 2 decimals.
 - Open goals sort by deadline, done goals last.
 - Time only via `host.now()`; the "today" for pace is the viewer's zone.
@@ -44,7 +45,7 @@ Write -> DB -> `pushAll` (every instance: snapshot built from its owner's zone; 
 
 ## Tests
 
-`pnpm --filter @dash/module-goals test` (40 tests): pace/date units, routes (privacy between u1/u2, 403/422/204, zone change via job), client interactions.
+`pnpm --filter @dash/module-goals test` (42 tests): pace/date units, routes (privacy between u1/u2, 403/422/204, zone change via job), client interactions.
 
 ## Extend here
 

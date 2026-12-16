@@ -25,8 +25,11 @@ export type SnapshotGoal = {
   ownerName?: string;
 };
 
-/** What the server pushes to each placed instance: the instance owner's goals plus goals others shared with the household. */
-export type Snapshot = { date: string; goals: SnapshotGoal[] };
+/**
+ * What the server pushes to each placed instance. A shared page delivers it to every viewer, so it holds ONLY the
+ * owner's goals marked shared, plus `rev` (changes on every write; the owner's client then refetches `GET /goals`).
+ */
+export type Snapshot = { date: string; rev: string; goals: SnapshotGoal[] };
 
 export type Milestone = { id: string; label: string; at: number; reached: boolean };
 

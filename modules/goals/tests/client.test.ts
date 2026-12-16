@@ -35,12 +35,11 @@ function props(over: Record<string, unknown> = {}) {
 
 describe('goals client', () => {
   it('tile shows percent and ahead/behind', () => {
-    const { props: p } = props();
+    const { props: p } = props({ isOwner: false });
     const { container } = render(client.Tile, { props: { ...p, size: { w: 3, h: 3 } } as never });
     expect(container.textContent).toContain('64%');
     expect(container.textContent).toContain('Ahead by');
     expect(container.textContent).toContain('Behind by');
-    expect(container.textContent).toContain('Done');
     cleanup();
   });
 

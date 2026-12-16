@@ -5,7 +5,9 @@ import manifest, { type Entry, type GoalList, type GoalView, type Milestone, typ
 import { dayDiff, isDate, localDate, paceOf, round2 } from './pace.js';
 
 const MAX_AMOUNT = 1_000_000_000;
-const MAX_MILESTONES = 10;
+const MAX_MILESTONES = 20;
+const MAX_GOALS = 100;
+const MAX_ENTRIES = 2000;
 /** The snapshot carries at most this many goals. */
 const SNAPSHOT_GOALS = 12;
 
@@ -65,12 +67,17 @@ const GOAL_COLS = 'id, owner_id, title, unit, target, start_date, deadline, shar
 export function viewsFor(db: Db, userId: string, today: string, names: Map<string, string>): GoalView[] {
   const rows = db.all<GoalRow>(`SELECT ${GOAL_COLS} FROM m_goals_goals WHERE owner_id = ? OR shared = 1`, [userId]);
   const sums = new Map<string, { sum: number; n: number }>();
+  const visible = 'SELECT id FROM m_goals_goals WHERE owner_id = ? OR shared = 1';
   for (const s of db.all<{ goal_id: string; sum: number; n: number }>(
-    'SELECT goal_id, SUM(amount) AS sum, COUNT(*) AS n FROM m_goals_entries GROUP BY goal_id',
+    `SELECT goal_id, SUM(amount) AS sum, COUNT(*) AS n FROM m_goals_entries WHERE goal_id IN (${visible}) GROUP BY goal_id`,
+    [userId],
   ))
     sums.set(s.goal_id, { sum: s.sum, n: s.n });
   const marks = new Map<string, MilestoneRow[]>();
-  for (const m of db.all<MilestoneRow>('SELECT id, goal_id, label, amount FROM m_goals_milestones ORDER BY amount, id')) {
+  for (const m of db.all<MilestoneRow>(
+    `SELECT id, goal_id, label, amount FROM m_goals_milestones WHERE goal_id IN (${visible}) ORDER BY amount, id`,
+    [userId],
+  )) {
     const list = marks.get(m.goal_id) ?? [];
     list.push(m);
     marks.set(m.goal_id, list);
@@ -123,6 +130,9 @@ const toSnapshotGoal = (g: GoalView): SnapshotGoal => ({
 
 function createServer() {
   let pusher: SnapshotPusher | undefined;
+  // Names this boot and counts writes: the owner's client refetches its list whenever the pair changes.
+  let epoch = '';
+  let rev = 0;
   const pusherOf = (): SnapshotPusher => {
     if (!pusher) throw new Error('goals: setup has not run');
     return pusher;
@@ -130,10 +140,17 @@ function createServer() {
   const zoneIn = (users: User[], userId: string): string => users.find((u) => u.id === userId)?.timeZone ?? 'UTC';
   const namesOf = (users: User[]): Map<string, string> => new Map(users.map((u) => [u.id, u.name]));
 
-  const snapshotOf = (db: Db, userId: string, users: User[], now: Date): Snapshot => {
-    const today = localDate(now, zoneIn(users, userId));
-    const goals = viewsFor(db, userId, today, namesOf(users)).slice(0, SNAPSHOT_GOALS).map(toSnapshotGoal);
-    return { date: today, goals };
+  /**
+   * The pushed snapshot reaches every viewer of a shared page, so it holds only goals the owner marked shared, plus a
+   * revision. The owner's own list (private goals included) comes from the caller-scoped GET /goals.
+   */
+  const snapshotOf = (db: Db, ownerId: string, users: User[], now: Date): Snapshot => {
+    const today = localDate(now, zoneIn(users, ownerId));
+    const goals = viewsFor(db, ownerId, today, namesOf(users))
+      .filter((g) => g.mine && g.shared)
+      .slice(0, SNAPSHOT_GOALS)
+      .map(toSnapshotGoal);
+    return { date: today, rev: `${epoch}:${rev}`, goals };
   };
 
   /** Rebuilds and pushes the snapshot of every placed instance; the pusher drops unchanged ones. */
@@ -153,6 +170,7 @@ function createServer() {
   };
 
   const afterWrite = async (host: HostServices, userId: string): Promise<GoalList> => {
+    rev += 1;
     try {
       await pushAll(host);
     } catch (err) {
@@ -206,6 +224,7 @@ function createServer() {
 
     setup(host) {
       pusher = createSnapshotPusher(host);
+      epoch = newId(host.now());
     },
 
     jobs: {
@@ -242,6 +261,8 @@ function createServer() {
         const start = b.start ?? localDate(host.now(), zoneIn(users, req.user.id));
         checkSpan(start, b.deadline);
         checkMilestones(b.milestones, b.target);
+        const owned = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_goals_goals WHERE owner_id = ?', [req.user.id])?.n ?? 0;
+        if (owned >= MAX_GOALS) throw new DashError('invalid', 'limit reached: goals', { limit: 'goals' });
         const id = newId(host.now());
         db.transaction(() => {
           db.run('INSERT INTO m_goals_goals (id, owner_id, title, unit, target, start_date, deadline, shared) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
@@ -309,6 +330,8 @@ function createServer() {
 
       r.post('/goals/:id/entries', { level: 'edit', body: NewEntry }, async (req) => {
         const g = ownGoal(req.params['id'] ?? '', req.user.id);
+        const count = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_goals_entries WHERE goal_id = ?', [g.id])?.n ?? 0;
+        if (count >= MAX_ENTRIES) throw new DashError('invalid', 'limit reached: entries', { limit: 'entries' });
         const today = localDate(host.now(), zoneIn(await host.users(), req.user.id));
         const date = req.body.date ?? today;
         if (!isDate(date)) throw new DashError('invalid', 'date is not a calendar date');

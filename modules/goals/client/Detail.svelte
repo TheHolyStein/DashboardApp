@@ -15,6 +15,7 @@
   let loadFailed = $state(false);
   let busy = $state(false);
   let failed = $state(false);
+  let limitHit = $state(false);
   let form = $state<Form | null>(null);
   let logFor = $state<string | null>(null);
   let amount = $state('');
@@ -47,10 +48,12 @@
     lastWork = work;
     busy = true;
     failed = false;
+    limitHit = false;
     try {
       await work();
-    } catch {
-      failed = true; // a svelte:boundary does not catch async errors: handle your own rejections
+    } catch (err) {
+      failed = true;
+      limitHit = (err as { details?: { limit?: unknown } } | null)?.details?.limit !== undefined; // a svelte:boundary does not catch async errors: handle your own rejections
     } finally {
       busy = false;
     }
@@ -243,7 +246,7 @@
                 <Button size="sm" variant="ghost" type="button" onclick={() => form?.ms.splice(i, 1)}>{t('m.goals.removeMs', 'Remove')}</Button>
               </div>
             {/each}
-            <Button size="sm" variant="ghost" type="button" onclick={() => form?.ms.push({ label: '', at: '' })}>{t('m.goals.addMs', 'Add milestone')}</Button>
+            <Button size="sm" variant="ghost" type="button" disabled={form.ms.length >= 20} onclick={() => form?.ms.push({ label: '', at: '' })}>{t('m.goals.addMs', 'Add milestone')}</Button>
           </fieldset>
           <div class="row">
             <Button type="submit" {busy}>{t('m.goals.save', 'Save')}</Button>
@@ -260,7 +263,7 @@
     <p>{t('m.goals.loading', 'Loading')}</p>
   {/if}
 
-  {#if failed}<InlineError message={t('m.goals.saveFailed', 'Could not save your change.')} {...lastWork ? { onretry: retry } : {}} />{/if}
+  {#if failed}<InlineError message={limitHit ? t('m.goals.limit', 'Limit reached: at most 100 goals, 20 milestones per goal and 2000 entries per goal.') : t('m.goals.saveFailed', 'Could not save your change.')} {...lastWork ? { onretry: retry } : {}} />{/if}
   <Button onclick={() => close()}>{t('m.goals.close', 'Close')}</Button>
 </section>
 
