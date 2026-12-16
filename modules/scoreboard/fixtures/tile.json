@@ -1,1 +1,17 @@
-{ "value": 42, "label": "Example" }
+{
+  "active": {
+    "id": "g1",
+    "name": "Carcassonne",
+    "rule": "high",
+    "rounds": 3,
+    "players": [
+      { "key": "u:u1", "name": "Dana", "userId": "u1", "total": 42, "leader": true },
+      { "key": "g:oma", "name": "Oma", "userId": null, "total": 37, "leader": false },
+      { "key": "u:u2", "name": "Eli", "userId": "u2", "total": -3, "leader": false }
+    ]
+  },
+  "last": { "name": "Uno", "winners": ["Eli"], "finishedAt": "2026-12-05T20:15:00.000Z" },
+  "tallies": [
+    { "id": "t1", "name": "Dishes broken", "count": 2 }
+  ]
+}
