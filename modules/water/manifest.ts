@@ -1,29 +1,68 @@
 import { z } from 'zod';
 import { defineManifest } from '@dash/module-kit';
 
+/** Per-instance settings: none. Hydration data and preferences belong to the user, stored server-side. */
+export const settings = z.object({});
+export type Settings = z.infer<typeof settings>;
+
+/** Reminder preferences; `wakeHour` and `sleepHour` are whole hours in the user's zone (0..24), wake before sleep. */
+export type Reminders = { enabled: boolean; wakeHour: number; sleepHour: number; everyMin: number };
+/** The user's hydration preferences. */
+export type Prefs = { goalMl: number; sizes: number[]; reminders: Reminders };
+/** Water drunk on one local calendar day. */
+export type DayTotal = { date: string; ml: number };
+/** One logged drink of today. `at` is UTC ISO-8601. */
+export type EntryView = { id: string; at: string; ml: number };
+
+/**
+ * What the server pushes to each placed instance, from the owner's point of view. `date` is the owner's local date.
+ * `epoch` names the server boot and `rev` the module's revision: a client applies data from a new epoch always and,
+ * within one epoch, only data at least as new as the newest it has seen.
+ */
+export type Snapshot = {
+  epoch: string;
+  rev: number;
+  date: string;
+  goalMl: number;
+  totalMl: number;
+  sizes: number[];
+  /** Consecutive days meeting the goal, ending today (or yesterday while today is still open). */
+  streak: number;
+  /** Whether today has an entry that can be undone. */
+  canUndo: boolean;
+  /** The last seven days, oldest first, ending today. */
+  days: DayTotal[];
+};
+
+/** The body of every caller-scoped `/overview`-shaped response. */
+export type Overview = Snapshot & {
+  prefs: Prefs;
+  /** The last 30 days, oldest first, ending today. */
+  history: DayTotal[];
+  /** Today's entries, oldest first. */
+  entries: EntryView[];
+};
+
+export const DEFAULT_PREFS: Prefs = {
+  goalMl: 2000,
+  sizes: [150, 250, 500],
+  reminders: { enabled: false, wakeHour: 8, sleepHour: 22, everyMin: 90 },
+};
+
 export default defineManifest({
   id: 'water',
   name: 'Water',
-  description: 'TODO: one sentence about what Water shows.',
+  description: 'Personal hydration tracker: daily goal ring, quick-add glasses, 7-day chart, streak and optional reminders.',
   version: '0.1.0',
-  icon: 'note',
-  scope: 'shared',
+  icon: 'habit',
+  scope: 'user',
   multiInstance: false,
-  tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 4 } },
-  // Per-instance settings (edited in the tile's settings pane). Secrets: manifest `secrets: [{ name, label }]` + host.secrets, never here.
-  // settings: z.object({ city: z.string().trim().min(1).max(80).default('Berlin') }),
-  settings: z.object({}),
+  tile: { default: { w: 3, h: 3 }, min: { w: 2, h: 2 }, max: { w: 6, h: 6 } },
+  settings,
   config: z.object({}),
   levels: ['view', 'edit'],
-  // Jobs (`name` must match a key of `jobs:` in server/index.ts):
-  // jobs: [{ name: 'refresh', intervalSec: 900, mode: 'always', per: 'module', timeoutSec: 30 }],
-  jobs: [],
+  jobs: [{ name: 'tick', intervalSec: 300, mode: 'always', per: 'module' }],
   publishes: [],
   subscribes: [],
   outbound: [],
-  // Full page at ?p=<id> (needs `page` in client/index.ts too):
-  // page: { order: 50, title: 'Water', icon: 'note' },
-  // Cross-module data (never import another module): `provides`/`queries` name entries of the query catalog
-  // (packages/contract/src/queries.ts); answer them in server `answer`, ask them with host.query.
-  // provides: ['dated.items'], queries: ['shopping.needs'],
 });
