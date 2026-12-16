@@ -45,6 +45,8 @@ i18n: `m.maintenance.*`; notify keys `notify.today|overdue|soon` (vars title, da
 
 - Next due = last done + interval; months/years add months then clamp to month end.
 - Mark done with an older `doneOn` logs history but does not move last done. Deleting an entry sets last done = max(base_done, newest remaining entry). PATCH `lastDone` sets both.
+- Editor sends `lastDone` only when changed (else `base_done` would be overwritten). Done uses SQL `MAX(last_done, ?)`; handlers read the task row after awaiting. Number inputs bind number|null: coerce before string ops.
+- Detail reloads list/history when the pushed snapshot changes.
 - "Today" for writes = caller's zone; future dates are 422.
 - Dedupe is persisted per task + due date, so mark done re-arms the next cycle.
 - Everything is shared: no private data in snapshots.

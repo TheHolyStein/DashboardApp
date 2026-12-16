@@ -6,6 +6,7 @@ import type { ModuleApi } from '@dash/contract';
 import { identityT } from '@dash/ui';
 import client from '../client/index.js';
 import type { Snapshot, TaskList } from '../manifest.js';
+import { reactiveProps } from './reactive.svelte.js';
 import { parseCents, daysUntil } from '../client/format.js';
 
 const moduleDir = import.meta.dirname + '/..';
@@ -59,6 +60,45 @@ describe('Detail', () => {
     (buttons[2] as HTMLButtonElement).click();
     await settle();
     expect(post).toHaveBeenCalledWith('/tasks', expect.objectContaining({ title: 'Change tyres', every: 6, unit: 'month', area: 'car' }));
+  });
+  const task = { id: 't1', title: 'Filter', area: 'home', every: 6, unit: 'month' as const, lastDone: '2026-06-01', nextDue: '2026-12-01', remindDays: 7, notes: '', days: -15 };
+  const withTask: TaskList = { today: '2026-12-16', tasks: [task] };
+  const input = (root: HTMLElement, el: Element | null, value: string): void => {
+    (el as HTMLInputElement).value = value;
+    el?.dispatchEvent(new Event('input', { bubbles: true }));
+    void root;
+  };
+  async function editorSave(change: (root: HTMLElement) => void) {
+    const patch = vi.fn(() => Promise.resolve(withTask));
+    const api = { get: vi.fn(() => Promise.resolve(withTask)), patch } as unknown as ModuleApi;
+    const root = show(client.Detail, { ...common, level: 'edit', api });
+    await settle();
+    const editBtn = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit') as HTMLButtonElement;
+    editBtn.click();
+    await settle();
+    change(root);
+    await settle();
+    (root.querySelector('form button[type=submit]') as HTMLButtonElement).click();
+    await settle();
+    return patch;
+  }
+  test('saving works after typing in or clearing the number fields; unchanged lastDone is not sent', async () => {
+    const typed = await editorSave((root) => input(root, root.querySelector('input[type=number][max="90"]'), '3'));
+    expect(typed).toHaveBeenCalledWith('/tasks/t1', expect.objectContaining({ remindDays: 3, every: 6 }));
+    expect((typed.mock.calls[0] as unknown[])[1]).not.toHaveProperty('lastDone');
+    const cleared = await editorSave((root) => input(root, root.querySelector('input[type=number][max="90"]'), ''));
+    expect(cleared).toHaveBeenCalledWith('/tasks/t1', expect.objectContaining({ remindDays: null }));
+  });
+  test('a pushed snapshot change reloads the open list', async () => {
+    const get = vi.fn(() => Promise.resolve(withTask));
+    const api = { get } as unknown as ModuleApi;
+    const props = reactiveProps({ ...common, level: 'view', api, data: fixture });
+    show(client.Detail, props);
+    await settle();
+    expect(get).toHaveBeenCalledTimes(1);
+    props.data = { ...fixture, total: 9 };
+    await settle();
+    expect(get).toHaveBeenCalledTimes(2);
   });
   test('viewer sees no edit controls', async () => {
     const api = { get: vi.fn(() => Promise.resolve(list)) } as unknown as ModuleApi;

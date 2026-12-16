@@ -276,13 +276,14 @@ function createServer() {
       });
 
       r.patch('/tasks/:id', { level: 'edit', body: PatchTask }, async (req) => {
-        const row = taskById(host, req.params['id']);
+        const today = await todayFor(host, req.user.id);
+        const row = taskById(host, req.params['id']); // read after the await: no stale row
         const b = req.body;
         const every = b.every ?? row.every;
         const unit = b.unit ?? row.unit;
         if (unit === 'year' && every > 50) throw new DashError('invalid', 'At most 50 years');
         const lastDone = b.lastDone ?? row.last_done;
-        if (b.lastDone !== undefined && b.lastDone > (await todayFor(host, req.user.id))) throw new DashError('invalid', 'Last done date is in the future');
+        if (b.lastDone !== undefined && b.lastDone > today) throw new DashError('invalid', 'Last done date is in the future');
         host.store.db.run(
           'UPDATE m_maintenance_tasks SET title=?, area=?, every=?, unit=?, last_done=?, base_done=?, remind_days=?, notes=? WHERE id=?',
           [
@@ -311,8 +312,8 @@ function createServer() {
       });
 
       r.post('/tasks/:id/done', { level: 'edit', body: DoneBody }, async (req) => {
-        const row = taskById(host, req.params['id']);
         const today = await todayFor(host, req.user.id);
+        const row = taskById(host, req.params['id']);
         const doneOn = req.body.doneOn ?? today;
         if (doneOn > today) throw new DashError('invalid', 'Done date is in the future');
         host.store.db.transaction(() => {
@@ -325,7 +326,7 @@ function createServer() {
             req.body.costCents ?? null,
             host.now().toISOString(),
           ]);
-          if (doneOn > row.last_done) host.store.db.run('UPDATE m_maintenance_tasks SET last_done = ? WHERE id = ?', [doneOn, row.id]);
+          host.store.db.run('UPDATE m_maintenance_tasks SET last_done = MAX(last_done, ?) WHERE id = ?', [doneOn, row.id]);
         });
         return changed(host, req.user.id);
       });

@@ -91,6 +91,25 @@ describe('routes', () => {
   });
 });
 
+describe('regressions', () => {
+  it('patching other fields keeps base_done, so deleting a mistaken entry restores the earlier date', async () => {
+    const { edit } = await setup();
+    const id = ((await edit('POST', '/tasks', smoke)).body as TaskList).tasks[0]?.id ?? '';
+    await edit('POST', `/tasks/${id}/done`, {});
+    await edit('PATCH', `/tasks/${id}`, { notes: 'edited' }); // editor without lastDone
+    const hist = (await edit('GET', `/tasks/${id}/history`)).body as HistoryList;
+    await edit('DELETE', `/history/${hist.entries[0]?.id}`);
+    expect(((await edit('GET', '/tasks')).body as TaskList).tasks[0]?.lastDone).toBe('2025-12-20');
+  });
+
+  it('concurrent done calls never leave the older date', async () => {
+    const { edit } = await setup();
+    const id = ((await edit('POST', '/tasks', smoke)).body as TaskList).tasks[0]?.id ?? '';
+    await Promise.all([edit('POST', `/tasks/${id}/done`, { doneOn: '2026-12-10' }), edit('POST', `/tasks/${id}/done`, { doneOn: '2026-12-15' }), edit('POST', `/tasks/${id}/done`, { doneOn: '2026-12-12' })]);
+    expect(((await edit('GET', '/tasks')).body as TaskList).tasks[0]?.lastDone).toBe('2026-12-15');
+  });
+});
+
 describe('dated.items', () => {
   it('lists next due dates in range as all-day items in the asker zone', async () => {
     const { host, edit } = await setup();

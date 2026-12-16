@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { DetailProps } from '@dash/contract';
   import { Button, ConfirmButton, Empty, InlineError, serial } from '@dash/ui';
-  import type { HistoryList, TaskList, Unit, WireTask } from '../manifest.js';
+  import type { HistoryList, Snapshot, TaskList, Unit, WireTask } from '../manifest.js';
   import { areaLabel, dueWords, everyWords, formatDay, formatMoney, parseCents } from './format.js';
 
-  let { level, api, t, locale }: DetailProps = $props();
+  let { data, level, api, t, locale }: DetailProps<Snapshot> = $props();
 
   const canEdit = $derived(level === 'edit');
   const KNOWN = ['home', 'car', 'garden', 'other'];
@@ -33,6 +33,17 @@
     }
   }
   onMount(() => void load());
+  // A pushed snapshot change (another user, the reminder job) reloads the open list and history.
+  let seen: Snapshot | undefined = untrack(() => data);
+  $effect(() => {
+    const next = data;
+    untrack(() => {
+      if (next === seen) return;
+      seen = next;
+      void load();
+      if (historyFor) void loadHistory(historyFor);
+    });
+  });
 
   // Writes run one after another; each answer is the fresh task list.
   let lastAction: (() => Promise<void>) | null = null;
@@ -69,6 +80,7 @@
     every: number;
     unit: Unit;
     lastDone: string;
+    origLastDone: string;
     remind: string;
     notes: string;
   }
@@ -77,7 +89,7 @@
 
   function startNew(): void {
     draftError = '';
-    draft = { id: null, title: '', areaSel: 'home', areaCustom: '', every: 6, unit: 'month', lastDone: '', remind: '', notes: '' };
+    draft = { id: null, title: '', areaSel: 'home', areaCustom: '', every: 6, unit: 'month', lastDone: '', origLastDone: '', remind: '', notes: '' };
   }
   function startEdit(task: WireTask): void {
     draftError = '';
@@ -90,6 +102,7 @@
       every: task.every,
       unit: task.unit,
       lastDone: task.lastDone,
+      origLastDone: task.lastDone,
       remind: task.remindDays === null ? '' : String(task.remindDays),
       notes: task.notes,
     };
@@ -98,13 +111,16 @@
     if (!draft) return;
     const d = draft;
     const area = d.areaSel === 'custom' ? d.areaCustom.trim() : d.areaSel;
-    const remindDays = d.remind.trim() === '' ? null : Number(d.remind);
-    if (!area || remindDays !== null && !Number.isInteger(remindDays)) {
+    // number inputs bind number | null, not a string
+    const remindRaw = String(d.remind ?? '').trim();
+    const remindDays = remindRaw === '' ? null : Number(remindRaw);
+    const every = Number(String(d.every ?? '').trim() === '' ? NaN : d.every);
+    if (!area || !Number.isInteger(every) || (remindDays !== null && !Number.isInteger(remindDays))) {
       draftError = t('m.maintenance.invalid', 'Please check the fields.');
       return;
     }
     draftError = '';
-    const body = { title: d.title, area, every: Number(d.every), unit: d.unit, remindDays, notes: d.notes, ...(d.lastDone ? { lastDone: d.lastDone } : {}) };
+    const body = { title: d.title, area, every, unit: d.unit, remindDays, notes: d.notes, ...(d.lastDone && d.lastDone !== d.origLastDone ? { lastDone: d.lastDone } : {}) };
     const ok = await act(() => (d.id ? api.patch<TaskList>(`/tasks/${d.id}`, body) : api.post<TaskList>('/tasks', body)));
     if (ok) draft = null;
   }
