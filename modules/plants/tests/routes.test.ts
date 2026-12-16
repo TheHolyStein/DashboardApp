@@ -102,6 +102,22 @@ describe('plants routes', () => {
     expect(s.plants[0]?.waterDays).toBe(0);
   });
 
+  it('default config uses the first admin zone, invalid config falls back to it, then UTC', async () => {
+    const { host, add, list } = await setup();
+    host.setNow(new Date('2026-12-12T23:30:00Z'));
+    host.setUsers([
+      { id: 'u2', name: 'Tom', handle: 'tom', role: 'member', timeZone: 'Asia/Tokyo' },
+      { id: 'u1', name: 'Mia', handle: 'mia', role: 'admin', timeZone: 'Europe/Berlin' },
+    ]);
+    host.setConfig({ timeZone: '' });
+    await add({ name: 'P' });
+    expect((await list()).today).toBe('2026-12-13');
+    host.setConfig({ timeZone: 'Not/AZone' });
+    expect((await list()).today).toBe('2026-12-13');
+    host.setUsers([{ id: 'u2', name: 'Tom', handle: 'tom', role: 'member', timeZone: 'Asia/Tokyo' }]);
+    expect((await list()).today).toBe('2026-12-12');
+  });
+
   it('provides dated.items for the next watering day', async () => {
     const { host, add } = await setup();
     await add({ name: 'A', waterEvery: 3, lastWatered: '2026-12-11' }); // 12-14

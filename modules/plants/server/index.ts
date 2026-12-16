@@ -46,12 +46,22 @@ interface EventRow {
 
 const COLS = 'id, name, location, water_every, fert_every, notes, created_at';
 
-/** Household zone: admin config `timeZone` (default UTC); blank = the first admin user's zone, else UTC. */
+const validZone = (zone: string): boolean => {
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Household zone: admin config `timeZone` when valid; blank or invalid = the first admin user's zone (when valid), else UTC. */
 export async function householdZone(host: HostServices): Promise<string> {
   const configured = (await host.config<Config>()).timeZone?.trim();
-  if (configured) return configured;
+  if (configured && validZone(configured)) return configured;
   const users = await host.users();
-  return users.find((u) => u.role === 'admin')?.timeZone ?? 'UTC';
+  const adminZone = users.find((u) => u.role === 'admin')?.timeZone;
+  return adminZone && validZone(adminZone) ? adminZone : 'UTC';
 }
 
 function lastEvents(host: HostServices): Map<string, { water?: EventRow; fertilize?: EventRow }> {

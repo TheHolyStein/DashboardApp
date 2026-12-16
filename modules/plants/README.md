@@ -9,4 +9,4 @@ overdue by N days (overdue first), counted in local days of the household time z
 - Daily reminder notification (once per local day, from 08:00) listing plants that need water.
 - Provides `dated.items` (next watering day per plant; overdue plants show on today).
 
-Admin config: `timeZone` (IANA name, default `UTC`; clear it to use the first admin user's time zone). No per-tile settings.
+Admin config: `timeZone` (IANA name, default empty = the first admin user's time zone, else `UTC`; an invalid name falls back the same way). No per-tile settings.

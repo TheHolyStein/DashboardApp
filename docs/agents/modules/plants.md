@@ -17,7 +17,7 @@ Shared household plant care: water/fertilize schedules, who did it last, daily r
 
 ## Interfaces
 
-Config: `timeZone` (default `UTC`; blank = first admin user's zone, else UTC). No settings.
+Config: `timeZone` (default `''`; blank or invalid = first admin user's zone, else UTC). No settings.
 DB: `m_plants_plants` (id, name, location, water_every, fert_every (0 = never), notes, created_at); `m_plants_events` (id, plant_id, kind water|fertilize, at ISO, user_id, user_name), index (plant_id, at).
 
 | Route | Level | Notes |

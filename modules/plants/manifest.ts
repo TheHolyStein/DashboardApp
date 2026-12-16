@@ -3,7 +3,7 @@ import { defineManifest } from '@dash/module-kit';
 
 /** Admin config: the household time zone used for "today" and the daily reminder. Empty = the first admin user's zone, else UTC. */
 export const config = z.object({
-  timeZone: z.string().trim().max(64).default('UTC').meta({ label: 'Household time zone (IANA, e.g. Europe/Berlin)' }),
+  timeZone: z.string().trim().max(64).default('').meta({ label: 'Household time zone (IANA, e.g. Europe/Berlin; empty = first admin\'s zone)' }),
 });
 export type Config = z.infer<typeof config>;
 
