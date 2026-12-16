@@ -91,7 +91,7 @@ describe('scoreboard client', () => {
     const before: State = { ...full, active: null };
     const after: State = { ...before, tallies: [] };
     const get = vi.fn().mockResolvedValueOnce(before).mockResolvedValue(after);
-    const del = vi.fn((_path: string) => Promise.resolve(undefined));
+    const del = vi.fn<(path: string) => Promise<undefined>>(() => Promise.resolve(undefined));
     const root = show(client.Detail, { ...common, data: snap, level: 'edit', api: { get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: del } });
     await settle();
     const click = async (text: string): Promise<void> => {
