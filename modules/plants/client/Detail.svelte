@@ -148,7 +148,7 @@
         >
           <label>{t('m.plants.name', 'Name')}<input bind:value={form.name} maxlength="80" required /></label>
           <label>{t('m.plants.location', 'Location')}<input bind:value={form.location} maxlength="80" /></label>
-          <label>{t('m.plants.waterEvery', 'Water every (days)')}<input type="number" min="1" max="3650" bind:value={form.waterEvery} required /></label>
+          <label>{t('m.plants.waterEvery', 'Water every (days)')}<input type="number" min="1" max="3650" bind:value={form.waterEvery} /></label>
           <label>{t('m.plants.fertEvery', 'Fertilize every (days, 0 = never)')}<input type="number" min="0" max="3650" bind:value={form.fertEvery} /></label>
           {#if editing === 'new'}
             <label>{t('m.plants.lastWatered', 'Last watered (optional)')}<input type="date" bind:value={form.lastWatered} /></label>
