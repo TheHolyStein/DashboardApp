@@ -37,7 +37,7 @@ Anonymous open polls: no per-option `count`/`pct` in any response or snapshot (f
 
 ## Flow
 
-1. `setup`: pusher, `rev = host.now().getTime()` (monotonic across restarts), initial snapshot.
+1. `setup`: pusher and `rev = host.now().getTime()`; NO push (stream not connected yet). First snapshot goes out on `onInstanceChange` added and on the first `closeDue` run (`started` flag).
 2. Any change: `changed()` bumps `rev`, pushes the shared snapshot. Detail reloads `GET /polls` when pushed `rev` differs from held.
 3. Voting: transaction deletes the caller's rows for the poll and inserts the new set.
 4. A poll is open while `closed_at` is null and `closes_at` is null or in the future (votes are refused 409 even before the job runs).

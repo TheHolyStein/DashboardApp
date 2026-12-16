@@ -154,6 +154,16 @@ describe('anonymous results', () => {
   });
 });
 
+describe('snapshot start', () => {
+  it('pushes nothing in setup, then on instance added and on the first job run', async () => {
+    const { host } = await setup();
+    expect(host.pushed).toHaveLength(0);
+    await server.onInstanceChange!('added', { id: 'i1', ownerId: 'u1', pageId: 'p1', settings: {} }, host);
+    expect(host.pushed).toHaveLength(1);
+    expect((host.pushed[0]?.data as Snapshot).polls).toEqual([]);
+  });
+});
+
 describe('open poll cap', () => {
   it('refuses the 51st open poll with 409', async () => {
     const { router } = await setup();

@@ -22,6 +22,7 @@ const lower = (s: string): string => s.trim().toLocaleLowerCase('en');
 function createServer() {
   let pusher: SnapshotPusher | undefined;
   let rev = 0;
+  let started = false;
   const pusherOf = (): SnapshotPusher => {
     if (!pusher) throw new Error('setup has not run');
     return pusher;
@@ -64,7 +65,11 @@ function createServer() {
     setup(host) {
       pusher = createSnapshotPusher(host);
       rev = host.now().getTime(); // monotonic across restarts: clients reload when it differs
-      pusher.push(null, snapshotOf(host.store.db, rev, host.now().toISOString()));
+      // No push here: the snapshot stream is not connected until every module's setup has finished.
+    },
+    onInstanceChange: (kind, _instance, host) => {
+      if (kind === 'added') pusherOf().push(null, snapshotOf(host.store.db, rev, host.now().toISOString()));
+      return Promise.resolve();
     },
     jobs: {
       closeDue: ({ host }) => {
@@ -84,8 +89,9 @@ function createServer() {
             dedupeKey: `polls-closed-${poll.id}`,
           });
         }
-        if (due.length > 0) {
-          rev += 1;
+        if (due.length > 0 || !started) {
+          started = true;
+          if (due.length > 0) rev += 1;
           pusherOf().push(null, snapshotOf(host.store.db, rev, nowIso));
         }
         return Promise.resolve();
