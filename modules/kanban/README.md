@@ -1,27 +1,10 @@
-# Kanban (`kanban`)
+# Kanban
 
-TODO: what this module shows, where its data comes from, which settings it has.
+Shared household kanban boards with a full page (`?p=kanban`) and a small tile.
 
-- `manifest.ts`: id, tile sizes, jobs, events, outbound hosts. Imported by server and client.
-- `server/index.ts`: migrations, jobs, routes, event handlers.
-- `client/`: `Tile.svelte` (dashboard tile) and `Detail.svelte` (opened view).
-- `fixtures/`: recorded API responses and tile data used by tests (no live network).
-- `tests/`: contract suites from `@dash/module-kit/testing` and `@dash/module-kit/client` (production files import only the light `@dash/module-kit`). Run `pnpm --filter @dash/module-kanban test`.
-
-Rules: import only `@dash/contract`, `@dash/module-kit`, `@dash/ui` and your own files; every visible string goes
-through `t(key, fallback)`; every mutating element carries `data-edit`; time comes from `host.now()`.
-
-## Conventions this template follows (contract v2)
-
-- i18n keys are `m.<id>.*`; formatted numbers, times and dates go in `<span data-value>` instead of a `t()` placeholder.
-- `newId(host.now())` for ids, `createSnapshotPusher(host)` to push a snapshot only when it changed.
-- Route bodies and queries are typed: `body: Schema` gives `req.body` as `z.infer<typeof Schema>`; handlers may return a value, a promise, or `undefined` (204).
-- One migration may create a table and its index. The table prefix is `m_<id with - as _>_`.
-- The shell makes the whole tile (and its title button) open `Detail.svelte`; set `detail: false` in `client/index.ts` to opt out.
-
-## Shared pages show the owner's data
-
-A page can be shared. Everyone who may view a shared page sees the snapshots of the instances on it, and those snapshots are
-produced from the owner's settings and secrets. Put only what the owner is willing to show every viewer into a snapshot, never
-tokens or private details, and do not return the owner's data from a `view` route for someone who is not allowed to see the page.
-
+- Boards with ordered columns (default To do / Doing / Done). Rename, add, remove and reorder columns; an optional card limit per column shows a warning when exceeded.
+- Cards: title, notes, assignee, due date, colour (red, orange, yellow, green, blue, violet).
+- Move cards left/right/up/down with buttons (keyboard friendly, no drag and drop). Cards in the last column can be archived.
+- Cards with a due date appear in the calendar and briefing (`dated.items`, visible to the whole household; a card in the last column counts as done).
+- Tile: card count per column of the first board and how many cards are assigned to you.
+- Everyone with the module sees every board; editing needs the `edit` level. No settings.

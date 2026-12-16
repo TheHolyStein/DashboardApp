@@ -1,30 +1,53 @@
 <script lang="ts">
   import type { TileProps } from '@dash/contract';
+  import type { KanbanSnapshot, MineDto } from '../server/model.js';
+  import { overLimit } from './format.js';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
+  let { data, stale, api, t, locale }: TileProps<KanbanSnapshot> = $props();
 
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
+  const board = $derived(data?.boards[0]);
   const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  let mine = $state<MineDto | null>(null);
+
+  // "My cards": the server knows who is asking; refetch whenever the household snapshot changes.
+  $effect(() => {
+    void data;
+    if (!data) return;
+    api.get<MineDto>('/mine').then(
+      (m) => (mine = m && typeof m.count === 'number' ? m : null),
+      () => (mine = null),
+    );
+  });
 </script>
 
 <section class:stale>
-  <h3>{t('m.kanban.title', 'Kanban')}</h3>
-  {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
-  {:else}
+  {#if !data}
     <p>{t('m.kanban.loading', 'Loading')}</p>
-  {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.kanban.edit', 'Edit')}</button>
+  {:else if !board}
+    <p>{t('m.kanban.noBoards', 'No board yet. Open the Kanban page to create one.')}</p>
+  {:else}
+    <h3 data-user>{board.name}</h3>
+    <ul class="counts">
+      {#each board.columns as col (col.id)}
+        <li class:over={overLimit(col)}>
+          <span data-user>{col.name}</span>
+          <span data-value>{number.format(col.cards.length)}{col.wip !== null ? ` / ${number.format(col.wip)}` : ''}</span>
+          {#if overLimit(col)}<span class="sr">{t('m.kanban.overLimit', 'Over the limit')}</span>{/if}
+        </li>
+      {/each}
+    </ul>
+    {#if mine}
+      <p class="mine">{t('m.kanban.mine', 'Assigned to me')}: <span data-value>{number.format(mine.count)}</span></p>
+    {/if}
   {/if}
 </section>
+
+<style>
+  section { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+  h3 { margin: 0; overflow-wrap: anywhere; }
+  .counts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; }
+  .counts li { display: inline-flex; gap: 0.35rem; }
+  .counts li.over [data-value] { color: var(--db-warn, var(--db-fg)); font-weight: 700; text-decoration: underline; }
+  .mine { margin: 0; color: var(--db-muted, inherit); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
