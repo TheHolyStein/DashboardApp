@@ -51,4 +51,16 @@ describe('setup hook in the kit', () => {
     }
     expect(calls.length).toBe(2);
   });
+
+  test('pushing during setup fails, as on the real server; afterwards it works', async () => {
+    const server = defineServer({
+      manifest: goodManifest,
+      setup: (host) => host.push(null, {}),
+      jobs: { refresh: () => Promise.resolve() },
+    });
+    await expect(createMockHostWithSetup(server)).rejects.toThrow('not available during setup');
+    const host = await createMockHostWithSetup(stateful().server);
+    host.push(null, {});
+    expect(host.pushed).toHaveLength(1);
+  });
 });

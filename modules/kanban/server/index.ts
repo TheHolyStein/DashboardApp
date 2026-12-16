@@ -94,8 +94,11 @@ function createServer() {
     manifest,
     migrations,
     setup(host) {
-      pusher = createSnapshotPusher(host);
-      pushAll(host);
+      pusher = createSnapshotPusher(host); // no push here: the stream is not connected during setup
+    },
+    onInstanceChange: (kind, _instance, host) => {
+      if (kind === 'added') pushAll(host);
+      return Promise.resolve();
     },
     answer: { 'dated.items': answerDated },
     routes(r, host) {

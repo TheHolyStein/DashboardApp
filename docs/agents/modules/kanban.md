@@ -7,7 +7,7 @@ Shared household kanban: boards, ordered columns with optional WIP limit, cards 
 | Path | Role |
 |---|---|
 | `manifest.ts` | id, page, `provides: ['dated.items']`, `publishes: ['query.changed']` |
-| `server/index.ts` | `createServer()`: setup (pusher + first push), routes, `answerDated`, `changed()` (publish + push + answer) |
+| `server/index.ts` | `createServer()`: setup (pusher only), `onInstanceChange` (first push), routes, `answerDated`, `changed()` (publish + push + answer) |
 | `server/repo.ts` | all SQL: `snapshotOf`, `mineOf`, board/column/card CRUD, `moveCard`, `archiveCard`, `datedCards` |
 | `server/moves.ts` | pure `planMove` (left/right/up/down) and `shift` |
 | `server/dates.ts` | `validDate`, `localMidnightUtc(date, zone)` |

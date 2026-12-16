@@ -29,6 +29,13 @@ async function setup() {
 const view = async (call: Awaited<ReturnType<typeof setup>>['call']) => (await call<KanbanSnapshot>('GET', '/view', undefined, 'u1', 'view')).body;
 
 describe('boards and columns', () => {
+  it('pushes the household snapshot when a tile is placed, not during setup', async () => {
+    const { host } = await setup();
+    expect(host.pushed).toEqual([]);
+    await server.onInstanceChange!('added', { id: 'i1', ownerId: 'u1', pageId: 'p1', settings: {} }, host);
+    expect(host.pushed).toEqual([{ instanceId: null, data: { boards: [] } }]);
+  });
+
   it('creates a board with the default columns and pushes a household snapshot', async () => {
     const { host, call } = await setup();
     const res = await call<{ id: string; snapshot: KanbanSnapshot }>('POST', '/boards', { name: 'Home' });

@@ -251,7 +251,16 @@ export async function createMockHostWithSetup(
   const host = createMockHost(server.manifest, opts.now ? { now: opts.now } : {});
   applyMigrations(host, server.migrations ?? []);
   opts.prepare?.(host);
-  await server.setup?.(host);
+  // The real server connects the snapshot stream only after every module's setup: a push there fails the module.
+  const push = host.push;
+  host.push = () => {
+    throw new Error('host.push is not available during setup: push in onInstanceChange or a job instead');
+  };
+  try {
+    await server.setup?.(host);
+  } finally {
+    host.push = push;
+  }
   return host;
 }
 
