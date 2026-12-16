@@ -25,6 +25,7 @@ async function setup(now = '2026-12-12T10:00:00Z'): Promise<{ host: MockHost; ro
 const add = (router: MockRouter, ml: number, id = 'u1') => router.call('POST', '/entries', { level: 'edit', user: { id }, body: { ml } });
 const overview = async (router: MockRouter, id = 'u1') => (await router.call('GET', '/overview', { level: 'view', user: { id } })).body as Overview;
 const lastFor = (host: MockHost, instanceId: string): Snapshot => host.pushed.filter((p) => p.instanceId === instanceId).at(-1)!.data as Snapshot;
+const PUBLIC_KEYS = ['date', 'epoch', 'rev'];
 
 describe('water routes', () => {
   it('has defaults and adds and undoes entries', async () => {
@@ -32,7 +33,9 @@ describe('water routes', () => {
     const o0 = await overview(router);
     expect(o0).toMatchObject({ goalMl: 2000, sizes: [150, 250, 500], totalMl: 0, streak: 0, canUndo: false, date: '2026-12-12' });
     expect(o0.prefs.reminders.enabled).toBe(false);
+    const rev0 = (await overview(router)).rev;
     await add(router, 250);
+    expect((await overview(router)).rev).toBeGreaterThan(rev0);
     const res = await add(router, 500);
     expect((res.body as Overview).totalMl).toBe(750);
     expect((res.body as Overview).entries.map((e) => e.ml)).toEqual([250, 500]);
@@ -62,13 +65,12 @@ describe('water routes', () => {
     await add(router, 900, 'u2');
     expect((await overview(router, 'u1')).totalMl).toBe(400);
     expect((await overview(router, 'u2')).totalMl).toBe(900);
-    expect(lastFor(host, 'i1').totalMl).toBe(400);
-    expect(lastFor(host, 'i2').totalMl).toBe(900);
+    // shared pages deliver snapshots to every viewer: only stamp and date, never amounts
+    for (const p of host.pushed) expect(Object.keys(p.data as object).sort()).toEqual(PUBLIC_KEYS);
+    expect(JSON.stringify(host.pushed)).not.toMatch(/400|900|goalMl|totalMl|prefs|entries|history/);
     await router.call('DELETE', '/entries/last', { level: 'edit', user: { id: 'u1' } });
     expect((await overview(router, 'u2')).totalMl).toBe(900);
-    const snap = lastFor(host, 'i1') as Record<string, unknown>;
-    expect(snap).not.toHaveProperty('prefs');
-    expect(snap).not.toHaveProperty('entries');
+    expect(lastFor(host, 'i1').rev).toBeGreaterThan(0);
   });
 
   it('saves prefs per user and changes goal, sizes', async () => {
@@ -76,7 +78,7 @@ describe('water routes', () => {
     const body = { goalMl: 2500, sizes: [200, 300], reminders: { enabled: true, wakeHour: 7, sleepHour: 23, everyMin: 60 } };
     const res = await router.call('PUT', '/prefs', { level: 'edit', user: { id: 'u1' }, body });
     expect((res.body as Overview).prefs).toEqual(body);
-    expect(lastFor(host, 'i1')).toMatchObject({ goalMl: 2500, sizes: [200, 300] });
+    expect(JSON.stringify(host.pushed)).not.toMatch(/2500|200|300/);
     expect((await overview(router, 'u2')).goalMl).toBe(2000);
   });
 

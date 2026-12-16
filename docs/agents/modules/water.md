@@ -20,15 +20,15 @@ Per-user hydration tracker with owner-zone days, streak and reminders. Module id
 Routes (`/api/m/water/`): `GET /overview` view -> `Overview`; `POST /entries {ml int 1..3000}` edit -> `Overview`; `DELETE /entries/last` edit -> `Overview` (idempotent, only caller's today); `PUT /prefs {goalMl 250..10000, sizes 1..5 x 10..2000, reminders{enabled,wakeHour 0..23,sleepHour 1..24 (> wake),everyMin 15..720}}` edit -> `Overview`.
 DB: `m_water_entries(id, user_id, day, at, ml)` idx `(user_id, day)`; `m_water_prefs(user_id PK, prefs_json, last_reminded_at)`. Store key `rev`.
 Job `tick` (300 s, module): `remind` then `pushAll`. Notification keys `m.water.notify.title|body`, `userIds:[user]`, dedupe `water:<user>:<day>:<slot>`.
-Snapshot: `{epoch, rev, date, goalMl, totalMl, sizes, streak, canUndo, days[7]}`. `Overview` adds `prefs`, `history[30]`, `entries` (today) and is only returned to the caller.
+Snapshot (public, reaches every viewer of a shared page): `{epoch, rev, date}` only. `Overview` = Snapshot + `goalMl, totalMl, sizes, streak, canUndo, days[7], prefs, history[30], entries` (today); returned only to the caller.
 
 ## Flow
 
-Write -> DB -> `afterWrite` (bump rev synchronously, build caller overview, persist rev, `pushAll`) -> Tile/Detail apply the answer via `newer`. Tile and Detail serialize writes with `serial`.
+Write -> DB -> `afterWrite` (bump rev synchronously, build caller overview, persist rev, `pushAll`) -> Tile/Detail apply the answer via `newer`. Owner clients refetch `GET /overview` when the pushed `{epoch, rev, date}` is newer than the held overview (`isCurrent`), so other devices and midnight update; non-owners show a neutral state and make no request. Writes use `serial`.
 
 ## Invariants / gotchas
 
-- Every query filters by `user_id = req.user.id`; snapshots hold no prefs/entries/history.
+- Every query filters by `user_id = req.user.id`; snapshots hold only epoch/rev/date (test: no amounts in `host.pushed`).
 - `day` is stored as the local date at entry time; the streak compares past days to the current goal.
 - Entries and undo order by `at, rowid` (equal timestamps possible).
 - Behind = expected linear pace minus total strictly greater than one glass (250 ml). Reminders off by default; `last_reminded_at` enforces the N-minute gap, reset on prefs save.

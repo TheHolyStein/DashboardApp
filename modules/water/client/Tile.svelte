@@ -1,32 +1,54 @@
 <script lang="ts">
-  // Water tile: today's progress ring plus quick-add buttons (owner, edit). Without `data` it shows a loading line.
-  import { untrack } from 'svelte';
+  // Water tile: today's progress ring plus quick-add buttons (owner, edit). The pushed snapshot is public (stamp and
+  // date only); the owner's amounts come from the caller-scoped GET /overview, refetched when the stamp changes.
+  // A viewer of a shared page sees a neutral state.
+  import { onMount, untrack } from 'svelte';
   import type { TileProps } from '@dash/contract';
-  import { Button, InlineError, serial } from '@dash/ui';
+  import { Button, Empty, InlineError, serial } from '@dash/ui';
   import type { Overview, Settings, Snapshot } from '../manifest.js';
-  import { formatMl, fraction, newer, toSnapshot } from './model.js';
+  import { formatMl, fraction, isCurrent, newer } from './model.js';
   import Ring from './Ring.svelte';
 
-  let { data: pushed, level, isOwner, api, t, locale }: TileProps<Snapshot, Settings> = $props();
+  let { data, level, isOwner, api, t, locale }: TileProps<Snapshot, Settings> = $props();
 
-  let held = $state.raw<Snapshot | undefined>(untrack(() => pushed));
-  $effect.pre(() => {
-    const next = pushed;
-    untrack(() => {
-      if (next) held = newer(held, next);
-    });
-  });
-
+  let held = $state.raw<Overview | undefined>();
   let failed = $state(false);
+  let loadFailed = $state(false);
   const canEdit = $derived(level === 'edit' && isOwner);
   const frac = $derived(held ? fraction(held.totalMl, held.goalMl) : 0);
+
+  async function load(): Promise<void> {
+    if (!isOwner) return;
+    try {
+      const o = await api.get<Overview>('/overview');
+      held = newer(held, o);
+      loadFailed = false;
+    } catch {
+      loadFailed = true;
+    }
+  }
+
+  onMount(() => {
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  });
+
+  // A pushed stamp that is newer than what we hold (another device, midnight, prefs) means: read again.
+  $effect(() => {
+    const next = data;
+    untrack(() => {
+      if (next && isOwner && !isCurrent(held, next)) void load();
+    });
+  });
 
   /** serial(): taps run one after another, so each answer is the overview after all earlier taps. */
   const send = serial(async (run: () => Promise<Overview>): Promise<void> => {
     failed = false;
     try {
-      const o = await run();
-      if (held) held = newer(held, toSnapshot(o));
+      held = newer(held, await run());
     } catch {
       failed = true;
     }
@@ -37,7 +59,7 @@
 
 <section class="water">
   <h3>{t('m.water.title', 'Water')}</h3>
-  {#if held}
+  {#if held && isOwner}
     <div class="body">
       <Ring
         fraction={frac}
@@ -67,6 +89,10 @@
       </div>
     {/if}
     {#if failed}<InlineError message={t('m.water.saveFailed', 'Could not save your change.')} />{/if}
+  {:else if !isOwner}
+    <Empty text={t('m.water.private', 'Hydration is private to its owner.')} />
+  {:else if loadFailed}
+    <InlineError message={t('m.water.loadFailed', 'Could not load your water data.')} onretry={load} />
   {:else}
     <p>{t('m.water.loading', 'Loading')}</p>
   {/if}

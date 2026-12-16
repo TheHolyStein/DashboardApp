@@ -2,9 +2,10 @@
   // Water detail: today's ring, add/undo, a 7-day chart with the goal line, history, and (owner, edit) the settings of
   // goal, quick-add sizes and reminders. A viewer of someone else's page sees the owner's tile snapshot read-only.
   import type { DetailProps } from '@dash/contract';
+  import { untrack } from 'svelte';
   import { Button, Empty, InlineError, serial } from '@dash/ui';
   import type { Overview, Prefs, Settings, Snapshot } from '../manifest.js';
-  import { formatMl, fraction, parseSizes, weekdayLabel } from './model.js';
+  import { formatMl, fraction, isCurrent, newer, parseSizes, weekdayLabel } from './model.js';
   import Ring from './Ring.svelte';
 
   let { data: pushed, level, isOwner, api, t, locale, close }: DetailProps<Snapshot, Settings> = $props();
@@ -21,7 +22,7 @@
   let every = $state('90');
 
   const canEdit = $derived(level === 'edit' && isOwner);
-  const view = $derived<Snapshot | undefined>(overview ?? pushed);
+  const view = $derived<Overview | undefined>(isOwner ? overview : undefined);
 
   function fillForm(p: Prefs): void {
     goal = String(p.goalMl);
@@ -32,31 +33,37 @@
     every = String(p.reminders.everyMin);
   }
 
-  $effect(() => {
+  let seq = 0;
+  async function load(): Promise<void> {
     if (!isOwner) return;
-    let alive = true;
-    void api.get<Overview>('/overview').then(
-      (res) => {
-        if (!alive) return;
-        overview = res;
-        fillForm(res.prefs);
-        loadFailed = false;
-      },
-      () => {
-        if (alive) loadFailed = true;
-      },
-    );
-    return () => {
-      alive = false;
-    };
+    const mine = ++seq;
+    try {
+      const res = await api.get<Overview>('/overview');
+      if (mine !== seq) return;
+      const first = !overview;
+      overview = newer(overview, res);
+      if (first) fillForm(res.prefs);
+      loadFailed = false;
+    } catch {
+      if (mine === seq) loadFailed = true;
+    }
+  }
+
+  // Read on open and whenever the pushed stamp is newer than what we hold (another device, midnight).
+  $effect(() => {
+    const next = pushed;
+    untrack(() => {
+      if (isOwner && (!next || !isCurrent(overview, next))) void load();
+    });
   });
 
   /** serial(): writes run one after another; each answer is the overview after all earlier writes. */
   const send = serial(async (run: () => Promise<Overview>, refill = false): Promise<void> => {
     failed = false;
     try {
-      overview = await run();
-      if (refill) fillForm(overview.prefs);
+      seq++;
+      overview = newer(overview, await run());
+      if (refill && overview) fillForm(overview.prefs);
     } catch {
       failed = true;
     }
@@ -146,11 +153,13 @@
       {/each}
       <line class="goal" x1="0" x2="140" y1={60 - (view.goalMl / chartMax) * 56} y2={60 - (view.goalMl / chartMax) * 56} />
     </svg>
+  {:else if !isOwner}
+    <Empty text={t('m.water.private', 'Hydration is private to its owner.')} />
   {:else}
     <p>{t('m.water.loading', 'Loading')}</p>
   {/if}
 
-  {#if overview}
+  {#if overview && isOwner}
     <h3>{t('m.water.today', 'Today')}</h3>
     {#if overview.entries.length === 0}
       <Empty text={t('m.water.noEntries', 'Nothing logged yet today.')} />

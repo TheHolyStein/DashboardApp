@@ -1,6 +1,6 @@
 # Water (`water`)
 
-Personal hydration tracker (scope `user`, one tile per user). Data is private: each user's entries and preferences are scoped by user id, and snapshots go only to that owner's instances.
+Personal hydration tracker (scope `user`, one tile per user). Data is private: each user's entries and preferences are scoped by user id. The pushed instance snapshot reaches every viewer of a shared page, so it holds only a revision stamp and the owner's local date, never amounts; the owner's client reads totals, history, streak and prefs from the caller-scoped `GET /overview` and refetches when the stamp changes. Other viewers see a neutral "private" state.
 
 - Tile: progress ring toward the daily goal, goal and streak line, quick-add buttons and Undo (owner at edit level).
 - Detail: ring, quick-add, custom amount, undo, 7-day bar chart with goal line, today's entries, 14-day history, settings.

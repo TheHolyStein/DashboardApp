@@ -1,15 +1,16 @@
-import type { Overview, Snapshot } from '../manifest.js';
+import type { Snapshot } from '../manifest.js';
 
-/** Keeps the newer of two snapshots: a new epoch always wins, within one epoch the greater or equal rev. */
-export function newer(held: Snapshot | undefined, next: Snapshot): Snapshot {
-  if (!held || held.epoch !== next.epoch) return next;
-  return next.rev >= held.rev ? next : held;
+/** True when `held` (the stamp of what was last read) is the same as, or newer than, `next`. */
+export function isCurrent(held: Snapshot | undefined, next: Snapshot): boolean {
+  if (!held) return false;
+  if (held.epoch !== next.epoch) return false;
+  return held.rev >= next.rev && held.date === next.date;
 }
 
-/** The snapshot an overview implies (the tile's slice of it). */
-export function toSnapshot(o: Overview): Snapshot {
-  const { epoch, rev, date, goalMl, totalMl, sizes, streak, canUndo, days } = o;
-  return { epoch, rev, date, goalMl, totalMl, sizes, streak, canUndo, days };
+/** Keeps the newer of two overviews/snapshots: a new epoch always wins, within one epoch the greater or equal rev. */
+export function newer<T extends Snapshot>(held: T | undefined, next: T): T {
+  if (!held || held.epoch !== next.epoch) return next;
+  return next.rev >= held.rev ? next : held;
 }
 
 /** Progress toward the goal, clamped to 0..1. */

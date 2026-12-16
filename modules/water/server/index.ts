@@ -112,18 +112,8 @@ function createServer() {
     };
   };
 
-  /** The tile's slice of an overview. Private fields (prefs, entries, history) never go into a snapshot. */
-  const snapshotOf = (o: Overview): Snapshot => ({
-    epoch: o.epoch,
-    rev: o.rev,
-    date: o.date,
-    goalMl: o.goalMl,
-    totalMl: o.totalMl,
-    sizes: o.sizes,
-    streak: o.streak,
-    canUndo: o.canUndo,
-    days: o.days,
-  });
+  /** The public snapshot: stamp and local date only. Amounts, prefs and history never go into a snapshot. */
+  const snapshotOf = (o: Overview): Snapshot => ({ epoch: o.epoch, rev: o.rev, date: o.date });
 
   /** Pushes each placed instance its owner's snapshot (the pusher drops identical ones). Stamp read before the awaits. */
   const pushAll = async (host: HostServices, signal?: AbortSignal): Promise<void> => {

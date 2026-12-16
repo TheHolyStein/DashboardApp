@@ -15,14 +15,15 @@ export type DayTotal = { date: string; ml: number };
 export type EntryView = { id: string; at: string; ml: number };
 
 /**
- * What the server pushes to each placed instance, from the owner's point of view. `date` is the owner's local date.
- * `epoch` names the server boot and `rev` the module's revision: a client applies data from a new epoch always and,
- * within one epoch, only data at least as new as the newest it has seen.
+ * What the server pushes to each placed instance. Instance snapshots reach every viewer of a shared page, so it holds
+ * no amounts: only the revision stamp and the owner's local date. The owner's client reads the real data from the
+ * caller-scoped `GET /overview` whenever `epoch`, `rev` or `date` change. `epoch` names the server boot and `rev`
+ * the module's revision (raised on every write).
  */
-export type Snapshot = {
-  epoch: string;
-  rev: number;
-  date: string;
+export type Snapshot = { epoch: string; rev: number; date: string };
+
+/** The caller-scoped state every `/overview`-shaped response carries. Private: never pushed. */
+export type Overview = Snapshot & {
   goalMl: number;
   totalMl: number;
   sizes: number[];
@@ -32,10 +33,6 @@ export type Snapshot = {
   canUndo: boolean;
   /** The last seven days, oldest first, ending today. */
   days: DayTotal[];
-};
-
-/** The body of every caller-scoped `/overview`-shaped response. */
-export type Overview = Snapshot & {
   prefs: Prefs;
   /** The last 30 days, oldest first, ending today. */
   history: DayTotal[];
