@@ -1,27 +1,12 @@
 # Meters (`meters`)
 
-TODO: what this module shows, where its data comes from, which settings it has.
+Shared household utility meters (electricity, gas, water, heat, custom). Everyone with edit access adds readings; everyone sees the consumption.
 
-- `manifest.ts`: id, tile sizes, jobs, events, outbound hosts. Imported by server and client.
-- `server/index.ts`: migrations, jobs, routes, event handlers.
-- `client/`: `Tile.svelte` (dashboard tile) and `Detail.svelte` (opened view).
-- `fixtures/`: recorded API responses and tile data used by tests (no live network).
-- `tests/`: contract suites from `@dash/module-kit/testing` and `@dash/module-kit/client` (production files import only the light `@dash/module-kit`). Run `pnpm --filter @dash/module-meters test`.
+- Per meter: name, kind, unit, optional price per unit (up to 4 decimals) and monthly base fee.
+- Readings: value (up to 3 decimals), optional time (default now), who, "meter replaced" flag. A reading lower than the previous one is rejected (422) unless it is marked as a replacement; a replacement starts a new baseline and no consumption is counted across the swap.
+- Consumption is interpolated linearly between readings and split at month boundaries in the household time zone. The detail shows a 12-month chart, month costs, average per day and the yearly projection (last 365 days or what is available, at least one day of data).
+- Monthly reminder "Time to read the meters" (09:00 household time, on or after the reminder day, once per month, only while some meter has no reading this month).
+- Tile: per meter latest value, age of the latest reading and this month's estimate.
 
-Rules: import only `@dash/contract`, `@dash/module-kit`, `@dash/ui` and your own files; every visible string goes
-through `t(key, fallback)`; every mutating element carries `data-edit`; time comes from `host.now()`.
-
-## Conventions this template follows (contract v2)
-
-- i18n keys are `m.<id>.*`; formatted numbers, times and dates go in `<span data-value>` instead of a `t()` placeholder.
-- `newId(host.now())` for ids, `createSnapshotPusher(host)` to push a snapshot only when it changed.
-- Route bodies and queries are typed: `body: Schema` gives `req.body` as `z.infer<typeof Schema>`; handlers may return a value, a promise, or `undefined` (204).
-- One migration may create a table and its index. The table prefix is `m_<id with - as _>_`.
-- The shell makes the whole tile (and its title button) open `Detail.svelte`; set `detail: false` in `client/index.ts` to opt out.
-
-## Shared pages show the owner's data
-
-A page can be shared. Everyone who may view a shared page sees the snapshots of the instances on it, and those snapshots are
-produced from the owner's settings and secrets. Put only what the owner is willing to show every viewer into a snapshot, never
-tokens or private details, and do not return the owner's data from a `view` route for someone who is not allowed to see the page.
-
+Admin config: `currency` (default EUR), `reminderDay` (1-28, default 1), `timeZone` (empty = first admin's zone, then UTC; invalid falls back the same way).
+Prices apply to all history (no price history); changing a price recomputes past costs.
