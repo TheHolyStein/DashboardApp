@@ -1,1 +1,11 @@
-{ "value": 42, "label": "Example" }
+{
+  "date": "2026-12-12",
+  "year": 2026,
+  "goal": 12,
+  "finishedThisYear": 7,
+  "pagesToday": 24,
+  "reading": [
+    { "id": "b1", "title": "The Left Hand of Darkness", "author": "Ursula K. Le Guin", "totalPages": 304, "currentPage": 120 },
+    { "id": "b2", "title": "Piranesi", "author": "Susanna Clarke", "totalPages": 272, "currentPage": 18 }
+  ]
+}

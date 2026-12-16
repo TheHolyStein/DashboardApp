@@ -1,27 +1,8 @@
-# Reading (`reading`)
+# Reading
 
-TODO: what this module shows, where its data comes from, which settings it has.
+Per-user book log: title, author, total pages, current page, status (want, reading, finished, abandoned), rating 1-5 and start/finish dates. Log reading sessions (pages, date); a session advances the current page, starts a book you wanted, and finishes it on the last page. Tile: books being read with progress bars and the yearly goal. Detail: pages per day (30 days), all books, add form.
 
-- `manifest.ts`: id, tile sizes, jobs, events, outbound hosts. Imported by server and client.
-- `server/index.ts`: migrations, jobs, routes, event handlers.
-- `client/`: `Tile.svelte` (dashboard tile) and `Detail.svelte` (opened view).
-- `fixtures/`: recorded API responses and tile data used by tests (no live network).
-- `tests/`: contract suites from `@dash/module-kit/testing` and `@dash/module-kit/client` (production files import only the light `@dash/module-kit`). Run `pnpm --filter @dash/module-reading test`.
-
-Rules: import only `@dash/contract`, `@dash/module-kit`, `@dash/ui` and your own files; every visible string goes
-through `t(key, fallback)`; every mutating element carries `data-edit`; time comes from `host.now()`.
-
-## Conventions this template follows (contract v2)
-
-- i18n keys are `m.<id>.*`; formatted numbers, times and dates go in `<span data-value>` instead of a `t()` placeholder.
-- `newId(host.now())` for ids, `createSnapshotPusher(host)` to push a snapshot only when it changed.
-- Route bodies and queries are typed: `body: Schema` gives `req.body` as `z.infer<typeof Schema>`; handlers may return a value, a promise, or `undefined` (204).
-- One migration may create a table and its index. The table prefix is `m_<id with - as _>_`.
-- The shell makes the whole tile (and its title button) open `Detail.svelte`; set `detail: false` in `client/index.ts` to opt out.
-
-## Shared pages show the owner's data
-
-A page can be shared. Everyone who may view a shared page sees the snapshots of the instances on it, and those snapshots are
-produced from the owner's settings and secrets. Put only what the owner is willing to show every viewer into a snapshot, never
-tokens or private details, and do not return the owner's data from a `view` route for someone who is not allowed to see the page.
-
+- Setting: `goal` = books to finish this year (0 = no goal).
+- Days are counted in your saved time zone. A session can be logged for today and up to a year back; pages past the end are clamped.
+- ISBN lookup (edit level): validates the ISBN-10/13 checksum, then asks `openlibrary.org` for title, author and page count. It only suggests values (plain text, length-capped, no covers); nothing is saved until you add the book.
+- Routes under `/api/m/reading/`: `GET overview`, `POST books`, `PATCH books/:id`, `DELETE books/:id`, `POST books/:id/sessions`, `GET lookup?isbn=`.

@@ -1,8 +1,11 @@
-import { runServerContractSuite } from '@dash/module-kit/testing';
+import { loadFixture, runServerContractSuite } from '@dash/module-kit/testing';
 import server from '../server/index.js';
 
+const moduleDir = import.meta.dirname + '/..';
 runServerContractSuite(server, {
-  moduleDir: import.meta.dirname + '/..',
-  // happyHttp: (host) => host.respond('api.example.com', { data: { ... } }),
-  // viewWrites: ['POST /read'],   // non-GET routes at level view that only change the caller's own state
+  moduleDir,
+  happyHttp: (host) => {
+    host.respond('openlibrary.org/isbn/', { data: loadFixture(moduleDir, 'isbn') });
+    host.respond('openlibrary.org/authors/', { data: loadFixture(moduleDir, 'author') });
+  },
 });
