@@ -1,29 +1,62 @@
 import { z } from 'zod';
 import { defineManifest } from '@dash/module-kit';
 
+export type Unit = 'day' | 'week' | 'month' | 'year';
+
+/** One task as the list route sends it. `days` = days until next due from the caller's today (negative = overdue). */
+export interface WireTask {
+  id: string;
+  title: string;
+  area: string;
+  every: number;
+  unit: Unit;
+  lastDone: string;
+  nextDue: string;
+  remindDays: number | null;
+  notes: string;
+  days: number;
+}
+export interface TaskList {
+  today: string;
+  tasks: WireTask[];
+}
+export interface WireHistory {
+  id: string;
+  doneOn: string;
+  doneBy: string | null;
+  note: string;
+  costCents: number | null;
+}
+export interface YearCost {
+  year: number;
+  cents: number;
+  count: number;
+}
+export interface HistoryList {
+  entries: WireHistory[];
+  years: YearCost[];
+}
+/** Pushed tile snapshot: every task is shared, so one shape for all viewers. Sorted by next due. */
+export interface Snapshot {
+  total: number;
+  tasks: Array<{ id: string; title: string; area: string; nextDue: string }>;
+}
+
 export default defineManifest({
   id: 'maintenance',
   name: 'Maintenance',
-  description: 'TODO: one sentence about what Maintenance shows.',
+  description: 'Recurring home and car maintenance tasks with intervals, reminders, history and costs.',
   version: '0.1.0',
-  icon: 'note',
+  icon: 'settings',
   scope: 'shared',
   multiInstance: false,
   tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 4 } },
-  // Per-instance settings (edited in the tile's settings pane). Secrets: manifest `secrets: [{ name, label }]` + host.secrets, never here.
-  // settings: z.object({ city: z.string().trim().min(1).max(80).default('Berlin') }),
   settings: z.object({}),
   config: z.object({}),
   levels: ['view', 'edit'],
-  // Jobs (`name` must match a key of `jobs:` in server/index.ts):
-  // jobs: [{ name: 'refresh', intervalSec: 900, mode: 'always', per: 'module', timeoutSec: 30 }],
-  jobs: [],
-  publishes: [],
+  jobs: [{ name: 'remind', intervalSec: 3600, mode: 'always', per: 'module', timeoutSec: 30 }],
+  publishes: ['query.changed'],
   subscribes: [],
   outbound: [],
-  // Full page at ?p=<id> (needs `page` in client/index.ts too):
-  // page: { order: 50, title: 'Maintenance', icon: 'note' },
-  // Cross-module data (never import another module): `provides`/`queries` name entries of the query catalog
-  // (packages/contract/src/queries.ts); answer them in server `answer`, ask them with host.query.
-  // provides: ['dated.items'], queries: ['shopping.needs'],
+  provides: ['dated.items'],
 });

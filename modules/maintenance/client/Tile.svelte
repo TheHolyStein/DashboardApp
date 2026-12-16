@@ -1,30 +1,82 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import type { TileProps } from '@dash/contract';
+  import { Empty } from '@dash/ui';
+  import type { Snapshot } from '../manifest.js';
+  import { areaLabel, daysUntil, dueWords, formatDay, todayIn } from './format.js';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
+  let { data, t, locale, timeZone }: TileProps<Snapshot> = $props();
 
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
-  const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  // The snapshot holds due dates; "days left" is computed against the viewer's own today, refreshed every minute.
+  let clock = $state(new Date());
+  onMount(() => {
+    const id = setInterval(() => (clock = new Date()), 60_000);
+    return () => clearInterval(id);
+  });
+  const today = $derived(todayIn(clock, timeZone));
+  const rows = $derived((data?.tasks ?? []).slice(0, 3).map((x) => ({ ...x, days: daysUntil(today, x.nextDue) })));
 </script>
 
-<section class:stale>
+<section>
   <h3>{t('m.maintenance.title', 'Maintenance')}</h3>
-  {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
-  {:else}
+  {#if !data}
     <p>{t('m.maintenance.loading', 'Loading')}</p>
-  {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.maintenance.edit', 'Edit')}</button>
+  {:else if rows.length === 0}
+    <Empty text={t('m.maintenance.empty', 'No maintenance tasks yet')} />
+  {:else}
+    <ul>
+      {#each rows as row (row.id)}
+        {@const area = areaLabel(row.area, t)}
+        <li class:overdue={row.days < 0}>
+          <span data-user>{row.title}</span>
+          <span class="meta">
+            {#if area.user}<span data-user>{area.text}</span>{:else}{area.text}{/if}
+            · {dueWords(row.days, t)}
+            · <span data-value>{formatDay(row.nextDue, locale)}</span>
+          </span>
+        </li>
+      {/each}
+    </ul>
   {/if}
 </section>
+
+<style>
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25em;
+    min-height: 0;
+    overflow: hidden;
+  }
+  h3 {
+    margin: 0;
+    font-size: 1em;
+  }
+  p {
+    margin: 0;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3em;
+    overflow: hidden;
+  }
+  li {
+    display: flex;
+    flex-direction: column;
+    padding-inline-start: 0.5em;
+    border-inline-start: 3px solid transparent;
+  }
+  li.overdue {
+    border-inline-start-color: var(--db-crit);
+    font-weight: 600;
+  }
+  .meta {
+    color: var(--db-muted);
+    font-size: 0.85em;
+    font-weight: 400;
+  }
+</style>

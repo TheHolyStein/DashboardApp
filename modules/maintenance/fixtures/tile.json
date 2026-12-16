@@ -1,1 +1,8 @@
-{ "value": 42, "label": "Example" }
+{
+  "total": 3,
+  "tasks": [
+    { "id": "t1", "title": "Test smoke detectors", "area": "home", "nextDue": "2026-12-05" },
+    { "id": "t2", "title": "Change tyres", "area": "car", "nextDue": "2026-12-20" },
+    { "id": "t3", "title": "Clean gutters", "area": "Roof", "nextDue": "2027-03-01" }
+  ]
+}
