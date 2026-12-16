@@ -30,7 +30,7 @@
   const over = $derived(overLimit(column));
   let newTitle = $state('');
   let name = $state('');
-  let wip = $state('');
+  let wip = $state<number | string | null>('');
   let seeded = $state('');
 
   // Re-seed the settings fields when the column changes underneath (another user, another board).
@@ -39,7 +39,7 @@
     if (key !== seeded) {
       seeded = key;
       name = column.name;
-      wip = column.wip === null ? '' : String(column.wip);
+      wip = column.wip;
     }
   });
 
@@ -51,7 +51,8 @@
   async function saveSettings(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     const n = name.trim();
-    const w = wip.trim() === '' ? null : Number(wip);
+    const raw = String(wip ?? '').trim();
+    const w = raw === '' ? null : Number(raw);
     if (!n || (w !== null && !Number.isInteger(w))) return;
     await onupdate({ name: n, wip: w });
   }

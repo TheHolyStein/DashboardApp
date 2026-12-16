@@ -19,6 +19,7 @@
   let root = $state<HTMLElement>();
   let newBoard = $state('');
   let colName = $state('');
+  let showArchived = $state(false);
 
   const boards = $derived(store.snap?.boards ?? []);
   const board = $derived(boards.find((b) => b.id === (chosen ?? params['board'])) ?? boards[0]);
@@ -30,6 +31,12 @@
   $effect(() => {
     if (!data) void store.refresh();
   });
+  // The archive is not part of the snapshot: load it when opened and whenever the board changes underneath.
+  $effect(() => {
+    void store.snap;
+    if (showArchived) void store.loadArchived();
+  });
+  const archivedHere = $derived(store.archived.filter((a) => a.boardId === board?.id));
 
   async function moveCard(id: string, dir: Dir): Promise<void> {
     const ok = await store.moveCard(id, dir);
@@ -134,6 +141,31 @@
     </form>
   {/if}
 
+  {#if board}
+    <div class="archive">
+      <Button onclick={() => (showArchived = !showArchived)} aria-expanded={showArchived}>{t('m.kanban.archivedList', 'Archived')}</Button>
+      {#if showArchived}
+        {#if archivedHere.length === 0}
+          <Empty text={t('m.kanban.archivedEmpty', 'No archived cards.')} />
+        {:else}
+          <ul>
+            {#each archivedHere as a (a.id)}
+              <li>
+                <span data-user>{a.title}</span>
+                {#if editable}
+                  <span class="row" data-edit>
+                    <Button size="sm" onclick={() => void store.restoreCard(a.id)}>{t('m.kanban.restore', 'Restore')}</Button>
+                    <ConfirmButton label={t('m.kanban.delete', 'Delete')} confirmLabel={t('m.kanban.deleteSure', 'Delete card?')} size="sm" onconfirm={() => void store.deleteArchived(a.id).then(() => store.loadArchived())} />
+                  </span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {/if}
+    </div>
+  {/if}
+
   <p class="sr" role="status" aria-live="polite">{announce}</p>
 </section>
 
@@ -152,6 +184,9 @@
   .manage, .manage form, .newboard { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: flex-end; }
   label { display: flex; flex-direction: column; gap: 0.15rem; }
   input { font: inherit; min-height: 2.2rem; color: inherit; background: var(--db-surface, #fff); border: var(--db-border, 1px solid #c9ced6); border-radius: var(--db-radius, 8px); padding: 0.2rem 0.4rem; }
+  .archive ul { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+  .archive li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .row { display: inline-flex; gap: 0.3rem; }
   .muted { color: var(--db-muted, #4a5260); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   @media (pointer: coarse) { input { min-height: 44px; } }

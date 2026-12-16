@@ -2,8 +2,8 @@ import { DashError, type ModuleDb } from '@dash/contract';
 import { newId } from '@dash/module-kit';
 import { planMove, shift } from './moves.js';
 import {
-  MAX_BOARDS, MAX_CARDS_PER_BOARD, MAX_COLUMNS,
-  type BoardDto, type CardColor, type CardDto, type Dir, type KanbanSnapshot, type MineDto,
+  MAX_ARCHIVED_PER_BOARD, MAX_BOARDS, MAX_CARDS_PER_BOARD, MAX_COLUMNS,
+  type ArchivedDto, type BoardDto, type CardColor, type CardDto, type Dir, type KanbanSnapshot, type MineDto,
 } from './model.js';
 
 interface BoardRow { id: string; name: string }
@@ -213,7 +213,35 @@ export function archiveCard(db: ModuleDb, now: Date, id: string): void {
   const c = cardRow(db, id);
   const cols = columnIds(db, c.board_id);
   if (cols[cols.length - 1] !== c.column_id) throw new DashError('invalid', 'only cards in the last column can be archived');
-  db.run('UPDATE m_kanban_cards SET archived = 1, updated_at = ? WHERE id = ?', [now.toISOString(), id]);
+  db.transaction(() => {
+    db.run('UPDATE m_kanban_cards SET archived = 1, updated_at = ? WHERE id = ?', [now.toISOString(), id]);
+    // Keep only the newest MAX_ARCHIVED_PER_BOARD archived cards per board.
+    db.run(
+      `DELETE FROM m_kanban_cards WHERE board_id = ? AND archived = 1 AND id NOT IN
+         (SELECT id FROM m_kanban_cards WHERE board_id = ? AND archived = 1 ORDER BY updated_at DESC, id DESC LIMIT ?)`,
+      [c.board_id, c.board_id, MAX_ARCHIVED_PER_BOARD],
+    );
+  });
+}
+
+export function archivedOf(db: ModuleDb): ArchivedDto[] {
+  return db
+    .all<{ id: string; board_id: string; title: string; updated_at: string }>(
+      'SELECT id, board_id, title, updated_at FROM m_kanban_cards WHERE archived = 1 ORDER BY updated_at DESC, id DESC',
+    )
+    .map((r) => ({ id: r.id, boardId: r.board_id, title: r.title, archivedAt: r.updated_at }));
+}
+
+/** Puts an archived card back at the end of the board's first column. */
+export function restoreCard(db: ModuleDb, now: Date, id: string): void {
+  db.transaction(() => {
+    const c = db.get<{ board_id: string; archived: number }>('SELECT board_id, archived FROM m_kanban_cards WHERE id = ?', [id]);
+    if (!c || !c.archived) throw notFound('card');
+    const first = columnIds(db, c.board_id)[0];
+    if (!first) throw notFound('column');
+    const pos = (db.get<{ m: number | null }>('SELECT MAX(pos) AS m FROM m_kanban_cards WHERE column_id = ? AND archived = 0', [first])?.m ?? -1) + 1;
+    db.run('UPDATE m_kanban_cards SET archived = 0, column_id = ?, pos = ?, updated_at = ? WHERE id = ?', [first, pos, now.toISOString(), id]);
+  });
 }
 
 export interface DatedCard { id: string; title: string; due: string; assigneeId: string | null; done: boolean }

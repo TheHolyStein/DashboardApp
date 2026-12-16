@@ -16,12 +16,12 @@ Shared household kanban: boards, ordered columns with optional WIP limit, cards 
 | `client/Page.svelte` | board tabs, "Edit board" mode, scroller of columns, live region, focus after a move |
 | `client/Column.svelte`, `Card.svelte` | column header (count / WIP, warning), settings form, card with move/edit/archive/delete buttons |
 | `client/store.svelte.ts` | `KanbanStore`: snapshot from push or newest mutation answer (sequence), failure state |
-| `client/Tile.svelte`, `Detail.svelte`, `format.ts` | tile (counts + `GET /mine`), read-only detail, helpers |
+| `client/Tile.svelte`, `Detail.svelte`, `format.ts` | tile (counts for every board + `GET /mine`), read-only detail, helpers |
 | `tests/` | `boards.test.ts` (routes, dated), `moves.test.ts`, `client.test.ts`, `server.test.ts` (contract) |
 
 ## Interfaces
 
-Routes (`/api/m/kanban`): GET `/view` (view), GET `/mine` (view; caller's assigned cards `{count, cards}`), POST `/boards` `{name, columns?}` (answers `{id, snapshot}`), PATCH/DELETE `/boards/:id`, POST `/boards/:id/columns` `{name, wip?}`, PATCH `/columns/:id` `{name?, wip?}`, POST `/columns/:id/move` `{dir: left|right}`, DELETE `/columns/:id` (cards go to the previous column, the next for the first; last column cannot go: 422), POST `/columns/:id/cards`, PATCH `/cards/:id`, POST `/cards/:id/move` `{dir}`, POST `/cards/:id/archive` (422 unless in last column), DELETE `/cards/:id` (204). All except the two GETs are `edit`. Writes answer the new snapshot (deletes 204).
+Routes (`/api/m/kanban`): GET `/view` (view), GET `/mine` (view; caller's assigned cards `{count, cards}`), POST `/boards` `{name, columns?}` (answers `{id, snapshot}`), PATCH/DELETE `/boards/:id`, POST `/boards/:id/columns` `{name, wip?}`, PATCH `/columns/:id` `{name?, wip?}`, POST `/columns/:id/move` `{dir: left|right}`, DELETE `/columns/:id` (cards go to the previous column, the next for the first; last column cannot go: 422), POST `/columns/:id/cards`, PATCH `/cards/:id`, POST `/cards/:id/move` `{dir}`, POST `/cards/:id/archive` (422 unless in last column), DELETE `/cards/:id` (204). All except the two GETs are `edit`. GET `/archived` (view: archived cards `{id, boardId, title, archivedAt}`, newest first), POST `/cards/:id/restore` (edit: back to the end of the board's first column). Archiving keeps the newest 200 archived cards per board (older ones are deleted). Writes answer the new snapshot (deletes 204).
 
 Snapshot: module-wide `push(null, {boards: [{id, name, columns: [{id, name, wip, cards: [{id, title, notes, assigneeId, due, color}]}]}]})`. Household data: no private content. Archived cards are not included.
 
@@ -35,6 +35,8 @@ Page mounts: snapshot from `data` (or `GET /view`). Button move -> `POST /cards/
 
 ## Invariants / gotchas
 
+- Column limit input is `type=number`: Svelte binds a number/null, so coerce with `String(wip ?? '')` before trimming.
+- The page loads the archive on demand (not in the snapshot).
 - Positions are renumbered 0..n per column on each move; ordering `pos, id`.
 - Due is a date, not an instant; never convert with `new Date(due)` in the client (format with timeZone UTC, see `dueInstant`).
 - Household visibility is intended, so `runServerContractSuite` runs without `queryPrivacy`.

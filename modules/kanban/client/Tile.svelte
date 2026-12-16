@@ -5,7 +5,7 @@
 
   let { data, stale, api, t, locale }: TileProps<KanbanSnapshot> = $props();
 
-  const board = $derived(data?.boards[0]);
+  const boards = $derived(data?.boards ?? []);
   const number = $derived(new Intl.NumberFormat(locale));
   let mine = $state<MineDto | null>(null);
 
@@ -23,19 +23,21 @@
 <section class:stale>
   {#if !data}
     <p>{t('m.kanban.loading', 'Loading')}</p>
-  {:else if !board}
+  {:else if boards.length === 0}
     <p>{t('m.kanban.noBoards', 'No board yet. Open the Kanban page to create one.')}</p>
   {:else}
-    <h3 data-user>{board.name}</h3>
-    <ul class="counts">
-      {#each board.columns as col (col.id)}
-        <li class:over={overLimit(col)}>
-          <span data-user>{col.name}</span>
-          <span data-value>{number.format(col.cards.length)}{col.wip !== null ? ` / ${number.format(col.wip)}` : ''}</span>
-          {#if overLimit(col)}<span class="sr">{t('m.kanban.overLimit', 'Over the limit')}</span>{/if}
-        </li>
-      {/each}
-    </ul>
+    {#each boards as board (board.id)}
+      <h3 data-user>{board.name}</h3>
+      <ul class="counts">
+        {#each board.columns as col (col.id)}
+          <li class:over={overLimit(col)}>
+            <span data-user>{col.name}</span>
+            <span data-value>{number.format(col.cards.length)}{col.wip !== null ? ` / ${number.format(col.wip)}` : ''}</span>
+            {#if overLimit(col)}<span class="sr">{t('m.kanban.overLimit', 'Over the limit')}</span>{/if}
+          </li>
+        {/each}
+      </ul>
+    {/each}
     {#if mine}
       <p class="mine">{t('m.kanban.mine', 'Assigned to me')}: <span data-value>{number.format(mine.count)}</span></p>
     {/if}

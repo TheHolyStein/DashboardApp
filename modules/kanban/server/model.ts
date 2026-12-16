@@ -38,3 +38,11 @@ export interface MineDto {
   count: number;
   cards: Array<{ id: string; title: string; boardName: string; columnName: string }>;
 }
+
+export const MAX_ARCHIVED_PER_BOARD = 200;
+export interface ArchivedDto {
+  id: string;
+  boardId: string;
+  title: string;
+  archivedAt: string;
+}

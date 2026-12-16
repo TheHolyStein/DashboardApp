@@ -1,5 +1,5 @@
 import { DashError, type ModuleApi } from '@dash/contract';
-import type { CardColor, Dir, KanbanSnapshot } from '../server/model.js';
+import type { ArchivedDto, CardColor, Dir, KanbanSnapshot } from '../server/model.js';
 
 export type Failure = 'load' | 'invalid' | 'failed';
 export interface CardPatch {
@@ -16,6 +16,7 @@ const enc = encodeURIComponent;
 /** Page state: the household snapshot (pushed data or the newest mutation answer) plus the last failure. */
 export class KanbanStore {
   snap = $state<KanbanSnapshot | null>(null);
+  archived = $state<ArchivedDto[]>([]);
   failure = $state<Failure | null>(null);
   #getApi: () => ModuleApi;
   #seq = 0;
@@ -69,6 +70,25 @@ export class KanbanStore {
       this.#retry = () => this.refresh();
       return false;
     }
+  }
+
+  async loadArchived(): Promise<void> {
+    try {
+      const v = await this.#api.get<ArchivedDto[]>('/archived');
+      this.archived = Array.isArray(v) ? v : [];
+    } catch {
+      this.failure = 'load';
+    }
+  }
+  restoreCard(id: string): Promise<boolean> {
+    return this.mutate(() => this.#api.post(`/cards/${enc(id)}/restore`));
+  }
+  async deleteArchived(id: string): Promise<boolean> {
+    const ok = await this.mutate(async () => {
+      await this.#api.delete(`/cards/${enc(id)}`);
+      return this.#api.get('/view');
+    });
+    return ok;
   }
 
   retry(): void {

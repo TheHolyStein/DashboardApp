@@ -102,6 +102,7 @@ function createServer() {
       const db = host.store.db;
 
       r.get('/view', { level: 'view' }, () => repo.snapshotOf(db));
+      r.get('/archived', { level: 'view' }, () => repo.archivedOf(db));
       r.get('/mine', { level: 'view' }, (req) => repo.mineOf(db, req.user.id));
 
       r.post('/boards', { level: 'edit', body: BoardBody }, (req) => {
@@ -152,6 +153,10 @@ function createServer() {
       });
       r.post('/cards/:id/archive', { level: 'edit' }, (req) => {
         repo.archiveCard(db, host.now(), req.params['id'] ?? '');
+        return changed(host);
+      });
+      r.post('/cards/:id/restore', { level: 'edit' }, (req) => {
+        repo.restoreCard(db, host.now(), req.params['id'] ?? '');
         return changed(host);
       });
       r.delete('/cards/:id', { level: 'edit' }, (req) => {

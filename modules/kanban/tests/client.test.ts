@@ -53,6 +53,36 @@ describe('Page', () => {
     expect(container.querySelector<HTMLButtonElement>('[data-card="k9"] [data-move="right"]')!.disabled).toBe(true);
   });
 
+  it('saves a column limit typed into the number input and clears it', async () => {
+    const patch = vi.fn(() => Promise.resolve(snap));
+    const p = props('edit');
+    (p.api as unknown as { patch: typeof patch }).patch = patch;
+    const { container } = render(client.page!, p);
+    await fireEvent.click(screen.getByText('Edit board'));
+    const col = container.querySelector('[data-column="c1"]')!;
+    const input = col.querySelector<HTMLInputElement>('input[type="number"]')!;
+    await fireEvent.input(input, { target: { value: '3' } });
+    await fireEvent.click(col.querySelector<HTMLButtonElement>('form.settings button[type="submit"]')!);
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/columns/c1', { name: 'To do', wip: 3 }));
+    const doing = container.querySelector('[data-column="c2"]')!;
+    await fireEvent.input(doing.querySelector<HTMLInputElement>('input[type="number"]')!, { target: { value: '' } });
+    await fireEvent.click(doing.querySelector<HTMLButtonElement>('form.settings button[type="submit"]')!);
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/columns/c2', { name: 'Doing', wip: null }));
+  });
+
+  it('lists archived cards of the board and restores one', async () => {
+    const post = vi.fn(() => Promise.resolve(snap));
+    const p = props('edit', post);
+    (p.api as unknown as { get: unknown }).get = vi.fn((path: string) =>
+      Promise.resolve(path === '/archived' ? [{ id: 'a1', boardId: 'b1', title: 'Old job', archivedAt: '2026-12-01T00:00:00Z' }, { id: 'a2', boardId: 'other', title: 'Elsewhere', archivedAt: '2026-12-01T00:00:00Z' }] : snap));
+    render(client.page!, p);
+    await fireEvent.click(screen.getByText('Archived'));
+    expect(await screen.findByText('Old job')).toBeTruthy();
+    expect(screen.queryByText('Elsewhere')).toBeNull();
+    await fireEvent.click(screen.getByText('Restore'));
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/cards/a1/restore'));
+  });
+
   it('a viewer sees no edit controls', async () => {
     const { container } = render(client.page!, props('view'));
     expect(await screen.findByText('Pay rent')).toBeTruthy();

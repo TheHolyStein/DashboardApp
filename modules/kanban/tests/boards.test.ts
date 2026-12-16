@@ -179,6 +179,42 @@ describe('cards', () => {
   });
 });
 
+describe('archive', () => {
+  it('lists archived cards, restores to the first column, and deletes', async () => {
+    const { call, board } = await setup();
+    const b = await board();
+    const id = (await call<{ id: string }>('POST', `/columns/${b.cols[0]}/cards`, { title: 'A' })).body.id;
+    await call('POST', `/cards/${id}/move`, { dir: 'right' });
+    await call('POST', `/cards/${id}/move`, { dir: 'right' });
+    await call('POST', `/cards/${id}/archive`);
+    const list = (await call<Array<{ id: string; title: string; boardId: string }>>('GET', '/archived', undefined, 'u1', 'view')).body;
+    expect(list).toEqual([expect.objectContaining({ id, title: 'A', boardId: b.id })]);
+    expect((await call('POST', `/cards/${id}/restore`, undefined, 'u1', 'view')).status).toBe(403);
+    expect((await call('POST', `/cards/${id}/restore`)).status).toBe(200);
+    expect((await view(call)).boards[0]!.columns[0]!.cards.map((c) => c.title)).toEqual(['A']);
+    expect((await call('POST', `/cards/${id}/restore`)).status).toBe(404);
+    await call('POST', `/cards/${id}/move`, { dir: 'right' });
+    await call('POST', `/cards/${id}/move`, { dir: 'right' });
+    await call('POST', `/cards/${id}/archive`);
+    expect((await call('DELETE', `/cards/${id}`)).status).toBe(204);
+    expect((await call<unknown[]>('GET', '/archived', undefined, 'u1', 'view')).body).toEqual([]);
+  });
+
+  it('keeps only the newest 200 archived cards per board', async () => {
+    const { host, call, board } = await setup();
+    const b = await board();
+    for (let i = 0; i < 202; i++) {
+      host.advance(1000);
+      const id = (await call<{ id: string }>('POST', `/columns/${b.cols[2]}/cards`, { title: `C${i}` })).body.id;
+      await call('POST', `/cards/${id}/archive`);
+    }
+    const list = (await call<Array<{ title: string }>>('GET', '/archived', undefined, 'u1', 'view')).body;
+    expect(list).toHaveLength(200);
+    expect(list[0]?.title).toBe('C201');
+    expect(list.some((x) => x.title === 'C0')).toBe(false);
+  });
+});
+
 describe('dated.items', () => {
   const range = { from: '2026-12-10T00:00:00.000Z', to: '2026-12-20T00:00:00.000Z' };
   it('lists due cards for everyone in the household, at local midnight of the asker', async () => {
