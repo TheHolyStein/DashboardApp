@@ -41,8 +41,17 @@ export function isOpenAt(row: Pick<PollRow, 'closed_at' | 'closes_at'>, nowIso: 
   return row.closed_at === null && (row.closes_at === null || row.closes_at > nowIso);
 }
 
+/** Anonymous polls show no per-option numbers until closed (live counts would out single voters). */
+export function hidesCounts(row: Pick<PollRow, 'anonymous' | 'closed_at' | 'closes_at'>, nowIso: string): boolean {
+  return row.anonymous === 1 && isOpenAt(row, nowIso);
+}
+
 export function pct(count: number, total: number): number {
   return total > 0 ? Math.round((count * 100) / total) : 0;
+}
+
+export function countOpen(db: ModuleDb): number {
+  return db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_polls_polls WHERE closed_at IS NULL')?.n ?? 0;
 }
 
 export function findPoll(db: ModuleDb, id: string): PollRow | undefined {
@@ -118,6 +127,7 @@ export function listFor(
     const pv = votes.get(p.id) ?? [];
     const { perOption, voters } = tally(pv);
     const anonymous = p.anonymous === 1;
+    const hideCounts = hidesCounts(p, nowIso);
     return {
       id: p.id,
       question: p.question,
@@ -135,8 +145,7 @@ export function listFor(
         return {
           id: o.id,
           label: o.label,
-          count: hits.length,
-          pct: pct(hits.length, voters),
+          ...(hideCounts ? {} : { count: hits.length, pct: pct(hits.length, voters) }),
           ...(anonymous ? {} : { voters: hits.map((h) => names.get(h.user_id) ?? '?') }),
         };
       }),
@@ -176,7 +185,7 @@ export function snapshotOf(db: ModuleDb, rev: number, nowIso: string): Snapshot 
       options: (options.get(p.id) ?? []).map((o) => ({
         id: o.id,
         label: o.label,
-        count: perOption.get(o.id)?.length ?? 0,
+        ...(hidesCounts(p, nowIso) ? {} : { count: perOption.get(o.id)?.length ?? 0 }),
       })),
     };
   });

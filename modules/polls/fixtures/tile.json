@@ -25,8 +25,8 @@
       "closesAt": null,
       "totalVoters": 1,
       "options": [
-        { "id": "o4", "label": "Mar 6", "count": 1 },
-        { "id": "o5", "label": "Mar 13", "count": 0 }
+        { "id": "o4", "label": "Mar 6" },
+        { "id": "o5", "label": "Mar 13" }
       ]
     }
   ]

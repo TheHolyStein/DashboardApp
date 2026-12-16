@@ -111,7 +111,8 @@ describe('privacy', () => {
     const asU1 = await list(router, 'u1');
     expect(asU1.find((x) => x.id === named.id)?.options[0]?.voters).toEqual(['Eli']);
     const anonView = asU1.find((x) => x.id === anon.id)!;
-    expect(anonView.options[1]?.count).toBe(2);
+    expect(anonView.totalVoters).toBe(2);
+    expect(anonView.options.every((o) => o.count === undefined && o.pct === undefined)).toBe(true);
     expect(anonView.mine).toEqual([]);
     expect(anonView.options.every((o) => !('voters' in o))).toBe(true);
     const wire = JSON.stringify(anonView);
@@ -120,10 +121,14 @@ describe('privacy', () => {
     expect(wire).not.toContain('u2');
     expect(wire).not.toContain('u3');
     // each voter sees only their own choice
+    const res = await vote(router, anon.id, [anon.options[1]!.id], 'u2');
+    expect(polls(res).find((x) => x.id === anon.id)?.options.every((o) => o.count === undefined)).toBe(true);
     expect((await list(router, 'u2')).find((x) => x.id === anon.id)?.mine).toEqual([anon.options[1]!.id]);
 
     // the shared snapshot carries counts only: no names, no user ids
     const snap = JSON.stringify(lastSnapshot(host));
+    expect(lastSnapshot(host).polls.find((p) => p.id === anon.id)?.options.every((o) => o.count === undefined)).toBe(true);
+    expect(lastSnapshot(host).polls.find((p) => p.id === named.id)?.options[0]?.count).toBe(1);
     for (const needle of ['Eli', 'Fay', 'Dana', 'u1', 'u2', 'u3', 'voters', 'mine']) expect(snap).not.toContain(needle);
   });
 
@@ -134,6 +139,26 @@ describe('privacy', () => {
     const mine = async (u: string) => (await router.call('GET', '/mine', { level: 'view', user: as(u) })).body as { mine: Record<string, string[]> };
     expect((await mine('u2')).mine).toEqual({ [p.id]: [p.options[2]!.id] });
     expect((await mine('u3')).mine).toEqual({});
+  });
+});
+
+describe('anonymous results', () => {
+  it('reveal counts only once the poll is closed', async () => {
+    const { router } = await setup();
+    const anon = polls(await create(router, { anonymous: true }))[0]!;
+    await vote(router, anon.id, [anon.options[0]!.id], 'u2');
+    const res = await router.call('POST', `/polls/${anon.id}/close`, { level: 'edit', user: as('u1') });
+    const closed = polls(res)[0]!;
+    expect(closed.options.map((o) => o.count)).toEqual([1, 0, 0]);
+    expect(closed.options.every((o) => !('voters' in o))).toBe(true);
+  });
+});
+
+describe('open poll cap', () => {
+  it('refuses the 51st open poll with 409', async () => {
+    const { router } = await setup();
+    for (let i = 0; i < 50; i++) expect((await create(router, { question: `q${i}` })).status).toBe(200);
+    expect((await create(router, { question: 'one too many' })).status).toBe(409);
   });
 });
 

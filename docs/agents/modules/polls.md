@@ -27,11 +27,13 @@ Shared household polls. Module id `polls`, version 0.1.0, scope `shared`, `multi
 | `POST /polls/:id/close` | edit | creator or admin else 403; notifies creator if closer differs |
 | `DELETE /polls/:id` | edit | creator or admin; 204; removes votes |
 
-Snapshot (module-wide, `push(null, ...)`): `{rev, openTotal, polls: SnapshotPoll[<=6]}` open polls newest first; options carry `{id,label,count}` only. No user ids, names or per-user choices.
+Snapshot (module-wide, `push(null, ...)`): `{rev, openTotal, polls: SnapshotPoll[<=6]}` open polls newest first; options carry `{id,label,count?}` only (count absent for open anonymous polls). No user ids, names or per-user choices.
 
 Per-user "my vote" decision: NOT in a snapshot. A shared snapshot cannot know the viewer and a per-instance snapshot would show the owner's votes on a shared page. The client fetches `GET /mine` (and `GET /polls`) as the caller.
 
 Tables: `m_polls_polls` (question, flags, created_by, created_at, closes_at, closed_at), `m_polls_options` (poll_id, label, position), `m_polls_votes` (PK option_id+user_id, poll_id, voted_at). Job `closeDue` every 60 s: sets `closed_at = closes_at`, notifies creator (`m.polls.notify.closed`), pushes. Notification keys: `m.polls.notify.new`, `m.polls.notify.closed` (var `question`).
+
+Anonymous open polls: no per-option `count`/`pct` in any response or snapshot (fields absent), only `totalVoters` and the caller's own `mine`; counts appear once closed (manual or by job). UI says "Results appear when the poll closes." Cap: 50 open polls (`MAX_OPEN_POLLS`), `POST /polls` answers 409 beyond it; Detail shows a message instead of the form.
 
 ## Flow
 

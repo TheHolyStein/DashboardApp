@@ -40,6 +40,9 @@
       · {t('m.polls.closedLabel', 'Closed')}
     {/if}
   </p>
+  {#if poll.anonymous && poll.open}
+    <p class="meta">{t('m.polls.hiddenResults', 'Results appear when the poll closes.')}</p>
+  {/if}
   <ul class="opts">
     {#each poll.options as o (o.id)}
       {@const mine = poll.mine.includes(o.id)}
@@ -53,9 +56,9 @@
           disabled={!poll.open || busy}
           onclick={() => pick(o.id)}
         >
-          <span class="bar" style:width="{o.pct}%"></span>
+          <span class="bar" style:width="{o.pct ?? 0}%"></span>
           <span class="label" data-user>{o.label}</span>
-          <span class="num"><span data-value>{o.count}</span> · <span data-value>{o.pct}%</span></span>
+          {#if o.count !== undefined}<span class="num"><span data-value>{o.count}</span> · <span data-value>{o.pct}%</span></span>{/if}
         </button>
         {#if o.voters && o.voters.length > 0}
           <p class="who" data-user>{o.voters.join(', ')}</p>

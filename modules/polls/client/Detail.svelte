@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import type { DetailProps } from '@dash/contract';
   import { Button, Empty, InlineError, serial } from '@dash/ui';
-  import type { PollList, Snapshot } from '../manifest.js';
+  import { MAX_OPEN_POLLS, type PollList, type Snapshot } from '../manifest.js';
   import PollCard from './PollCard.svelte';
 
   let { data, level, isOwner, api, t, locale, timeZone }: DetailProps<Snapshot> = $props();
@@ -86,7 +86,9 @@
   <h2>{t('m.polls.title', 'Polls')}</h2>
   {#if failed}<InlineError message={t('m.polls.failed', 'Could not save.')} onretry={() => void load()} />{/if}
 
-  {#if canEdit}
+  {#if canEdit && list && open.length >= MAX_OPEN_POLLS}
+    <p role="status" data-edit>{t('m.polls.cap', 'There are too many open polls. Close or delete one to start another.')}</p>
+  {:else if canEdit}
     <form
       class="create"
       data-edit

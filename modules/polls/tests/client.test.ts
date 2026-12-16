@@ -75,12 +75,14 @@ describe('Detail', () => {
   it('shows no voter names on an anonymous poll', async () => {
     const list: PollList = {
       rev: 1,
-      polls: [poll({ anonymous: true, options: [{ id: 'o1', label: 'Pizza', count: 1, pct: 100 }] })],
+      polls: [poll({ anonymous: true, options: [{ id: 'o1', label: 'Pizza' }] })],
     };
     const { container } = render(client.Detail, { props: detailProps(api(() => Promise.resolve(list)), 'view') });
     await settle();
     expect(container.querySelector('.who')).toBeNull();
     expect(container.textContent).toContain('Anonymous');
+    expect(container.textContent).toContain('Results appear when the poll closes.');
+    expect(container.querySelector('.num')).toBeNull();
   });
 
   it('offers create, close and delete only at edit level', async () => {

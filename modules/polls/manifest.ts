@@ -4,12 +4,14 @@ import { z } from 'zod';
 export const MAX_OPTIONS = 10;
 export const MIN_OPTIONS = 2;
 export const MAX_SNAPSHOT_POLLS = 6;
+export const MAX_OPEN_POLLS = 50;
 
 /** One option of an open poll in the shared snapshot: counts only, never who voted. */
 export interface SnapshotOption {
   id: string;
   label: string;
-  count: number;
+  /** Absent on an open anonymous poll: live counts would reveal who voted for what in a small household. */
+  count?: number;
 }
 
 export interface SnapshotPoll {
@@ -33,9 +35,10 @@ export interface Snapshot {
 export interface WireOption {
   id: string;
   label: string;
-  count: number;
-  /** Percent of voters (0..100, rounded). */
-  pct: number;
+  /** Absent while an anonymous poll is open (results appear when it closes). */
+  count?: number;
+  /** Percent of voters (0..100, rounded); absent like `count`. */
+  pct?: number;
   /** Voter names; present only on named polls, otherwise the key is absent. */
   voters?: string[];
 }

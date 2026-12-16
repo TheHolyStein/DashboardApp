@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { DashError } from '@dash/contract';
 import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { MAX_OPTIONS, MIN_OPTIONS, type PollList } from '../manifest.js';
-import { findPoll, isOpenAt, listFor, minePerPoll, optionIdsOf, snapshotOf, type PollRow } from './polls.js';
+import manifest, { MAX_OPEN_POLLS, MAX_OPTIONS, MIN_OPTIONS, type PollList } from '../manifest.js';
+import { countOpen, findPoll, isOpenAt, listFor, minePerPoll, optionIdsOf, snapshotOf, type PollRow } from './polls.js';
 
 const Label = z.string().trim().min(1).max(80);
 const NewPoll = z.object({
@@ -127,6 +127,7 @@ function createServer() {
         const b = req.body;
         const labels = b.options;
         if (new Set(labels.map(lower)).size !== labels.length) throw new DashError('invalid', 'Options must differ');
+        if (countOpen(db) >= MAX_OPEN_POLLS) throw new DashError('conflict', 'Too many open polls', { max: MAX_OPEN_POLLS });
         const now = host.now();
         const id = newId(now);
         const closesAt = b.closesInMin ? new Date(now.getTime() + b.closesInMin * 60_000).toISOString() : null;
