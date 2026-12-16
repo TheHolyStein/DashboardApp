@@ -88,9 +88,10 @@ describe('scoreboard client', () => {
   });
 
   test('deleting a counter (204, no body) reloads instead of blanking the detail', async () => {
-    const after: State = { ...full, tallies: [] };
-    const get = vi.fn().mockResolvedValueOnce(full).mockResolvedValue(after);
-    const del = vi.fn(() => Promise.resolve(undefined));
+    const before: State = { ...full, active: null };
+    const after: State = { ...before, tallies: [] };
+    const get = vi.fn().mockResolvedValueOnce(before).mockResolvedValue(after);
+    const del = vi.fn((_path: string) => Promise.resolve(undefined));
     const root = show(client.Detail, { ...common, data: snap, level: 'edit', api: { get, post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: del } });
     await settle();
     const click = async (text: string): Promise<void> => {
