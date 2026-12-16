@@ -1,29 +1,61 @@
 import { z } from 'zod';
 import { defineManifest } from '@dash/module-kit';
 
+/** Per-instance settings: none. Goals belong to the user, not to a placed tile. */
+export const settings = z.object({});
+export type Settings = z.infer<typeof settings>;
+
+/** A goal as the tile needs it. Amounts are in the goal's own unit; `percent` is not capped (120 = overshoot). */
+export type SnapshotGoal = {
+  id: string;
+  title: string;
+  unit: string;
+  target: number;
+  progress: number;
+  percent: number;
+  /** Linear pace: what should be done by today. */
+  expected: number;
+  /** progress - expected: positive = ahead, negative = behind. */
+  delta: number;
+  done: boolean;
+  deadline: string;
+  /** False for another user's shared goal (read-only). */
+  mine: boolean;
+  /** Name of the owner, only for goals that are not mine. */
+  ownerName?: string;
+};
+
+/** What the server pushes to each placed instance: the instance owner's goals plus goals others shared with the household. */
+export type Snapshot = { date: string; goals: SnapshotGoal[] };
+
+export type Milestone = { id: string; label: string; at: number; reached: boolean };
+
+export type GoalView = SnapshotGoal & {
+  start: string;
+  shared: boolean;
+  milestones: Milestone[];
+  entryCount: number;
+};
+
+/** Body of every `/goals` answer: goals visible to the caller, with the caller's local `date`. */
+export type GoalList = { date: string; goals: GoalView[] };
+
+export type Entry = { id: string; amount: number; note: string; date: string };
+
 export default defineManifest({
   id: 'goals',
   name: 'Goals',
-  description: 'TODO: one sentence about what Goals shows.',
+  description: 'Personal goals with a numeric target and deadline, progress entries, milestones and an ahead/behind pace check.',
   version: '0.1.0',
   icon: 'note',
-  scope: 'shared',
+  scope: 'user',
   multiInstance: false,
-  tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 4 } },
-  // Per-instance settings (edited in the tile's settings pane). Secrets: manifest `secrets: [{ name, label }]` + host.secrets, never here.
-  // settings: z.object({ city: z.string().trim().min(1).max(80).default('Berlin') }),
-  settings: z.object({}),
+  tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 6 } },
+  settings,
   config: z.object({}),
   levels: ['view', 'edit'],
-  // Jobs (`name` must match a key of `jobs:` in server/index.ts):
-  // jobs: [{ name: 'refresh', intervalSec: 900, mode: 'always', per: 'module', timeoutSec: 30 }],
-  jobs: [],
+  jobs: [{ name: 'midnight', intervalSec: 600, mode: 'always', per: 'module' }],
   publishes: [],
   subscribes: [],
   outbound: [],
-  // Full page at ?p=<id> (needs `page` in client/index.ts too):
-  // page: { order: 50, title: 'Goals', icon: 'note' },
-  // Cross-module data (never import another module): `provides`/`queries` name entries of the query catalog
-  // (packages/contract/src/queries.ts); answer them in server `answer`, ask them with host.query.
-  // provides: ['dated.items'], queries: ['shopping.needs'],
 });

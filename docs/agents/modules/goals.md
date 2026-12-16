@@ -1,0 +1,51 @@
+# goals (`modules/goals`)
+
+Per-user numeric goals with deadline, progress entries, milestones and linear pace; optional sharing read-only with the household. Scope `user`, `multiInstance: false`, no settings.
+
+## Files
+
+| Path | Role |
+|---|---|
+| `manifest.ts` | id, tiles, `midnight` job; types `SnapshotGoal`, `Snapshot`, `GoalView`, `GoalList`, `Milestone`, `Entry` |
+| `server/index.ts` | migration 1, routes, `viewsFor` (visibility, sums, milestones, sort), `pushAll`, job, `onInstanceChange` |
+| `server/pace.ts` | pure: `paceOf`, `dayDiff`, `isDate`, `localDate`, `round2` |
+| `client/Tile.svelte` | top goals as `Bar` + `Status` (size decides row count) |
+| `client/Detail.svelte` | list, goal form (with milestones), log form, history, ConfirmButton deletes; non-owner sees snapshot |
+| `client/Bar.svelte`, `client/Status.svelte` | progress bar with expected-pace tick; done/ahead/behind line |
+| `fixtures/tile.json` | `Snapshot` fixture |
+| `tests/` | `pace`, `routes`, `server` (contract), `client` |
+
+## Interfaces
+
+| Method path | Level | Body | Returns |
+|---|---|---|---|
+| `GET /goals` | view | - | `GoalList` (own + others' shared) |
+| `POST /goals` | edit | `{title, unit?, target>0, start?, deadline, shared?, milestones? [{label, at}] (<=10)}` | `GoalList`; 422 deadline<start, bad date, milestone>target |
+| `PATCH /goals/:id` | edit | any subset, at least one | `GoalList`; 404 not owner |
+| `DELETE /goals/:id` | edit | - | 204; cascades entries/milestones |
+| `GET /goals/:id/entries` | view | - | `Entry[]` newest first; owner or shared goal, else 404 |
+| `POST /goals/:id/entries` | edit | `{amount != 0, note?, date?}` | `GoalList`; 422 future date |
+| `DELETE /goals/:id/entries/:entryId` | edit | - | 204; 404 |
+
+Tables: `m_goals_goals`, `m_goals_milestones`, `m_goals_entries`. Snapshot per instance owner: `{date, goals[<=12]}`, own goals plus other users' shared goals (`mine:false`, `ownerName`).
+
+## Flow
+
+Write -> DB -> `pushAll` (every instance: snapshot built from its owner's zone; pusher dedupes) -> return fresh `GoalList`. Midnight job (600 s) re-pushes so pace follows the local date.
+
+## Invariants / gotchas
+
+- Ownership: write routes use `ownGoal` (404 for others). Entries visible to non-owners only if `shared = 1`.
+- Private goals appear only in the owner's snapshot; shared ones go to all instances, so unsharing/deleting must push (it does).
+- `percent` is not capped (overshoot); the bar clamps. `delta = progress - expected`, rounded to 2 decimals.
+- Open goals sort by deadline, done goals last.
+- Time only via `host.now()`; the "today" for pace is the viewer's zone.
+- Client api paths never contain `?`.
+
+## Tests
+
+`pnpm --filter @dash/module-goals test` (40 tests): pace/date units, routes (privacy between u1/u2, 403/422/204, zone change via job), client interactions.
+
+## Extend here
+
+Decreasing goals (e.g. weight): add a `direction` column via migration 2 and adapt `paceOf` and `done`. New field: extend row types, `viewsFor`, zod bodies, form, fixture.

@@ -1,30 +1,50 @@
 <script lang="ts">
+  // Goals tile: the top goals as progress bars with percent and pace. Read-only; editing happens in the detail view.
   import type { TileProps } from '@dash/contract';
+  import { Empty } from '@dash/ui';
+  import type { Settings, Snapshot } from '../manifest.js';
+  import Bar from './Bar.svelte';
+  import Status from './Status.svelte';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
-
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
-  const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  let { data, t, locale, size }: TileProps<Snapshot, Settings> = $props();
+  const nf = $derived(new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }));
+  const rows = $derived(Math.max(1, Math.min(6, Math.floor((size?.h ?? 2) * 1.5))));
+  const goals = $derived((data?.goals ?? []).slice(0, rows));
 </script>
 
-<section class:stale>
+<section class="goals">
   <h3>{t('m.goals.title', 'Goals')}</h3>
   {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
+    {#if goals.length === 0}
+      <Empty text={t('m.goals.none', 'No goals yet.')} />
+    {:else}
+      <ul>
+        {#each goals as g (g.id)}
+          <li>
+            <div class="head">
+              <span class="name" data-user>{g.title}</span>
+              {#if !g.mine}<span class="who" data-user>{g.ownerName}</span>{/if}
+              <span class="pct" data-value>{nf.format(g.percent)}%</span>
+            </div>
+            <Bar percent={g.percent} expected={g.target > 0 ? (g.expected / g.target) * 100 : 0} label={g.title} done={g.done} />
+            <Status goal={g} {t} {locale} />
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {:else}
     <p>{t('m.goals.loading', 'Loading')}</p>
   {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.goals.edit', 'Edit')}</button>
-  {/if}
 </section>
+
+<style>
+  .goals { height: 100%; overflow: auto; min-height: 0; color: var(--db-fg); font-family: var(--db-font-body); }
+  h3 { margin: 0 0 0.25rem; font-family: var(--db-font-heading); font-size: 1rem; }
+  p { margin: 0.15rem 0; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+  li { display: grid; gap: 0.15rem; }
+  .head { display: flex; gap: 0.4rem; align-items: baseline; }
+  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .who { color: var(--db-muted); font-size: 0.8em; }
+  .pct { margin-left: auto; }
+</style>
