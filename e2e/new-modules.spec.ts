@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
-import { ADMIN, apiAs, expect, expectNoProblems, signIn, test, type Api } from './fixtures';
+import type { Page } from '@playwright/test';
+import { ADMIN, apiAs, expect, expectNoProblems, test, type Api } from './fixtures';
 
 // The productivity/practical/fun modules against the real server: module unit tests mock the API, so only this
 // catches a tile or detail that breaks on a fresh, empty database.
@@ -18,6 +19,15 @@ const create = async (url: string, data: object): Promise<string> => {
   return (await admin.json<{ id: string }>(res)).id;
 };
 
+/** Like `signIn` in fixtures, but for both layouts (phones have no page tabs). */
+async function signIn(page: Page, user: { name: string; password: string }): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('Name').fill(user.name);
+  await page.getByLabel('Password').fill(user.password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('button', { name: `Account menu for ${user.name}` })).toBeVisible();
+}
+
 test.beforeAll(async () => {
   admin = await apiAs(ADMIN);
   pageId = await create('/api/pages', { name: 'New modules' });
@@ -28,7 +38,10 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await admin.send('DELETE', `/api/pages/${pageId}`).catch(() => undefined);
+  await admin.dispose();
+  admin = await apiAs(ADMIN); // the many sign-ins above evicted the first session
+  const res = await admin.send('DELETE', `/api/pages/${pageId}`);
+  expect(res.ok(), await res.text()).toBe(true);
   await admin.dispose();
 });
 
@@ -69,6 +82,7 @@ test('pomodoro: start and pause from the tile', async ({ page, problems }) => {
   await page.goto(`/p/${pageId}`);
   const tile = page.locator('section.tile[data-module-id="pomodoro"]');
   await tile.getByRole('button', { name: 'Start', exact: true }).click();
+  await expect(tile).toContainText(/24:5\d/); // a pause in the first second leaves the full round: still "Start"
   await tile.getByRole('button', { name: 'Pause', exact: true }).click();
   await expect(tile.getByRole('button', { name: 'Resume', exact: true })).toBeVisible();
   await expectNoProblems(problems);
