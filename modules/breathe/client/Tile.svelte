@@ -1,30 +1,48 @@
 <script lang="ts">
+  // Breathe tile: streak, minutes this week and one start button that opens the session runner (the detail view).
+  // Starting a session records only the caller's own state, so it is not an edit control.
+  import { Button } from '@dash/ui';
   import type { TileProps } from '@dash/contract';
+  import type { Settings, Snapshot } from '../manifest.js';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
-
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
-  const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  let { data, isOwner, openDetail, t }: TileProps<Snapshot, Settings> = $props();
 </script>
 
-<section class:stale>
+<section class="breathe">
   <h3>{t('m.breathe.title', 'Breathe')}</h3>
-  {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
-  {:else}
-    <p>{t('m.breathe.loading', 'Loading')}</p>
+  {#if data?.suggest}
+    <p class="suggest">{t('m.breathe.suggest', 'Break time: breathe?')}</p>
   {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.breathe.edit', 'Edit')}</button>
+  <p><span>{t('m.breathe.streak', 'Streak (days)')}</span> <span data-value>{data?.streak ?? 0}</span></p>
+  <p class="muted"><span>{t('m.breathe.minutesWeek', 'Minutes this week')}</span> <span data-value>{data?.minutesWeek ?? 0}</span></p>
+  {#if isOwner}
+    <Button variant="primary" onclick={() => openDetail()}>{t('m.breathe.start', 'Start')}</Button>
   {/if}
 </section>
+
+<style>
+  .breathe {
+    container-type: inline-size;
+    height: 100%;
+    display: grid;
+    gap: 0.25rem;
+    align-content: safe center;
+    justify-items: start;
+    color: var(--db-fg);
+  }
+  h3,
+  p {
+    margin: 0;
+  }
+  h3 {
+    font-size: 0.95rem;
+    font-weight: 600;
+  }
+  .muted {
+    color: var(--db-muted);
+  }
+  .suggest {
+    font-weight: 600;
+    color: var(--db-accent);
+  }
+</style>
