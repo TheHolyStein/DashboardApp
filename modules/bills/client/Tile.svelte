@@ -1,30 +1,42 @@
 <script lang="ts">
   import type { TileProps } from '@dash/contract';
+  import { Empty } from '@dash/ui';
+  import type { Settings, Snapshot } from '../manifest.js';
+  import { dueWords, formatDay, formatMoney } from './format.js';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
+  let { data, t, locale, settings }: TileProps<Snapshot, Settings> = $props();
 
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
-  const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  const upcoming = $derived((data?.bills ?? []).filter((b) => b.active).slice(0, settings?.count ?? 3));
+  const totals = $derived(data?.totals ?? []);
 </script>
 
-<section class:stale>
-  <h3>{t('m.bills.title', 'Bills')}</h3>
-  {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
-  {:else}
+<section>
+  {#if !data}
     <p>{t('m.bills.loading', 'Loading')}</p>
-  {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.bills.edit', 'Edit')}</button>
+  {:else if upcoming.length === 0}
+    <Empty text={t('m.bills.empty', 'No bills yet')} />
+  {:else}
+    <ul>
+      {#each upcoming as bill (bill.id)}
+        <li class:overdue={bill.days < 0}>
+          <span class="name" data-user>{bill.name}</span>
+          <span class="amount" data-value>{formatMoney(locale, bill.amountCents, bill.currency)}</span>
+          <span class="when"><span data-value>{formatDay(locale, bill.nextDue)}</span> · {dueWords(t, bill.days)}{#if bill.autopay} · {t('m.bills.autopay', 'Autopay')}{/if}</span>
+        </li>
+      {/each}
+    </ul>
+    {#each totals as total (total.currency)}
+      <p class="total">{t('m.bills.monthly', 'Per month')}: <strong data-value>{formatMoney(locale, total.monthlyCents, total.currency)}</strong></p>
+    {/each}
   {/if}
 </section>
+
+<style>
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+  li { display: grid; grid-template-columns: 1fr auto; column-gap: 0.5rem; }
+  .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .amount { text-align: end; font-variant-numeric: tabular-nums; }
+  .when { grid-column: 1 / -1; color: var(--db-muted); font-size: 0.85em; }
+  .overdue .when { color: var(--db-crit, var(--db-fg)); font-weight: 600; }
+  .total { margin: 0.5rem 0 0; }
+</style>
