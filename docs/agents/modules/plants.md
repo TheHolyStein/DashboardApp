@@ -31,7 +31,8 @@ DB: `m_plants_plants` (id, name, location, water_every, fert_every (0 = never), 
 
 Snapshot (shared, pushed `null`): `{today, plants[]}` sorted by `waterDays` asc. `waterDays`/`fertDays` = days until due (negative overdue; `fertDays` null when never).
 Reminder: job `refresh`, once per local day from 08:00 when any plant has `waterDays <= 0`; store key `notified`, `dedupeKey plants:water:<day>`, keys `m.plants.notify.title|body` (vars count, names).
-`dated.items`: id `plants:water:<id>`, kind `plant`, all-day on due day (overdue plants on today), `toggleUrl` null.
+`dated.items`: id `plants:water:<id>`, kind `plant`, all-day; `start` = local midnight of the due day (overdue: household today) in the requesting user's zone (`localMidnightUtc`); `toggleUrl` null.
+Limits: 200 plants (422), newest 100 events kept per plant (latest of each kind always kept), a repeat of the same kind within 60 s is ignored (204, no event). `lastWatered` must be a real date. Latest events are read per plant and kind in SQL.
 
 ## Flow
 

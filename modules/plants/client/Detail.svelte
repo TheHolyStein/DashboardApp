@@ -9,7 +9,8 @@
   let failed = $state(false);
   let history = $state<{ id: string; entries: HistoryEntry[] } | null>(null);
   let editing = $state<string | null>(null); // plant id, or 'new'
-  let form = $state({ name: '', location: '', waterEvery: 7, fertEvery: 0, notes: '' });
+  let form = $state<{ name: string; location: string; waterEvery: number | null; fertEvery: number | null; notes: string; lastWatered: string }>({ name: '', location: '', waterEvery: 7, fertEvery: 0, notes: '', lastWatered: '' });
+  let formError = $state(false);
 
   const run = serial(async (fn: () => Promise<unknown>): Promise<void> => {
     failed = false;
@@ -25,13 +26,20 @@
   function startEdit(p: WirePlant | null): void {
     editing = p ? p.id : 'new';
     form = p
-      ? { name: p.name, location: p.location, waterEvery: p.waterEvery, fertEvery: p.fertEvery, notes: p.notes }
-      : { name: '', location: '', waterEvery: 7, fertEvery: 0, notes: '' };
+      ? { name: p.name, location: p.location, waterEvery: p.waterEvery, fertEvery: p.fertEvery, notes: p.notes, lastWatered: '' }
+      : { name: '', location: '', waterEvery: 7, fertEvery: 0, notes: '', lastWatered: '' };
+    formError = false;
   }
   async function save(): Promise<void> {
     const id = editing;
     if (!id) return;
-    await (id === 'new' ? api.post('/plants', form) : api.patch(`/plants/${id}`, form));
+    if (form.waterEvery === null || !Number.isInteger(form.waterEvery) || form.waterEvery < 1) {
+      formError = true;
+      return;
+    }
+    formError = false;
+    const body = { name: form.name, location: form.location, waterEvery: form.waterEvery, fertEvery: form.fertEvery ?? 0, notes: form.notes };
+    await (id === 'new' ? api.post('/plants', form.lastWatered ? { ...body, lastWatered: form.lastWatered } : body) : api.patch(`/plants/${id}`, body));
     editing = null;
   }
   async function loadHistory(id: string): Promise<void> {
@@ -142,6 +150,10 @@
           <label>{t('m.plants.location', 'Location')}<input bind:value={form.location} maxlength="80" /></label>
           <label>{t('m.plants.waterEvery', 'Water every (days)')}<input type="number" min="1" max="3650" bind:value={form.waterEvery} required /></label>
           <label>{t('m.plants.fertEvery', 'Fertilize every (days, 0 = never)')}<input type="number" min="0" max="3650" bind:value={form.fertEvery} /></label>
+          {#if editing === 'new'}
+            <label>{t('m.plants.lastWatered', 'Last watered (optional)')}<input type="date" bind:value={form.lastWatered} /></label>
+          {/if}
+          {#if formError}<p role="alert">{t('m.plants.waterEveryInvalid', 'Enter how often to water (whole days, at least 1).')}</p>{/if}
           <label>{t('m.plants.notes', 'Notes')}<textarea bind:value={form.notes} maxlength="1000"></textarea></label>
           <Button type="submit">{t('m.plants.save', 'Save')}</Button>
           <Button type="button" onclick={() => (editing = null)}>{t('m.plants.cancel', 'Cancel')}</Button>

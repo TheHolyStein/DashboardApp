@@ -129,6 +129,55 @@ describe('plants routes', () => {
   });
 });
 
+describe('review fixes', () => {
+  it('dated.items starts at local midnight of the requesting user, including the first day of the range', async () => {
+    const { host, add } = await setup();
+    await add({ name: 'A', waterEvery: 3, lastWatered: '2026-12-11' }); // due 2026-12-14
+    const answer = server.answer!['dated.items']!;
+    host.setUsers([
+      { id: 'ny', name: 'N', handle: 'n', timeZone: 'America/New_York' },
+      { id: 'be', name: 'B', handle: 'b', timeZone: 'Europe/Berlin' },
+    ]);
+    const ny = await answer({ userId: 'ny', now: NOW }, { from: '2026-12-14T05:00:00Z', to: '2026-12-15T05:00:00Z' }, host);
+    expect(ny.map((i) => i.start)).toEqual(['2026-12-14T05:00:00.000Z']);
+    const be = await answer({ userId: 'be', now: NOW }, { from: '2026-12-13T23:00:00Z', to: '2026-12-14T23:00:00Z' }, host);
+    expect(be.map((i) => i.start)).toEqual(['2026-12-13T23:00:00.000Z']);
+    expect(await answer({ userId: 'be', now: NOW }, { from: '2026-12-14T00:00:00Z', to: '2026-12-14T23:00:00Z' }, host)).toEqual([]);
+  });
+
+  it('rejects an impossible lastWatered date', async () => {
+    const { edit } = await setup();
+    expect((await edit('POST', '/plants', { name: 'X', lastWatered: '2026-13-01' })).status).toBe(422);
+    expect((await edit('POST', '/plants', { name: 'X', lastWatered: '2026-02-30' })).status).toBe(422);
+  });
+
+  it('ignores a repeat of the same kind within a minute', async () => {
+    const { host, add, edit, view } = await setup();
+    const id = await add({ name: 'F', fertEvery: 10 });
+    await edit('POST', `/plants/${id}/water`);
+    host.advance(30_000);
+    expect((await edit('POST', `/plants/${id}/water`)).status).toBe(204);
+    await edit('POST', `/plants/${id}/fertilize`);
+    host.advance(61_000);
+    await edit('POST', `/plants/${id}/water`);
+    const hist = (await view(`/plants/${id}/history`)).body as Array<{ kind: string }>;
+    expect(hist.map((h) => h.kind)).toEqual(['water', 'fertilize', 'water']);
+  });
+
+  it('caps plants at 200 and prunes history to 100 events per plant', async () => {
+    const { host, add, edit, view } = await setup();
+    const id = await add({ name: 'P' });
+    for (let i = 0; i < 110; i++) {
+      host.advance(61_000);
+      await edit('POST', `/plants/${id}/water`);
+    }
+    expect(((await view(`/plants/${id}/history`)).body as unknown[]).length).toBe(50);
+    expect(host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_plants_events')?.n).toBe(100);
+    for (let i = 1; i < 200; i++) host.store.db.run("INSERT INTO m_plants_plants VALUES (?, 'x', '', 7, 0, '', '2026-12-12T00:00:00Z')", [`x${i}`]);
+    expect((await edit('POST', '/plants', { name: 'one too many' })).status).toBe(422);
+  });
+});
+
 describe('daily reminder', () => {
   const run = (host: Awaited<ReturnType<typeof setup>>['host']) => server.jobs!['refresh']!({ host, instance: null, signal: new AbortController().signal });
 

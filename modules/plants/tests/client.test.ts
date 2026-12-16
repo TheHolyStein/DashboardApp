@@ -64,3 +64,31 @@ describe('Detail', () => {
     expect(ro.querySelector('[data-edit]')).toBeNull();
   });
 });
+
+describe('Detail form', () => {
+  test('a cleared fertilize field is sent as 0 and a cleared water field shows an error', async () => {
+    const api = fakeApi();
+    const root = show(client.Detail, { ...common, data: fixture, level: 'edit', api: asApi(api) });
+    [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add plant')!.click();
+    await settle();
+    const set = (label: string, v: string) => {
+      const input = [...root.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))!.querySelector('input')!;
+      input.value = v;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    set('Name', 'Fern');
+    set('Fertilize every', '');
+    root.querySelector('form')!.requestSubmit();
+    await settle();
+    expect(api.post).toHaveBeenCalledWith('/plants', expect.objectContaining({ name: 'Fern', fertEvery: 0 }));
+    api.post.mockClear();
+    [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Add plant')!.click();
+    await settle();
+    set('Name', 'Fern');
+    set('Water every', '');
+    root.querySelector('form')!.requestSubmit();
+    await settle();
+    expect(api.post).not.toHaveBeenCalled();
+    expect(root.querySelector('[role=alert]')).not.toBeNull();
+  });
+});

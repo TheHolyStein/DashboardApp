@@ -3,13 +3,16 @@ import { DashError } from '@dash/contract';
 import type { HostServices, QueryArgs, QueryCtx, QueryResult } from '@dash/contract';
 import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
 import manifest, { type Config, type HistoryEntry, type Snapshot, type WirePlant } from '../manifest.js';
-import { dayOf, diffDays, dueDay, hourOf } from './days.js';
+import { dayOf, diffDays, dueDay, hourOf, localMidnightUtc, validDate } from './days.js';
 
 const NOTIFIED_KEY = 'notified';
 const NOTIFY_HOUR = 8;
 
 const Interval = z.number().int().min(0).max(3650);
-const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const Day = z.string().refine(validDate, 'Not a real date');
+const MAX_PLANTS = 200;
+const KEEP_EVENTS = 100;
+const DEDUPE_MS = 60_000;
 const NewPlant = z.object({
   name: z.string().trim().min(1).max(80),
   location: z.string().trim().max(80).default(''),
@@ -66,12 +69,13 @@ export async function householdZone(host: HostServices): Promise<string> {
 
 function lastEvents(host: HostServices): Map<string, { water?: EventRow; fertilize?: EventRow }> {
   const rows = host.store.db.all<EventRow>(
-    'SELECT id, plant_id, kind, at, user_name FROM m_plants_events ORDER BY at ASC, id ASC',
+    `SELECT e.id, e.plant_id, e.kind, e.at, e.user_name FROM m_plants_events e WHERE e.id = (
+       SELECT id FROM m_plants_events WHERE plant_id = e.plant_id AND kind = e.kind ORDER BY at DESC, id DESC LIMIT 1)`,
   );
   const out = new Map<string, { water?: EventRow; fertilize?: EventRow }>();
   for (const e of rows) {
     const cur = out.get(e.plant_id) ?? {};
-    cur[e.kind] = e; // ascending, so the last write is the latest
+    cur[e.kind] = e;
     out.set(e.plant_id, cur);
   }
   return out;
@@ -177,9 +181,10 @@ function createServer() {
     },
     answer: {
       // Next watering day of every plant with a schedule inside [from, to). Overdue plants show on today when today is in range.
-      'dated.items': async (_ctx: QueryCtx, args: QueryArgs<'dated.items'>, host): Promise<Array<QueryResult<'dated.items'>>> => {
+      'dated.items': async (ctx: QueryCtx, args: QueryArgs<'dated.items'>, host): Promise<Array<QueryResult<'dated.items'>>> => {
         const zone = await householdZone(host);
         const { today, dues, plants } = buildPlants(host, zone);
+        const userZone = (await host.users()).find((u) => u.id === ctx.userId)?.timeZone ?? 'UTC';
         const from = Date.parse(args.from);
         const to = Date.parse(args.to);
         const out: Array<QueryResult<'dated.items'>> = [];
@@ -187,13 +192,13 @@ function createServer() {
           const due = dues.get(p.id);
           if (!due) continue;
           const day = due < today ? today : due;
-          const at = Date.parse(`${day}T00:00:00Z`);
+          const at = localMidnightUtc(day, userZone);
           if (at < from || at >= to) continue;
           out.push({
             id: `plants:water:${p.id}`,
             kind: 'plant',
             title: p.name,
-            start: `${day}T00:00:00.000Z`,
+            start: new Date(at).toISOString(),
             end: null,
             allDay: true,
             icon: 'note',
@@ -218,10 +223,23 @@ function createServer() {
         if (!row) throw new DashError('not_found', 'Not found');
         return row;
       };
-      const record = (id: string, kind: 'water' | 'fertilize', user: { id: string; name: string }, at: Date = host.now()): void => {
+      const record = (id: string, kind: 'water' | 'fertilize', user: { id: string; name: string }, at: Date = host.now()): boolean => {
+        const last = host.store.db.get<{ at: string }>(
+          'SELECT at FROM m_plants_events WHERE plant_id = ? AND kind = ? ORDER BY at DESC, id DESC LIMIT 1', [id, kind],
+        );
+        if (last && Math.abs(at.getTime() - Date.parse(last.at)) < DEDUPE_MS) return false;
         host.store.db.run('INSERT INTO m_plants_events (id, plant_id, kind, at, user_id, user_name) VALUES (?, ?, ?, ?, ?, ?)', [
           newId(host.now()), id, kind, at.toISOString(), user.id, user.name,
         ]);
+        // Keep the newest KEEP_EVENTS per plant (and always the latest of each kind).
+        host.store.db.run(
+          `DELETE FROM m_plants_events WHERE plant_id = ?
+             AND id NOT IN (SELECT id FROM m_plants_events WHERE plant_id = ? ORDER BY at DESC, id DESC LIMIT ${KEEP_EVENTS})
+             AND id NOT IN (SELECT e.id FROM m_plants_events e WHERE e.plant_id = ? AND e.id = (
+               SELECT id FROM m_plants_events WHERE plant_id = ? AND kind = e.kind ORDER BY at DESC, id DESC LIMIT 1))`,
+          [id, id, id, id],
+        );
+        return true;
       };
 
       r.get('/plants', { level: 'view' }, () => snapshot(host));
@@ -234,6 +252,8 @@ function createServer() {
       });
       r.post('/plants', { level: 'edit', body: NewPlant }, async (req) => {
         const b = req.body;
+        const count = host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_plants_plants')?.n ?? 0;
+        if (count >= MAX_PLANTS) throw new DashError('invalid', `At most ${MAX_PLANTS} plants`);
         const id = newId(host.now());
         host.store.db.transaction(() => {
           host.store.db.run(`INSERT INTO m_plants_plants (${COLS}) VALUES (?, ?, ?, ?, ?, ?, ?)`, [
@@ -272,8 +292,7 @@ function createServer() {
           const id = req.params['id'] ?? '';
           const plant = exists(id);
           if (kind === 'fertilize' && plant.fert_every === 0) throw new DashError('invalid', 'This plant is not fertilized');
-          record(id, kind, req.user);
-          await publish(host);
+          if (record(id, kind, req.user)) await publish(host);
           return undefined;
         });
       }
