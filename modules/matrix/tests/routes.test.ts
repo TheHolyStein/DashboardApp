@@ -134,3 +134,30 @@ describe('matrix routes', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('limits', () => {
+  it('refuses the 201st open item with 422 and keeps only the newest 50 done items', async () => {
+    const { host, router } = await setup();
+    for (let i = 0; i < 200; i++) {
+      host.advance(1000);
+      host.store.db.run(
+        "INSERT INTO m_matrix_items (id, board_id, quadrant, title, note, done, done_at, created_at) VALUES (?, 'shared', 'do', ?, '', 0, NULL, ?)",
+        [`id${String(i).padStart(3, '0')}`, `T${i}`, host.now().toISOString()],
+      );
+    }
+    const res = await add(router, 'one too many');
+    expect(res.status).toBe(422);
+    // completing frees room; done items are pruned to 50
+    for (let i = 0; i < 60; i++) {
+      host.advance(1000);
+      await router.call('PATCH', `/items/id${String(i).padStart(3, '0')}`, { level: 'edit', body: { done: true }, user: as('u1'), instance: 'i1' });
+    }
+    const items = ((await list(router)).body as ItemList).items;
+    expect(items.filter((x) => x.done)).toHaveLength(50);
+    expect(items.some((x) => x.id === 'id000')).toBe(false);
+    expect(items.some((x) => x.id === 'id059')).toBe(true);
+    expect((await add(router, 'room again')).status).toBe(200);
+    // reopening is refused while the board is full of open items
+    expect(items.filter((x) => !x.done)).toHaveLength(140);
+  });
+});

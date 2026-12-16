@@ -28,6 +28,9 @@ const settingsOf = (raw: unknown): Settings => {
   return parsed.success ? parsed.data : manifest.settings.parse({});
 };
 
+export const MAX_OPEN = 200;
+export const KEEP_DONE = 50;
+
 const COLUMNS = 'id, board_id, quadrant, title, note, done, done_at, created_at';
 
 // Per-host state (pusher, epoch, revision) lives in this closure, created in `setup`.
@@ -110,6 +113,12 @@ function createServer() {
 
       /** After a write: raise the revision, answer with the board, push the snapshots (failures are logged). */
       const commit = async (board: { boardId: string; visibility: 'shared' | 'private' }): Promise<ItemList> => {
+        // Keep only the newest KEEP_DONE done items per board.
+        db.run(
+          `DELETE FROM m_matrix_items WHERE board_id = ? AND done = 1 AND id NOT IN (
+             SELECT id FROM m_matrix_items WHERE board_id = ? AND done = 1 ORDER BY done_at DESC, id DESC LIMIT ?)`,
+          [board.boardId, board.boardId, KEEP_DONE],
+        );
         rev += 1;
         const out = listOf(board.boardId, board.visibility);
         try {
@@ -120,6 +129,11 @@ function createServer() {
         return out;
       };
 
+      const assertRoom = (boardId: string): void => {
+        const open = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_matrix_items WHERE board_id = ? AND done = 0', [boardId])?.n ?? 0;
+        if (open >= MAX_OPEN) throw new DashError('invalid', `at most ${MAX_OPEN} open items`, { reason: 'full' });
+      };
+
       r.get('/items', { level: 'view', instance: 'required' }, (req) => {
         const board = boardFor(req);
         return listOf(board.boardId, board.visibility);
@@ -128,6 +142,7 @@ function createServer() {
       r.post('/items', { level: 'edit', instance: 'required' }, async (req) => {
         const board = boardFor(req);
         const body = parse(NewBody, req.body);
+        assertRoom(board.boardId);
         db.run(
           'INSERT INTO m_matrix_items (id, board_id, quadrant, title, note, done, done_at, created_at) VALUES (?, ?, ?, ?, ?, 0, NULL, ?)',
           [newId(host.now()), board.boardId, body.quadrant, body.title, body.note ?? '', host.now().toISOString()],
@@ -140,6 +155,7 @@ function createServer() {
         const body = parse(PatchBody, req.body);
         const row = find(req.params['id'], board.boardId);
         const done = body.done === undefined ? row.done === 1 : body.done;
+        if (!done && row.done === 1) assertRoom(board.boardId);
         const doneAt = done ? (row.done === 1 ? row.done_at : host.now().toISOString()) : null;
         db.run('UPDATE m_matrix_items SET quadrant = ?, title = ?, note = ?, done = ?, done_at = ? WHERE id = ?', [
           body.quadrant ?? row.quadrant,

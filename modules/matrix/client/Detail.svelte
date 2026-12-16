@@ -2,7 +2,7 @@
   // Matrix detail: four quadrants with every item. Edit level adds add, edit, move, complete, send to todo and delete.
   // A private matrix is only readable by its owner; anyone else sees a notice and no route is called.
   import { onMount, untrack } from 'svelte';
-  import type { DetailProps } from '@dash/contract';
+  import { DashError, type DetailProps } from '@dash/contract';
   import { Button, ConfirmButton, Empty, InlineError, serial } from '@dash/ui';
   import { QUADRANTS, type ItemList, type Quadrant, type Settings, type Snapshot, type WireItem } from '../manifest.js';
   import { newer, openIn } from './model.js';
@@ -65,8 +65,9 @@
     try {
       held = newer(held, await call());
       return true;
-    } catch {
-      error = t('m.matrix.failed', 'Could not save.');
+    } catch (err) {
+      const full = err instanceof DashError && err.code === 'invalid' && JSON.stringify(err.details ?? '').includes('full');
+      error = full ? t('m.matrix.full', 'The matrix is full (200 open items). Complete or delete some first.') : t('m.matrix.failed', 'Could not save.');
       await load();
       return false;
     } finally {

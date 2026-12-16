@@ -39,6 +39,7 @@ DB: `m_matrix_items (id, board_id, quadrant, title, note, done, done_at, created
 
 ## Invariants / gotchas
 - Private data never in snapshots (viewers of a shared page receive every instance snapshot).
+- Limits: 200 open items per board (POST and reopen answer 422, details.reason `full`, UI shows `m.matrix.full`); only the newest 50 done items per board are kept, pruned in `commit`. Boards are never deleted when an instance is removed.
 - Last write wins (no versions). rev/epoch are in memory; a restart gets a new epoch.
 - Ordering is `created_at, id`: tests advance the clock between adds (uuid v7 ties within a ms).
 - Non-owners (shared page) see the shared matrix read-only; edit UI needs `isOwner`.
