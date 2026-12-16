@@ -1,29 +1,38 @@
 import { z } from 'zod';
 import { defineManifest } from '@dash/module-kit';
+import type { ActionType, LogKind, Species, Stats } from './pet.js';
+
+export type LogEntry = { id: string; at: string; kind: LogKind; who: string | null };
+
+/**
+ * Module-wide snapshot. `stats` are the values at `at`; clients apply the linear decay for the time since (see `pet.ts`),
+ * so the snapshot only changes when something happens to the pet.
+ */
+export type Snapshot = {
+  name: string;
+  species: Species;
+  bornAt: string;
+  stats: Stats;
+  at: string;
+  xp: number;
+  cooldowns: Record<ActionType, string | null>;
+  log: LogEntry[];
+};
 
 export default defineManifest({
   id: 'pet',
   name: 'Pet',
-  description: 'TODO: one sentence about what Pet shows.',
+  description: 'A shared household pet that gets hungry over time and grows when the home gets things done.',
   version: '0.1.0',
-  icon: 'note',
+  icon: 'habit',
   scope: 'shared',
   multiInstance: false,
-  tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 4 } },
-  // Per-instance settings (edited in the tile's settings pane). Secrets: manifest `secrets: [{ name, label }]` + host.secrets, never here.
-  // settings: z.object({ city: z.string().trim().min(1).max(80).default('Berlin') }),
+  tile: { default: { w: 3, h: 3 }, min: { w: 2, h: 2 }, max: { w: 6, h: 5 } },
   settings: z.object({}),
   config: z.object({}),
   levels: ['view', 'edit'],
-  // Jobs (`name` must match a key of `jobs:` in server/index.ts):
-  // jobs: [{ name: 'refresh', intervalSec: 900, mode: 'always', per: 'module', timeoutSec: 30 }],
-  jobs: [],
+  jobs: [{ name: 'hungry', intervalSec: 900, mode: 'always', per: 'module', timeoutSec: 30 }],
   publishes: [],
-  subscribes: [],
+  subscribes: ['timer.finished', 'todo.changed', 'focus.phase'],
   outbound: [],
-  // Full page at ?p=<id> (needs `page` in client/index.ts too):
-  // page: { order: 50, title: 'Pet', icon: 'note' },
-  // Cross-module data (never import another module): `provides`/`queries` name entries of the query catalog
-  // (packages/contract/src/queries.ts); answer them in server `answer`, ask them with host.query.
-  // provides: ['dated.items'], queries: ['shopping.needs'],
 });

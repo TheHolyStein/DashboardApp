@@ -1,39 +1,113 @@
 import { describe, expect, it } from 'vitest';
 import { createMockHostWithSetup, createMockRouter } from '@dash/module-kit/testing';
 import server from '../server/index.js';
+import type { Snapshot } from '../manifest.js';
+
+const START = new Date('2026-12-12T10:00:00.000Z');
+const MIN = 60_000;
 
 async function setup() {
-  const host = await createMockHostWithSetup(server); // applies the migrations, then runs setup (creates the pusher)
-  return { host, router: createMockRouter(server, host) };
+  const host = await createMockHostWithSetup(server, { now: START });
+  const router = createMockRouter(server, host);
+  const send = async (name: string, payload: unknown) => {
+    await server.on![name as 'timer.finished']!(payload as never, host);
+  };
+  const last = () => host.pushed[host.pushed.length - 1]!.data as Snapshot;
+  return { host, router, send, last };
 }
 
-describe('items routes', () => {
-  it('creates an item with a time-ordered id and pushes one snapshot', async () => {
+describe('state and actions', () => {
+  it('creates a default pet and pushes it on setup', async () => {
     const { host, router } = await setup();
-    const res = await router.call('POST', '/items', { level: 'edit', body: { label: 'First' } });
+    const res = await router.call('GET', '/state', { level: 'view' });
     expect(res.status).toBe(200);
-    expect((res.body as { id: string }).id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-    expect(host.pushed).toEqual([{ instanceId: null, data: { value: 1, label: 'First' } }]);
+    expect(res.body).toMatchObject({ name: 'Pip', species: 'blob', xp: 0, stats: { hunger: 80 } });
+    expect(host.pushed[0]?.instanceId).toBeNull();
   });
 
-  it('the instance route needs an instance the caller may see', async () => {
+  it('feed raises fullness, gives xp, logs who and starts a cooldown', async () => {
     const { host, router } = await setup();
-    host.setInstances([{ id: 'i1', ownerId: 'u1', pageId: 'p1', settings: {} }, { id: 'i2', ownerId: 'u2', pageId: 'p2', settings: {} }]);
-    expect((await router.call('GET', '/instance', { level: 'view', instance: 'i1' })).body).toEqual({ instanceId: 'i1', settings: {} });
-    expect((await router.call('GET', '/instance', { level: 'view', instance: 'i2' })).status).toBe(404);
-    expect((await router.call('GET', '/instance', { level: 'view' })).status).toBe(404);
+    host.advance(10 * 60 * MIN); // 10 h: fullness 80 -> 40
+    const res = await router.call('POST', '/action', { level: 'edit', body: { type: 'feed' }, user: { name: 'Dani' } });
+    expect(res.status).toBe(200);
+    const s = res.body as Snapshot;
+    expect(s.stats.hunger).toBeCloseTo(70);
+    expect(s.xp).toBe(5);
+    expect(s.log[0]).toMatchObject({ kind: 'feed', who: 'Dani' });
+    expect(s.cooldowns.feed).toBe(new Date(host.now().getTime() + 30 * MIN).toISOString());
   });
 
-  it('rejects an invalid body with 422 and a viewer with 403', async () => {
+  it('enforces the cooldown server-side per action', async () => {
+    const { host, router } = await setup();
+    const call = (type: string) => router.call('POST', '/action', { level: 'edit', body: { type } });
+    expect((await call('feed')).status).toBe(200);
+    expect((await call('feed')).status).toBe(409);
+    expect((await call('play')).status).toBe(200);
+    host.advance(30 * MIN);
+    expect((await call('feed')).status).toBe(200);
+  });
+
+  it('403 at view, 422 on a bad body', async () => {
     const { router } = await setup();
-    expect((await router.call('POST', '/items', { level: 'edit', body: { label: '' } })).status).toBe(422);
-    expect((await router.call('POST', '/items', { level: 'view', body: { label: 'x' } })).status).toBe(403);
+    expect((await router.call('POST', '/action', { level: 'view', body: { type: 'feed' } })).status).toBe(403);
+    expect((await router.call('POST', '/action', { level: 'edit', body: { type: 'dance' } })).status).toBe(422);
+    expect((await router.call('PATCH', '/pet', { level: 'view', body: { name: 'x' } })).status).toBe(403);
+    expect((await router.call('PATCH', '/pet', { level: 'edit', body: {} })).status).toBe(422);
+    expect((await router.call('PATCH', '/pet', { level: 'edit', body: { name: '  ' } })).status).toBe(422);
   });
 
-  it('delete answers 204 and an unchanged snapshot is not pushed twice', async () => {
-    const { host, router } = await setup();
-    expect((await router.call('DELETE', '/items/none', { level: 'edit' })).status).toBe(204);
-    expect((await router.call('DELETE', '/items/none', { level: 'edit' })).status).toBe(204);
-    expect(host.pushed).toHaveLength(1);
+  it('renames and changes species', async () => {
+    const { router, last } = await setup();
+    const res = await router.call('PATCH', '/pet', { level: 'edit', body: { name: ' Momo ', species: 'cat' } });
+    expect(res.body).toMatchObject({ name: 'Momo', species: 'cat' });
+    expect(last()).toMatchObject({ name: 'Momo', species: 'cat' });
+  });
+
+  it('keeps only the last 20 log entries', async () => {
+    const { host, send, last } = await setup();
+    for (let i = 0; i < 25; i++) {
+      host.advance(1000);
+      await send('timer.finished', { id: `t${i}`, label: 'Focus' });
+    }
+    expect(last().log).toHaveLength(20);
+    expect(host.store.db.all('SELECT id FROM m_pet_log')).toHaveLength(20);
+  });
+});
+
+describe('events', () => {
+  it('timer.finished, todo done and focus work feed the pet; other events do nothing', async () => {
+    const { send, last } = await setup();
+    await send('timer.finished', { id: 'a', label: 'Tea' });
+    expect(last().xp).toBe(5);
+    expect(last().stats.happiness).toBe(90);
+    await send('todo.changed', { itemId: 'x', kind: 'created' });
+    expect(last().xp).toBe(5);
+    await send('todo.changed', { itemId: 'x', kind: 'done' });
+    expect(last().xp).toBe(8);
+    expect(last().stats.hunger).toBe(90);
+    await send('focus.phase', { phase: 'break' });
+    expect(last().xp).toBe(8);
+    await send('focus.phase', { phase: 'work' });
+    expect(last().xp).toBe(10);
+    expect(last().log.map((e) => e.kind)).toEqual(['focus', 'todo', 'timer']);
+    expect(last().log[0]?.who).toBeNull();
+  });
+});
+
+describe('hungry job', () => {
+  it('notifies once per day when fullness is below 20', async () => {
+    const { host } = await setup();
+    const run = () => server.jobs!['hungry']!({ host, instance: null, signal: new AbortController().signal });
+    await run();
+    expect(host.notified).toHaveLength(0);
+    host.advance(16 * 60 * MIN); // 80 - 64 = 16
+    await run();
+    expect(host.notified).toHaveLength(1);
+    expect(host.notified[0]).toMatchObject({ titleKey: 'm.pet.notify.hungry', vars: { name: 'Pip' } });
+    await run();
+    expect(host.notified).toHaveLength(1);
+    host.advance(24 * 60 * MIN);
+    await run();
+    expect(host.notified).toHaveLength(2);
   });
 });

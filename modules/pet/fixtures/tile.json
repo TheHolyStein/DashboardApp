@@ -1,1 +1,13 @@
-{ "value": 42, "label": "Example" }
+{
+  "name": "Pip",
+  "species": "cat",
+  "bornAt": "2026-12-01T08:00:00.000Z",
+  "stats": { "hunger": 72, "happiness": 64, "energy": 55 },
+  "at": "2026-12-12T09:00:00.000Z",
+  "xp": 120,
+  "cooldowns": { "feed": null, "play": "2026-12-12T09:30:00.000Z", "rest": null },
+  "log": [
+    { "id": "l2", "at": "2026-12-12T08:55:00.000Z", "kind": "focus", "who": null },
+    { "id": "l1", "at": "2026-12-12T08:40:00.000Z", "kind": "feed", "who": "Dani" }
+  ]
+}
