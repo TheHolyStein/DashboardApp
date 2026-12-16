@@ -1,39 +1,108 @@
 import { describe, expect, it } from 'vitest';
 import { createMockHostWithSetup, createMockRouter } from '@dash/module-kit/testing';
 import server from '../server/index.js';
+import type { Snapshot } from '../server/types.js';
 
 async function setup() {
-  const host = await createMockHostWithSetup(server); // applies the migrations, then runs setup (creates the pusher)
-  return { host, router: createMockRouter(server, host) };
+  const host = await createMockHostWithSetup(server, { now: new Date('2026-12-12T08:00:00Z') });
+  host.setUsers([
+    { id: 'u1', name: 'Alex', handle: 'alex', role: 'admin', timeZone: 'UTC' },
+    { id: 'u2', name: 'Sam', handle: 'sam', role: 'member', timeZone: 'UTC' },
+  ]);
+  const router = createMockRouter(server, host);
+  const call = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, user = 'u1') =>
+    router.call(method, path, { level: 'edit', ...(body === undefined ? {} : { body }), user: { id: user, name: user === 'u1' ? 'Alex' : 'Sam', role: 'member' } });
+  return { host, router, call };
 }
+const snapOf = (r: { body: unknown }) => r.body as Snapshot;
+const items = [
+  { label: 'Clothes', section: true },
+  { label: 'Socks', section: false },
+  { label: 'Charger', section: false },
+];
 
-describe('items routes', () => {
-  it('creates an item with a time-ordered id and pushes one snapshot', async () => {
-    const { host, router } = await setup();
-    const res = await router.call('POST', '/items', { level: 'edit', body: { label: 'First' } });
-    expect(res.status).toBe(200);
-    expect((res.body as { id: string }).id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-    expect(host.pushed).toEqual([{ instanceId: null, data: { value: 1, label: 'First' } }]);
+describe('templates', () => {
+  it('creates, edits, reorders and deletes', async () => {
+    const { call } = await setup();
+    await call('POST', '/templates', { name: 'A', items });
+    const s = snapOf(await call('POST', '/templates', { name: 'B' }));
+    expect(s.templates.map((t) => t.name)).toEqual(['A', 'B']);
+    expect(s.templates[0]!.items).toHaveLength(3);
+    expect(s.templates[0]!.items[0]!.id).toBeTruthy();
+    const b = s.templates[1]!.id;
+    const moved = snapOf(await call('POST', `/templates/${b}/move`, { dir: 'up' }));
+    expect(moved.templates.map((t) => t.name)).toEqual(['B', 'A']);
+    const put = snapOf(await call('PUT', `/templates/${b}`, { name: 'B2', items: [{ label: 'x' }] }));
+    expect(put.templates[0]!.name).toBe('B2');
+    expect((await call('DELETE', `/templates/${b}`)).status).toBe(204);
+    expect((await call('GET', '/state')).body).toMatchObject({ templates: [{ name: 'A' }] });
+    expect((await call('PUT', '/templates/nope', { name: 'x' })).status).toBe(404);
   });
 
-  it('the instance route needs an instance the caller may see', async () => {
-    const { host, router } = await setup();
-    host.setInstances([{ id: 'i1', ownerId: 'u1', pageId: 'p1', settings: {} }, { id: 'i2', ownerId: 'u2', pageId: 'p2', settings: {} }]);
-    expect((await router.call('GET', '/instance', { level: 'view', instance: 'i1' })).body).toEqual({ instanceId: 'i1', settings: {} });
-    expect((await router.call('GET', '/instance', { level: 'view', instance: 'i2' })).status).toBe(404);
-    expect((await router.call('GET', '/instance', { level: 'view' })).status).toBe(404);
-  });
-
-  it('rejects an invalid body with 422 and a viewer with 403', async () => {
+  it('403 at view, 422 on bad body', async () => {
     const { router } = await setup();
-    expect((await router.call('POST', '/items', { level: 'edit', body: { label: '' } })).status).toBe(422);
-    expect((await router.call('POST', '/items', { level: 'view', body: { label: 'x' } })).status).toBe(403);
+    expect((await router.call('POST', '/templates', { level: 'view', body: { name: 'x' } })).status).toBe(403);
+    expect((await router.call('POST', '/templates', { level: 'edit', body: { name: '' } })).status).toBe(422);
+    expect((await router.call('GET', '/state', { level: 'view' })).status).toBe(200);
+  });
+});
+
+describe('runs', () => {
+  it('snapshots items at start, ticks with who and when, finishes with duration', async () => {
+    const { host, call } = await setup();
+    const t = snapOf(await call('POST', '/templates', { name: 'Trip', items })).templates[0]!;
+    const started = snapOf(await call('POST', `/templates/${t.id}/start`));
+    const run = started.runs[0]!;
+    expect(run.startedBy).toBe('Alex');
+    // later template edits do not change the running run
+    await call('PUT', `/templates/${t.id}`, { name: 'Trip', items: [{ label: 'Only' }] });
+    const mid = snapOf(await call('GET', '/state'));
+    expect(mid.runs[0]!.items).toHaveLength(3);
+
+    host.advance(60_000);
+    const sock = run.items[1]!;
+    const ticked = snapOf(await call('POST', `/runs/${run.id}/tick`, { itemId: sock.id, done: true }, 'u2'));
+    expect(ticked.runs[0]!.items[1]).toMatchObject({ doneBy: 'Sam', doneAt: '2026-12-12T08:01:00.000Z' });
+    expect((await call('POST', `/runs/${run.id}/tick`, { itemId: run.items[0]!.id, done: true })).status).toBe(404); // section
+    const unticked = snapOf(await call('POST', `/runs/${run.id}/tick`, { itemId: sock.id, done: false }));
+    expect(unticked.runs[0]!.items[1]).toMatchObject({ doneBy: null, doneAt: null });
+
+    host.advance(120_000);
+    const done = snapOf(await call('POST', `/runs/${run.id}/finish`));
+    expect(done.runs).toEqual([]);
+    expect(done.history[0]).toMatchObject({ name: 'Trip', durationSec: 180, done: 0, total: 2 });
+    expect((await call('POST', `/runs/${run.id}/finish`)).status).toBe(404);
   });
 
-  it('delete answers 204 and an unchanged snapshot is not pushed twice', async () => {
-    const { host, router } = await setup();
-    expect((await router.call('DELETE', '/items/none', { level: 'edit' })).status).toBe(204);
-    expect((await router.call('DELETE', '/items/none', { level: 'edit' })).status).toBe(204);
-    expect(host.pushed).toHaveLength(1);
+  it('allows concurrent runs and abandon drops without history', async () => {
+    const { call } = await setup();
+    const t = snapOf(await call('POST', '/templates', { name: 'T', items })).templates[0]!;
+    await call('POST', `/templates/${t.id}/start`);
+    const s = snapOf(await call('POST', `/templates/${t.id}/start`));
+    expect(s.runs).toHaveLength(2);
+    expect((await call('DELETE', `/runs/${s.runs[0]!.id}`)).status).toBe(204);
+    const after = snapOf(await call('GET', '/state'));
+    expect(after.runs).toHaveLength(1);
+    expect(after.history).toEqual([]);
+  });
+
+  it('keeps only the last 20 finished runs', async () => {
+    const { host, call } = await setup();
+    const t = snapOf(await call('POST', '/templates', { name: 'T', items })).templates[0]!;
+    for (let i = 0; i < 23; i++) {
+      host.advance(1000);
+      const s = snapOf(await call('POST', `/templates/${t.id}/start`));
+      host.advance(1000);
+      await call('POST', `/runs/${s.runs[0]!.id}/finish`);
+    }
+    const s = snapOf(await call('GET', '/state'));
+    expect(s.history).toHaveLength(20);
+    expect(s.history[0]!.finishedAt > s.history[19]!.finishedAt).toBe(true);
+  });
+
+  it('pushes shared snapshots only', async () => {
+    const { host, call } = await setup();
+    await call('POST', '/templates', { name: 'T' });
+    expect(host.pushed.every((p) => p.instanceId === null)).toBe(true);
   });
 });

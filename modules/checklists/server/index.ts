@@ -2,16 +2,41 @@ import { z } from 'zod';
 import { DashError } from '@dash/contract';
 import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
 import manifest from '../manifest.js';
+import { durationSec, moveBy, progress, snapshotItems } from './logic.js';
+import { HISTORY_LIMIT, type HistoryDto, type RunDto, type RunItem, type Snapshot, type TemplateDto, type TemplateItem } from './types.js';
 
-// Typed route body: with `body: NewItem`, `req.body` is z.infer<typeof NewItem> (the server answers 422 first).
-const NewItem = z.object({ label: z.string().trim().min(1).max(80) });
+const ItemIn = z.object({
+  id: z.string().min(1).max(64).optional(),
+  label: z.string().trim().min(1).max(120),
+  section: z.boolean().default(false),
+});
+const TemplateBody = z.object({
+  name: z.string().trim().min(1).max(80),
+  icon: z.string().trim().min(1).max(32).nullable().default(null),
+  items: z.array(ItemIn).max(200).default([]),
+});
+const MoveBody = z.object({ dir: z.enum(['up', 'down']) });
+const TickBody = z.object({ itemId: z.string().min(1).max(64), done: z.boolean() });
 
-interface Row {
+interface TemplateRow {
   id: string;
-  label: string;
+  name: string;
+  icon: string | null;
+  position: number;
+  items: string;
+}
+interface RunRow {
+  id: string;
+  template_id: string | null;
+  name: string;
+  started_at: string;
+  started_by: string;
+  items: string;
+  finished_at: string | null;
 }
 
-// Per-host state (the snapshot pusher, caches) lives in this closure and is created in `setup`, never at module scope.
+const parseItems = <T>(text: string): T[] => JSON.parse(text) as T[];
+
 function createServer() {
   let pusher: SnapshotPusher | undefined;
   const pusherOf = (): SnapshotPusher => {
@@ -21,60 +46,169 @@ function createServer() {
 
   return defineServer({
     manifest,
-    // One migration may hold several statements (the table and its index). Ids ascend from 1; never edit a shipped one.
     migrations: [
       {
         id: 1,
-        up: `CREATE TABLE m_checklists_items (
+        up: `CREATE TABLE m_checklists_templates (
         id TEXT PRIMARY KEY,
-        label TEXT NOT NULL,
+        name TEXT NOT NULL,
+        icon TEXT,
+        position INTEGER NOT NULL,
+        items TEXT NOT NULL,
         created_at TEXT NOT NULL
       );
-      CREATE INDEX m_checklists_items_created ON m_checklists_items (created_at);`,
+      CREATE TABLE m_checklists_runs (
+        id TEXT PRIMARY KEY,
+        template_id TEXT,
+        name TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        started_by TEXT NOT NULL,
+        items TEXT NOT NULL,
+        finished_at TEXT
+      );
+      CREATE INDEX m_checklists_runs_finished ON m_checklists_runs (finished_at);`,
       },
     ],
-    // jobs: { refresh: async ({ host, signal }) => { await abortable(signal, host.http.fetch(...)); } },   // keys must match manifest.jobs
-    // Runs once after migrations, before the first job, route or event handler. A throw marks the module failed.
     setup(host) {
       pusher = createSnapshotPusher(host);
     },
-    // Cross-module query answers (keys must be in manifest `provides`; apply visibility rules for ctx.userId):
-    // answer: { 'dated.items': async (ctx, args, host) => [] },
-    // Bus handlers (keys must be in manifest `subscribes`): on: { 'time.minute': async (payload, host) => {} },
-    // teardown(host) { ... },   // optional: runs on shutdown before the database closes
     routes(r, host) {
-      const snapshot = (): { value: number; label: string } => {
-        const rows = host.store.db.all<Row>(
-          'SELECT id, label FROM m_checklists_items ORDER BY created_at DESC, id DESC',
+      const nameOf = async (userId: string, fallback: string): Promise<string> => (await host.users()).find((u) => u.id === userId)?.name ?? fallback;
+
+      const snapshot = (): Snapshot => {
+        const templates: TemplateDto[] = host.store.db
+          .all<TemplateRow>('SELECT id, name, icon, position, items FROM m_checklists_templates ORDER BY position, id')
+          .map((t) => ({ id: t.id, name: t.name, icon: t.icon, items: parseItems<TemplateItem>(t.items) }));
+        const runRows = host.store.db.all<RunRow>(
+          'SELECT id, template_id, name, started_at, started_by, items, finished_at FROM m_checklists_runs ORDER BY started_at, id',
         );
-        return { value: rows.length, label: rows[0]?.label ?? 'Example' };
+        const runs: RunDto[] = [];
+        const history: HistoryDto[] = [];
+        for (const row of runRows) {
+          const items = parseItems<RunItem>(row.items);
+          if (row.finished_at === null) {
+            runs.push({ id: row.id, templateId: row.template_id, name: row.name, startedAt: row.started_at, startedBy: row.started_by, items });
+          } else {
+            const p = progress(items);
+            history.push({
+              id: row.id,
+              name: row.name,
+              startedAt: row.started_at,
+              finishedAt: row.finished_at,
+              durationSec: durationSec(row.started_at, row.finished_at),
+              done: p.done,
+              total: p.total,
+            });
+          }
+        }
+        history.sort((a, b) => (a.finishedAt < b.finishedAt ? 1 : a.finishedAt > b.finishedAt ? -1 : 0));
+        return { templates, runs, history: history.slice(0, HISTORY_LIMIT) };
+      };
+      const publish = (): Snapshot => {
+        const s = snapshot();
+        pusherOf().push(null, s);
+        return s;
+      };
+      const withIds = (items: z.infer<typeof ItemIn>[]): TemplateItem[] =>
+        items.map((i) => ({ id: i.id ?? newId(host.now()), label: i.label, section: i.section }));
+      const templateRow = (id: string | undefined): TemplateRow => {
+        const row = host.store.db.get<TemplateRow>('SELECT id, name, icon, position, items FROM m_checklists_templates WHERE id = ?', [id]);
+        if (!row) throw new DashError('not_found', 'Template not found');
+        return row;
+      };
+      const activeRun = (id: string | undefined): RunRow => {
+        const row = host.store.db.get<RunRow>(
+          'SELECT id, template_id, name, started_at, started_by, items, finished_at FROM m_checklists_runs WHERE id = ? AND finished_at IS NULL',
+          [id],
+        );
+        if (!row) throw new DashError('not_found', 'Run not found');
+        return row;
       };
 
-      r.get('/items', { level: 'view' }, () =>
-        host.store.db.all<Row>(
-          'SELECT id, label FROM m_checklists_items ORDER BY created_at DESC, id DESC LIMIT 100',
-        ),
-      );
-      // Instance-scoped: the shell sends the tile's instance id as `x-dash-instance`; the server checks the caller may see that
-      // instance's page and answers 404 otherwise. Never take an instance id from the query or body. `req.instance` is typed
-      // nullable (null only without the option), so guard it; its `settings` are the stored value: parse them with the manifest schema.
-      r.get('/instance', { level: 'view', instance: 'required' }, (req) => {
-        if (!req.instance) throw new DashError('not_found', 'Not found');
-        return { instanceId: req.instance.id, settings: manifest.settings.parse(req.instance.settings) };
-      });
-      r.post('/items', { level: 'edit', body: NewItem }, (req) => {
-        const id = newId(host.now()); // uuid v7, time-ordered; time comes from host.now()
+      r.get('/state', { level: 'view' }, () => snapshot());
+
+      r.post('/templates', { level: 'edit', body: TemplateBody }, (req) => {
+        const id = newId(host.now());
         host.store.db.run(
-          'INSERT INTO m_checklists_items (id, label, created_at) VALUES (?, ?, ?)',
-          [id, req.body.label, host.now().toISOString()],
+          `INSERT INTO m_checklists_templates (id, name, icon, position, items, created_at)
+           VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM m_checklists_templates), ?, ?)`,
+          [id, req.body.name, req.body.icon, JSON.stringify(withIds(req.body.items)), host.now().toISOString()],
         );
-        pusherOf().push(null, snapshot()); // false (nothing sent) when the snapshot did not change
-        return { id };
+        return publish();
       });
-      r.delete('/items/:id', { level: 'edit' }, (req) => {
-        host.store.db.run('DELETE FROM m_checklists_items WHERE id = ?', [req.params['id']]);
-        pusherOf().push(null, snapshot());
-        return undefined; // 204, no body
+      r.put('/templates/:id', { level: 'edit', body: TemplateBody }, (req) => {
+        const row = templateRow(req.params['id']);
+        host.store.db.run('UPDATE m_checklists_templates SET name = ?, icon = ?, items = ? WHERE id = ?', [
+          req.body.name,
+          req.body.icon,
+          JSON.stringify(withIds(req.body.items)),
+          row.id,
+        ]);
+        return publish();
+      });
+      r.delete('/templates/:id', { level: 'edit' }, (req) => {
+        host.store.db.run('DELETE FROM m_checklists_templates WHERE id = ?', [req.params['id']]);
+        publish();
+        return undefined;
+      });
+      r.post('/templates/:id/move', { level: 'edit', body: MoveBody }, (req) => {
+        const row = templateRow(req.params['id']);
+        host.store.db.transaction(() => {
+          const rows = host.store.db.all<{ id: string }>('SELECT id FROM m_checklists_templates ORDER BY position, id');
+          const ids = moveBy(
+            rows.map((x) => x.id),
+            rows.findIndex((x) => x.id === row.id),
+            req.body.dir,
+          );
+          ids.forEach((id, i) => host.store.db.run('UPDATE m_checklists_templates SET position = ? WHERE id = ?', [i + 1, id]));
+        });
+        return publish();
+      });
+
+      r.post('/templates/:id/start', { level: 'edit' }, async (req) => {
+        const row = templateRow(req.params['id']);
+        const items = snapshotItems(parseItems<TemplateItem>(row.items));
+        const id = newId(host.now());
+        host.store.db.run(
+          'INSERT INTO m_checklists_runs (id, template_id, name, started_at, started_by, items, finished_at) VALUES (?, ?, ?, ?, ?, ?, NULL)',
+          [id, row.id, row.name, host.now().toISOString(), await nameOf(req.user.id, req.user.name), JSON.stringify(items)],
+        );
+        return publish();
+      });
+      r.post('/runs/:id/tick', { level: 'edit', body: TickBody }, async (req) => {
+        const row = activeRun(req.params['id']);
+        const items = parseItems<RunItem>(row.items);
+        const item = items.find((i) => i.id === req.body.itemId && !i.section);
+        if (!item) throw new DashError('not_found', 'Item not found');
+        if (req.body.done) {
+          if (!item.doneAt) {
+            item.doneAt = host.now().toISOString();
+            item.doneBy = await nameOf(req.user.id, req.user.name);
+          }
+        } else {
+          item.doneAt = null;
+          item.doneBy = null;
+        }
+        host.store.db.run('UPDATE m_checklists_runs SET items = ? WHERE id = ?', [JSON.stringify(items), row.id]);
+        return publish();
+      });
+      r.post('/runs/:id/finish', { level: 'edit' }, (req) => {
+        const row = activeRun(req.params['id']);
+        host.store.db.transaction(() => {
+          host.store.db.run('UPDATE m_checklists_runs SET finished_at = ? WHERE id = ?', [host.now().toISOString(), row.id]);
+          host.store.db.run(
+            `DELETE FROM m_checklists_runs WHERE finished_at IS NOT NULL AND id NOT IN (
+               SELECT id FROM m_checklists_runs WHERE finished_at IS NOT NULL ORDER BY finished_at DESC, id DESC LIMIT ?)`,
+            [HISTORY_LIMIT],
+          );
+        });
+        return publish();
+      });
+      // Abandon: the run is dropped without a history entry.
+      r.delete('/runs/:id', { level: 'edit' }, (req) => {
+        host.store.db.run('DELETE FROM m_checklists_runs WHERE id = ? AND finished_at IS NULL', [req.params['id']]);
+        publish();
+        return undefined;
       });
     },
   });
