@@ -8,7 +8,5 @@
   "totalSec": 1500,
   "completedToday": 2,
   "round": 2,
-  "label": "Write report",
-  "preset": { "id": "classic", "name": "Classic 25/5/15 every 4", "workMin": 25, "shortMin": 5, "longMin": 15, "longEvery": 4, "autoBreak": false, "autoWork": false, "goal": 8 },
-  "sound": { "kind": "bell", "volume": 60, "tick": false }
+  "goal": 8
 }

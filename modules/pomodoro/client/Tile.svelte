@@ -11,7 +11,7 @@
 
   let { data, level, isOwner, api, t }: TileProps<Snapshot, Settings> = $props();
 
-  const live = useLive(() => data, () => isOwner);
+  const live = useLive(() => data, () => isOwner, () => api);
   const held = $derived(live.held);
   const readout = $derived(mmss(displaySec(held, live.nowMs)));
   const fraction = $derived(fractionOf(held, live.nowMs));
@@ -45,8 +45,8 @@
     <Ring {fraction} label={t('m.pomodoro.ringLabel', '{time} left', { time: readout })} text={readout} />
     <div class="info">
       <p><span>{phaseLabel(held, t)}</span>{#if paused && !isWaiting(held)} <span class="muted">{t('m.pomodoro.paused', 'Paused')}</span>{/if}</p>
-      <p class="rounds"><span>{t('m.pomodoro.rounds', 'Rounds')}</span> <span data-value>{held.completedToday}/{held.preset.goal}</span></p>
-      {#if held.label}<p class="muted" data-user>{held.label}</p>{/if}
+      <p class="rounds"><span>{t('m.pomodoro.rounds', 'Rounds')}</span> <span data-value>{held.completedToday}/{held.goal}</span></p>
+      {#if isOwner && live.mine.label}<p class="muted" data-user>{live.mine.label}</p>{/if}
       {#if level === 'edit' && isOwner}
         <Button
           data-edit

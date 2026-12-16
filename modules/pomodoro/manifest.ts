@@ -29,6 +29,7 @@ export type Phase = 'idle' | 'work' | 'break';
 /**
  * What the server pushes to each placed instance of the owner and answers `POST /action` with.
  * `rev` rises with every change to the owner's timer, presets or sound; `epoch` names the server boot (see `accept`).
+ * Private details (task label, preset name, sound) are not in it: see `Mine`.
  * `totalSec` is the length of the current phase (idle: the next focus length). A break that waits to be started
  * (auto-start breaks off) is `endsAt: null` with `pausedRemainingSec === totalSec`.
  */
@@ -42,10 +43,12 @@ export type Snapshot = {
   totalSec: number;
   completedToday: number;
   round: number;
-  label: string | null;
-  preset: Preset;
-  sound: SoundPrefs;
+  /** The active preset's daily goal. The name, label and sound live in `Mine` (snapshots reach every viewer of a shared page). */
+  goal: number;
 };
+
+/** `GET /mine`: the caller's private timer details. Never part of a pushed snapshot. */
+export type Mine = { epoch: string; rev: number; label: string | null; preset: Preset; sound: SoundPrefs };
 
 /** `GET /presets` and the answer of every preset route. */
 export type PresetList = { epoch: string; rev: number; activeId: string; presets: Preset[]; labels: string[] };

@@ -1,5 +1,5 @@
 import type { Translate } from '@dash/contract';
-import type { Snapshot } from '../manifest.js';
+import type { Mine, Snapshot } from '../manifest.js';
 
 /** Shown before any snapshot arrives. Epoch '' and rev -1 are older than anything the server sends. */
 export const IDLE_SNAPSHOT: Snapshot = {
@@ -12,6 +12,13 @@ export const IDLE_SNAPSHOT: Snapshot = {
   totalSec: 25 * 60,
   completedToday: 0,
   round: 0,
+  goal: 8,
+};
+
+/** Shown until `GET /mine` answers. */
+export const IDLE_MINE: Mine = {
+  epoch: '',
+  rev: -1,
   label: null,
   preset: { id: 'classic', name: 'Classic', workMin: 25, shortMin: 5, longMin: 15, longEvery: 4, autoBreak: false, autoWork: false, goal: 8 },
   sound: { kind: 'bell', volume: 60, tick: false },

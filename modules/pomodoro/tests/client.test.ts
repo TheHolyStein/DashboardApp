@@ -7,8 +7,8 @@ import { identityT } from '@dash/ui';
 import client from '../client/index.js';
 import Tile from '../client/Tile.svelte';
 import Detail from '../client/Detail.svelte';
-import type { PresetList, Settings, Snapshot, Stats } from '../manifest.js';
-import { IDLE_SNAPSHOT, accept, displaySec, fractionOf, isWaiting, mmss, phaseEnded, remainingSec } from '../client/timer.js';
+import type { Mine, PresetList, Settings, Snapshot, Stats } from '../manifest.js';
+import { IDLE_MINE, IDLE_SNAPSHOT, accept, displaySec, fractionOf, isWaiting, mmss, phaseEnded, remainingSec } from '../client/timer.js';
 import { playChime, playTick } from '../client/sound.js';
 
 runClientContractSuite(client, { moduleDir: import.meta.dirname + '/..', tileFixture: 'tile' });
@@ -27,11 +27,12 @@ const running = (rev: number, over: Partial<Snapshot> = {}): Snapshot => ({
   ...over,
 });
 const idle = (rev: number): Snapshot => ({ ...IDLE_SNAPSHOT, epoch: EPOCH, rev });
-const list: PresetList = { epoch: EPOCH, rev: 1, activeId: 'classic', presets: [IDLE_SNAPSHOT.preset, { ...IDLE_SNAPSHOT.preset, id: 'deep', name: 'Deep' }], labels: ['Report'] };
+const list: PresetList = { epoch: EPOCH, rev: 1, activeId: 'classic', presets: [IDLE_MINE.preset, { ...IDLE_MINE.preset, id: 'deep', name: 'Deep' }], labels: ['Report'] };
+const mine = (label: string | null = null): Mine => ({ ...IDLE_MINE, epoch: EPOCH, rev: 1, label });
 const stats: Stats = { epoch: EPOCH, rev: 1, days: [], labels: [{ label: 'Report', minutes: 50 }], streak: 3, today: { rounds: 2, goal: 8 } };
 
-function stubApi(post: () => Promise<unknown> = () => Promise.resolve(running(2))) {
-  const get = vi.fn((path: string) => Promise.resolve(path === '/stats' ? stats : list));
+function stubApi(post: () => Promise<unknown> = () => Promise.resolve(running(2)), label: string | null = null) {
+  const get = vi.fn((path: string) => Promise.resolve(path === '/stats' ? stats : path === '/mine' ? mine(label) : list));
   const postFn = vi.fn(post);
   const put = vi.fn(() => Promise.resolve(list));
   const api = { get, post: postFn, put, patch: vi.fn(), delete: vi.fn() } as unknown as ModuleApi;
@@ -125,6 +126,19 @@ describe('Tile', () => {
     expect(screen.getByRole('img', { name: '23:59 left' })).toBeTruthy();
   });
 
+  it('shows the owner label from /mine, and not on a shared page', async () => {
+    const stub = stubApi(undefined, 'Report');
+    const { unmount } = render(Tile, { props: tileProps({ api: stub.api }) });
+    await vi.waitFor(() => expect(screen.getByText('Report')).toBeTruthy());
+    expect(stub.get).toHaveBeenCalledWith('/mine');
+    unmount();
+    const other = stubApi(undefined, 'Report');
+    render(Tile, { props: tileProps({ api: other.api, isOwner: false }) });
+    await tick();
+    expect(other.get).not.toHaveBeenCalled();
+    expect(screen.queryByText('Report')).toBeNull();
+  });
+
   it('posts the primary action', async () => {
     const stub = stubApi(() => Promise.resolve(running(2, { completedToday: 1 })));
     render(Tile, { props: tileProps({ data: idle(1), api: stub.api }) });
@@ -159,7 +173,7 @@ describe('Detail', () => {
   });
 
   it('start sends the label; presets can only be used while idle', async () => {
-    const stub = stubApi(() => Promise.resolve(running(2, { label: 'Report' })));
+    const stub = stubApi(() => Promise.resolve(running(2)));
     render(Detail, { props: detailProps({ data: idle(1), api: stub.api }) });
     await vi.waitFor(() => expect(screen.getByText('Presets')).toBeTruthy());
     await fireEvent.input(screen.getByLabelText('Task label (optional)'), { target: { value: ' Report ' } });

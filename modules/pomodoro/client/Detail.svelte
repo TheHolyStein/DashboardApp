@@ -15,7 +15,7 @@
 
   let { data, level, isOwner, api, t, locale, timeZone }: DetailProps<Snapshot, Settings> = $props();
 
-  const live = useLive(() => data, () => isOwner);
+  const live = useLive(() => data, () => isOwner, () => api);
   const held = $derived(live.held);
   const readout = $derived(mmss(displaySec(held, live.nowMs)));
   const fraction = $derived(fractionOf(held, live.nowMs));
@@ -29,7 +29,15 @@
   let loadFailed = $state(false);
   let stats = $state.raw<Stats | undefined>(undefined);
   let list = $state.raw<PresetList | undefined>(undefined);
-  let labelInput = $state(untrack(() => data?.label ?? ''));
+  let labelInput = $state('');
+  // The input shows the label the server holds (empty after a reset); typing changes it until the next start.
+  const serverLabel = $derived(live.mine.label);
+  $effect(() => {
+    const label = serverLabel;
+    untrack(() => {
+      labelInput = label ?? '';
+    });
+  });
 
   const send = serial(async (type: string): Promise<void> => {
     busy = true;
@@ -82,9 +90,11 @@
     <Ring {fraction} label={t('m.pomodoro.ringLabel', '{time} left', { time: readout })} text={readout} />
     <div class="status">
       <p><span>{phaseLabel(held, t)}</span>{#if paused && !waiting} <span class="muted">{t('m.pomodoro.paused', 'Paused')}</span>{/if}</p>
-      <p><span>{t('m.pomodoro.rounds', 'Rounds')}</span> <span data-value>{held.completedToday}/{held.preset.goal}</span></p>
-      <p class="muted" data-user>{held.preset.name}</p>
-      {#if held.label}<p data-user>{held.label}</p>{/if}
+      <p><span>{t('m.pomodoro.rounds', 'Rounds')}</span> <span data-value>{held.completedToday}/{held.goal}</span></p>
+      {#if canEdit}
+        <p class="muted" data-user>{live.mine.preset.name}</p>
+        {#if live.mine.label}<p data-user>{live.mine.label}</p>{/if}
+      {/if}
     </div>
   </div>
 
@@ -114,7 +124,7 @@
     {#if failed}<InlineError message={t('m.pomodoro.failed', 'Could not save.')} onretry={() => send(lastType)} />{/if}
 
     {#if list}<Presets {list} idle={held.phase === 'idle'} {api} {t} {onlist} />{/if}
-    <SoundSettings sound={held.sound} {api} {t} />
+    {#if live.mine.rev >= 0}<SoundSettings sound={live.mine.sound} {api} {t} />{/if}
     {#if stats}<StatsView {stats} {t} {locale} {timeZone} />{/if}
     {#if loadFailed}<InlineError message={t('m.pomodoro.loadFailed', 'Could not load the saved data.')} onretry={load} />{/if}
   {/if}

@@ -17,7 +17,7 @@ Customizable per-user Pomodoro timer built on the `focus` design (server-owned s
 | `client/Presets.svelte` | preset list, use/edit/delete (`ConfirmButton`), editor form validated with `presetFields` |
 | `client/SoundSettings.svelte` | kind/volume/tick, saves `PUT /sound` on change, test button |
 | `client/StatsView.svelte` | today/goal, streak, 14-day `Chart`, per-label list |
-| `client/live.svelte.ts` | `useLive(getData, canHear)`: held snapshot via `accept`, 1 s clock, chime on observed phase end, work ticking |
+| `client/live.svelte.ts` | `useLive(getData, canHear, getApi)`: held snapshot via `accept`, `mine` from `GET /mine` (refetched on rev change), 1 s clock, chime on observed phase end, work ticking |
 | `client/sound.ts` | Web Audio synthesis: `playChime`, `playTick`, `unlockAudio`, `chimeOnce`; all guard a missing `AudioContext` |
 | `client/timer.ts` | `IDLE_SNAPSHOT`, `remainingSec`, `displaySec`, `fractionOf`, `isWaiting`, `phaseLabel`, `mmss`, `accept`, `phaseEnded` |
 | `client/clock.svelte.ts`, `client/Ring.svelte` | copies of focus |
@@ -27,10 +27,11 @@ Customizable per-user Pomodoro timer built on the `focus` design (server-owned s
 ## Interfaces
 
 Snapshot (pushed to the owner's instances, returned by `POST /action`):
-`{ epoch, rev, phase: idle|work|break, long, endsAt, pausedRemainingSec, totalSec, completedToday, round, label, preset: Preset, sound: SoundPrefs }`. `totalSec` is the phase length (idle: next focus length). A break waiting to start: `endsAt null`, `pausedRemainingSec === totalSec`.
+`{ epoch, rev, phase: idle|work|break, long, endsAt, pausedRemainingSec, totalSec, completedToday, round, goal }`. Snapshots reach every viewer of a shared page, so label, preset name and sound are NOT in it (see `GET /mine`). `totalSec` is the phase length (idle: next focus length). A break waiting to start: `endsAt null`, `pausedRemainingSec === totalSec`.
 
 HTTP:
 - `POST /action` edit: `{ type: start|pause|resume|skip|reset, label? }` (`tick` 422; label only used by `start`: absent keeps, `''` clears). Returns Snapshot.
+- `GET /mine` view: `Mine { epoch, rev, label, preset (active), sound }`, caller-scoped. Clients refetch it when the snapshot `rev` moves.
 - `GET /presets` view: `PresetList { epoch, rev, activeId, presets, labels }`.
 - `POST /presets` edit (full `presetFields`, max 12), `PATCH /presets/:id` edit (subset, non-empty), `PUT /presets/active` edit `{id}`: return `PresetList`. `DELETE /presets/:id` edit: 204.
 - Errors: unknown id 404; switch/delete-active while not idle 409; last preset delete 422; bad body 422.
@@ -53,6 +54,7 @@ Store: `state:<user>` (State + local `day`), `cfg:<user>` (`{activeId, presets, 
 
 ## Invariants / gotchas
 
+- `Mine` type in `manifest.ts`; `IDLE_MINE` in `client/timer.ts`.
 - Same revision rule, epoch rule and `exclusive()` rule as focus (see `focus.md`). Any new read-modify-write of `state:`/`cfg:` goes through `exclusive`.
 - Phase length is frozen in `totalSec` at phase start; editing the active preset affects the next phase only.
 - `skip` from work always goes to a short break and never counts a round, session, event or notify.
@@ -61,7 +63,9 @@ Store: `state:<user>` (State + local `day`), `cfg:<user>` (`{activeId, presets, 
 - Streak uses the current goal for all past days; counts back from today, or from yesterday if today is unmet (365 day cap).
 - Preset switch/delete-active only while idle (409). Edit routes only for the caller's own data; shared-page viewers (`isOwner` false) get no controls, no caller-scoped calls and no sound.
 - Sound is client-only synthesis; `AudioContext` missing (jsdom) is a silent no-op. `unlockAudio()` is called from Start clicks (autoplay policy).
-- Snapshot carries sound prefs and preset (private to the owner's instances).
+- Privacy: snapshots hold no label/preset name/sound; a test asserts none appears in `host.pushed`, published events or notifications. Owner tile/detail load `/mine` in `useLive` (only when `isOwner`).
+- Label lifetime: kept across rounds until `reset` (clears it) or a `start` with `label: ''`; shown on the owner's tile and Detail (input seeded from `/mine`).
+- Outage: in `tick`, a phase that ended more than `STALE_MS` (2 min) before `now` is logged/notified once, then the timer goes idle (no chained break/work).
 - i18n keys: `m.pomodoro.*` (see `client/*.svelte`), notify keys `m.pomodoro.notify.workEnded|breakEnded`.
 
 ## Tests

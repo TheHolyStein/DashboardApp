@@ -65,12 +65,16 @@ function begin(state: State, phase: 'work' | 'break', long: boolean, fromMs: num
   };
 }
 
+/** A phase that ended longer ago than this was missed (server down): it is logged, but nothing chains on from it. */
+export const STALE_MS = 2 * 60_000;
+
 const idled = (state: State): State => ({ ...state, phase: 'idle', long: false, endsAt: null, pausedRemainingSec: null, totalSec: 0 });
 
 /**
  * Pure transition of one user's timer. `now` is injected (host.now()). Actions that do not apply return the state
  * unchanged. `tick` ends every phase whose end has passed, one after another, each next phase starting at the
- * previous end (a late tick does not shift the schedule).
+ * previous end (a slightly late tick does not shift the schedule). A phase that ended more than STALE_MS ago is
+ * logged and then the timer goes idle: after an outage nothing is invented.
  */
 export function step(state: State, action: Action, now: Date, p: Params): { state: State; events: PhaseEvent[] } {
   const nowMs = now.getTime();
@@ -104,7 +108,8 @@ export function step(state: State, action: Action, now: Date, p: Params): { stat
       };
 
     case 'reset':
-      return { state: idled(state), events: [] };
+      // The label belongs to the round it was typed for: it ends with a reset.
+      return { state: { ...idled(state), label: null }, events: [] };
 
     case 'tick': {
       let cur = state;
@@ -112,13 +117,14 @@ export function step(state: State, action: Action, now: Date, p: Params): { stat
       while (cur.endsAt !== null && nowMs >= Date.parse(cur.endsAt)) {
         const endMs = Date.parse(cur.endsAt);
         const minutes = Math.round(cur.totalSec / 60);
+        const stale = nowMs - endMs > STALE_MS;
         if (cur.phase === 'work') {
           events.push({ type: 'work-ended', atMs: endMs, minutes, label: cur.label });
           const counted = { ...cur, round: cur.round + 1, completedToday: cur.completedToday + 1 };
-          cur = startPhase(counted, 'break', endMs, p, !p.autoBreak);
+          cur = stale ? idled(counted) : startPhase(counted, 'break', endMs, p, !p.autoBreak);
         } else {
           events.push({ type: 'break-ended', atMs: endMs, minutes, label: cur.label });
-          cur = p.autoWork ? startPhase(cur, 'work', endMs, p) : idled(cur);
+          cur = p.autoWork && !stale ? startPhase(cur, 'work', endMs, p) : idled(cur);
         }
       }
       return { state: cur, events };

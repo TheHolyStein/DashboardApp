@@ -43,25 +43,37 @@ describe('step', () => {
 
   it('with auto-start breaks off the break waits, paused at its full length', () => {
     const w = run(IDLE, 'start', 0, { ...P, autoBreak: false }).state;
-    const { state } = run(w, 'tick', 40 * MIN, { ...P, autoBreak: false });
+    const { state } = run(w, 'tick', 26 * MIN, { ...P, autoBreak: false });
     expect(state).toMatchObject({ phase: 'break', endsAt: null, pausedRemainingSec: 300, totalSec: 300 });
     expect(run(state, 'tick', 90 * MIN, { ...P, autoBreak: false }).events).toEqual([]);
   });
 
   it('break end goes idle, or starts work at the break end with auto-start work', () => {
     const w = run(IDLE, 'start', 0).state;
-    expect(run(w, 'tick', 31 * MIN).state.phase).toBe('idle');
+    const b = run(w, 'tick', 26 * MIN).state; // break 25..30
+    expect(run(b, 'tick', 31 * MIN).state.phase).toBe('idle');
     const auto = { ...P, autoWork: true };
-    const r = run(w, 'tick', 31 * MIN, auto);
+    const r = run(b, 'tick', 31 * MIN, auto);
     expect(r.state).toMatchObject({ phase: 'work', endsAt: at(55 * MIN).toISOString() });
-    expect(r.events.map((e) => e.type)).toEqual(['work-ended', 'break-ended']);
+    expect(r.events.map((e) => e.type)).toEqual(['break-ended']);
   });
 
-  it('a late tick catches up several phases from the previous end', () => {
+  it('a slightly late tick chains from the previous end, not from the tick', () => {
+    const auto = { ...P, autoWork: true };
     const w = run(IDLE, 'start', 0).state;
-    const r = run(w, 'tick', 100 * MIN, { ...P, autoWork: true });
-    expect(r.events.length).toBeGreaterThanOrEqual(3);
-    expect(r.state.endsAt).toBe(at(115 * MIN).toISOString()); // 25+5+25+5+25+5+25
+    const r = run(w, 'tick', 26 * MIN, auto);
+    expect(r.state).toMatchObject({ phase: 'break', endsAt: at(30 * MIN).toISOString() });
+  });
+
+  it('after an outage the missed phase is logged once, then the timer goes idle without chaining', () => {
+    const auto = { ...P, autoWork: true };
+    const w = step(IDLE, { type: 'start', label: 'X' }, at(0), auto).state;
+    const r = run(w, 'tick', 6 * 60 * MIN, auto);
+    expect(r.events).toEqual([{ type: 'work-ended', atMs: T0 + 25 * MIN, minutes: 25, label: 'X' }]);
+    expect(r.state).toMatchObject({ phase: 'idle', endsAt: null, round: 1, completedToday: 1 });
+    const b = run(run(w, 'tick', 26 * MIN, auto).state, 'tick', 6 * 60 * MIN, auto); // a missed break
+    expect(b.events.map((e) => e.type)).toEqual(['break-ended']);
+    expect(b.state.phase).toBe('idle');
   });
 
   it('skip is not a round: work skips to a short break, break to work, no events', () => {
@@ -73,8 +85,8 @@ describe('step', () => {
     expect(run(IDLE, 'skip', 0).state).toBe(IDLE);
   });
 
-  it('reset goes idle and keeps the counts', () => {
-    const w = run({ ...IDLE, round: 2, completedToday: 2 }, 'start', 0).state;
-    expect(run(w, 'reset', MIN).state).toMatchObject({ phase: 'idle', endsAt: null, round: 2, completedToday: 2, totalSec: 0 });
+  it('reset goes idle, keeps the counts and clears the label', () => {
+    const w = step({ ...IDLE, round: 2, completedToday: 2 }, { type: 'start', label: 'X' }, at(0), P).state;
+    expect(run(w, 'reset', MIN).state).toMatchObject({ phase: 'idle', endsAt: null, round: 2, completedToday: 2, totalSec: 0, label: null });
   });
 });

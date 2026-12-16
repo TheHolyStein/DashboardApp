@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { DashError, type HostServices, type UserId } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import manifest, { presetFields, soundPrefs, type Preset, type PresetList, type Snapshot, type SoundPrefs, type Stats } from '../manifest.js';
+import manifest, { presetFields, soundPrefs, type Mine, type Preset, type PresetList, type Snapshot, type SoundPrefs, type Stats } from '../manifest.js';
 import { IDLE, step, type Action, type PhaseEvent, type State } from './machine.js';
 import { computeStats, logSession, sessionsSince, statsSince } from './stats.js';
 import { localDay } from './time.js';
@@ -116,9 +116,7 @@ function createPomodoroServer() {
       totalSec: s.phase === 'idle' ? preset.workMin * 60 : s.totalSec,
       completedToday: s.completedToday,
       round: s.round,
-      label: s.label,
-      preset,
-      sound: cfg.sound,
+      goal: preset.goal,
     };
   };
 
@@ -311,6 +309,16 @@ function createPomodoroServer() {
           return transition(host, req.user.id, [{ type: 'tick' }, action], await context(host));
         }),
       );
+
+      // The caller's private details (label, preset name, sound): caller-scoped, never in a pushed snapshot.
+      r.get('/mine', { level: 'view' }, async (req) => {
+        const ctx = await context(host);
+        const cfg = await loadConfig(host, req.user.id);
+        const raw = await host.store.get<Stored>(STATE_PREFIX + req.user.id);
+        const state = normalise(raw, host.now(), zoneOf(ctx, req.user.id));
+        const body: Mine = { ...stamp(req.user.id), label: state.label, preset: activeOf(cfg), sound: cfg.sound };
+        return body;
+      });
 
       r.get('/presets', { level: 'view' }, async (req) => listOf(req.user.id, await loadConfig(host, req.user.id)));
 
