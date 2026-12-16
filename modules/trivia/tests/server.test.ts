@@ -3,6 +3,7 @@ import server from '../server/index.js';
 
 runServerContractSuite(server, {
   moduleDir: import.meta.dirname + '/..',
-  // happyHttp: (host) => host.respond('api.example.com', { data: { ... } }),
-  // viewWrites: ['POST /read'],   // non-GET routes at level view that only change the caller's own state
+  happyHttp: (host) => host.respond('opentdb.com', { data: { response_code: 0, results: [] } }),
+  // Answering writes only the caller's own row (one per day).
+  viewWrites: ['POST /answer'],
 });

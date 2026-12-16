@@ -1,30 +1,43 @@
 <script lang="ts">
   import type { TileProps } from '@dash/contract';
+  import type { Mine, Snapshot } from '../manifest.js';
+  import Question from './Question.svelte';
 
-  // The shell opens the detail view when the tile frame (or its title) is activated; no open button needed.
-  // Set `detail: false` in client/index.ts for a tile without a detail view.
-  let { data, updatedAt, stale, level, isOwner, t, locale, timeZone }: TileProps<{ value: number; label: string }> = $props();
+  let { data, api, size, t }: TileProps<Snapshot> = $props();
 
-  // Format with the user's saved locale and time zone from props; never the browser's or the server's default.
-  const number = $derived(new Intl.NumberFormat(locale));
-  const time = $derived(
-    updatedAt ? new Intl.DateTimeFormat(locale, { timeStyle: 'short', timeZone }).format(new Date(updatedAt)) : '',
-  );
+  // The caller's own state (answered? correct answer?) is fetched, never part of the shared snapshot.
+  let mine = $state.raw<Mine | undefined>(undefined);
+  $effect(() => {
+    // Reload when the day changes or anyone answers (this user's answer also arrives via onmine).
+    void data?.date;
+    void data?.answeredToday.length;
+    let live = true;
+    api.get<Mine>('/mine').then(
+      (m) => {
+        if (live) mine = m;
+      },
+      () => {
+        if (live) mine = undefined;
+      },
+    );
+    return () => {
+      live = false;
+    };
+  });
+  const mineToday = $derived(mine && data && mine.date === data.date ? mine : undefined);
 </script>
 
-<section class:stale>
+<section>
   <h3>{t('m.trivia.title', 'Trivia')}</h3>
   {#if data}
-    <p>{data.label}</p>
-    <!-- Formatted numbers, times and dates are data, not words: mark them with data-value instead of wrapping in t(). -->
-    <p><span data-value>{number.format(data.value)}</span></p>
-    {#if time}<p><span data-value>{time}</span></p>{/if}
+    <Question {data} mine={mineToday} {api} {t} compact={size.h < 2} onmine={(m) => (mine = m)} />
   {:else}
     <p>{t('m.trivia.loading', 'Loading')}</p>
   {/if}
-  <!-- The frame already shows a stale badge; do not re-implement it. Just do not invent progress from stale data. -->
-  <!-- User-written text (names, titles, notes) is exempt from t(): wrap it, e.g. <span data-user>{item.title}</span>. -->
-  {#if level === 'edit' && isOwner}
-    <button type="button" data-edit>{t('m.trivia.edit', 'Edit')}</button>
-  {/if}
 </section>
+
+<style>
+  section { height: 100%; overflow: auto; min-height: 0; color: var(--db-fg); font-family: var(--db-font-body); }
+  h3 { margin: 0 0 0.25rem; font-family: var(--db-font-heading); font-size: 1rem; }
+  p { margin: 0.15rem 0; }
+</style>

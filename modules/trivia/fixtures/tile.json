@@ -1,1 +1,13 @@
-{ "value": 42, "label": "Example" }
+{
+  "date": "2026-12-12",
+  "question": "What is the capital of Australia?",
+  "category": "Geography",
+  "difficulty": "easy",
+  "source": "bundled",
+  "choices": ["Perth", "Canberra", "Sydney", "Melbourne"],
+  "answeredToday": ["Dani"],
+  "scoreboard": [
+    { "name": "Dani", "correct30": 12, "streak": 4 },
+    { "name": "Alex", "correct30": 9, "streak": 0 }
+  ]
+}
