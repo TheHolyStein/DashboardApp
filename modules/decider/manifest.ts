@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { defineManifest } from '@dash/module-kit';
 
+const settingsSchema = z.object({
+  quickList: z.string().trim().max(60).default('').meta({ label: 'Tile button list (name; empty = first list)' }),
+});
+
 export type ResultKind = 'dice' | 'coin' | 'pick' | 'rotation';
 
 /** One outcome. Dice: `label` is the notation, `rolls`/`total`. Coin: `coin`. Pick/rotation: `label` is the list name, `text` the choice. */
@@ -45,6 +49,8 @@ export interface ListFull {
 
 export const HISTORY = 10;
 
+export type Settings = z.infer<typeof settingsSchema>;
+
 export default defineManifest({
   id: 'decider',
   name: 'Decider',
@@ -54,7 +60,7 @@ export default defineManifest({
   scope: 'shared',
   multiInstance: false,
   tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 2 }, max: { w: 6, h: 4 } },
-  settings: z.object({}),
+  settings: settingsSchema,
   config: z.object({}),
   levels: ['view', 'edit'],
   jobs: [],

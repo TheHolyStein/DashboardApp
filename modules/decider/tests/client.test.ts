@@ -31,7 +31,7 @@ async function settle(): Promise<void> {
     await tick();
   }
 }
-const common = { updatedAt: null, stale: false, settings: {}, instanceId: 'i1', size: { w: 3, h: 2 }, mode: 'day', t: identityT, locale: 'en', timeZone: 'UTC', isOwner: true, openDetail: () => undefined, close: () => undefined, params: {} };
+const common = { updatedAt: null, stale: false, settings: { quickList: '' }, instanceId: 'i1', size: { w: 3, h: 2 }, mode: 'day', t: identityT, locale: 'en', timeZone: 'UTC', isOwner: true, openDetail: () => undefined, close: () => undefined, params: {} };
 const api = (over: Record<string, unknown> = {}) =>
   ({ get: vi.fn(() => Promise.resolve([])), post: vi.fn(() => Promise.reject(new Error('x'))), put: vi.fn(), patch: vi.fn(), delete: vi.fn(), ...over }) as unknown as ModuleApi & Record<string, ReturnType<typeof vi.fn>>;
 
@@ -53,6 +53,13 @@ describe('Tile', () => {
     expect(root.querySelector('.big')?.textContent?.trim()).toBe('10');
     const labels = [...root.querySelectorAll('[data-edit] button')].map((b) => b.textContent?.trim());
     expect(labels).toEqual(['d6', 'Coin', 'Dinner']);
+  });
+
+  test('the tile button uses the list named in the setting, else the first list', () => {
+    const labels = (quickList: string) =>
+      [...show(client.Tile, { ...common, settings: { quickList }, data: fixture, level: 'edit', api: api() }).querySelectorAll('[data-edit] button')].map((b) => b.textContent?.trim());
+    expect(labels('bins')).toEqual(['d6', 'Coin', 'Bins']);
+    expect(labels('nope')).toEqual(['d6', 'Coin', 'Dinner']);
   });
 
   test('a viewer gets no buttons', () => {

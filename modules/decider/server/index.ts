@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { DashError } from '@dash/contract';
 import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
 import manifest, { HISTORY, type DecisionResult, type ListFull, type ResultKind, type Snapshot } from '../manifest.js';
-import { nextTurn, notationOf, parseDice, rollDice, type Rng } from './dice.js';
+import { carryUsed, nextTurn, notationOf, parseDice, rollDice, type Rng } from './dice.js';
 
 export const cryptoRng: Rng = { int: (min, maxExclusive) => randomInt(min, maxExclusive) };
 
@@ -191,7 +191,7 @@ export function createServer(rng: Rng = cryptoRng) {
         const row = listOf(req.params['id']);
         // The kind is fixed once created; a rotation keeps the turns of members that stay.
         if (req.body.kind !== row.kind) throw new DashError('invalid', 'The kind of a list cannot change');
-        const used = strings(row.used).filter((u) => req.body.items.includes(u));
+        const used = carryUsed(strings(row.items), req.body.items, strings(row.used));
         host.store.db.run('UPDATE m_decider_lists SET name = ?, items = ?, used = ? WHERE id = ?', [
           req.body.name, JSON.stringify(req.body.items), JSON.stringify(used), row.id,
         ]);

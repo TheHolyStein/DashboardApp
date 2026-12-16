@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextTurn, notationOf, parseDice, rollDice, type Rng } from '../server/dice.js';
+import { carryUsed, nextTurn, notationOf, parseDice, rollDice, type Rng } from '../server/dice.js';
 
 const seq = (...values: number[]): Rng => {
   let i = 0;
@@ -56,5 +56,17 @@ describe('nextTurn', () => {
   it('picks uniformly among those left and ignores departed members', () => {
     expect(nextTurn(members, ['A', 'Gone'], seq(1)).who).toBe('C');
     expect(nextTurn(members, ['A'], seq(0)).who).toBe('B');
+  });
+});
+
+describe('carryUsed', () => {
+  it('keeps staying names and carries a rename at the same position', () => {
+    expect(carryUsed(['A', 'B', 'C'], ['A', 'X', 'C'], ['B'])).toEqual(['X']);
+    expect(carryUsed(['A', 'B'], ['A', 'B'], ['A'])).toEqual(['A']);
+  });
+  it('does not carry when the count changes or the members are only reordered', () => {
+    expect(carryUsed(['A', 'B'], ['A', 'B', 'C'], ['B'])).toEqual(['B']);
+    expect(carryUsed(['A', 'B'], ['B', 'A'], ['A'])).toEqual(['A']);
+    expect(carryUsed(['A', 'B'], ['C'], ['A'])).toEqual([]);
   });
 });

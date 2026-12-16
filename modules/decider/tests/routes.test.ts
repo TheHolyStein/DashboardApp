@@ -83,6 +83,16 @@ describe('lists', () => {
     expect(((await router.call('GET', '/lists', { level: 'view' })).body as ListFull[])[0]?.used).toEqual([next.text]);
   });
 
+  it('renaming a member who had a turn keeps the turn', async () => {
+    const { router } = await setup([0]);
+    const l = await make(router, 'rotation', 'Bins', ['Ann', 'Ben', 'Cy']);
+    await router.call('POST', `/lists/${l.id}/pick`, edit); // Ann
+    const put = await router.call('PUT', `/lists/${l.id}`, { ...edit, body: { kind: 'rotation', name: 'Bins', items: ['Anna', 'Ben', 'Cy'] } });
+    expect((put.body as ListFull).used).toEqual(['Anna']);
+    const next = (await router.call('POST', `/lists/${l.id}/pick`, edit)).body as DecisionResult;
+    expect(next.text).not.toBe('Anna');
+  });
+
   it('editing a rotation keeps the turns of members that stay', async () => {
     const { router } = await setup([0]);
     const l = await make(router, 'rotation', 'Bins', ['Ann', 'Ben']);

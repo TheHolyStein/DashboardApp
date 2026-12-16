@@ -2,18 +2,20 @@
   import { untrack } from 'svelte';
   import type { TileProps } from '@dash/contract';
   import { Button, Empty, InlineError, serial } from '@dash/ui';
-  import type { DecisionResult, Snapshot } from '../manifest.js';
+  import type { DecisionResult, Settings, Snapshot } from '../manifest.js';
   import ResultView from './ResultView.svelte';
   import { newest } from './results.js';
 
-  let { data, stale, level, isOwner, t, api, locale, timeZone }: TileProps<Snapshot> = $props();
+  let { data, stale, level, isOwner, t, api, locale, timeZone, settings }: TileProps<Snapshot, Settings> = $props();
 
   const canEdit = $derived(level === 'edit' && isOwner);
   // The answer to my own click shows at once; the pushed snapshot (same result) follows. The fresher one is shown.
   let mine = $state.raw<DecisionResult | undefined>(undefined);
   let failed = $state(false);
   const shown = $derived(newest(data?.results[0], mine));
-  const firstPick = $derived(data?.lists.find((l) => l.kind === 'pick'));
+  const wanted = $derived((settings?.quickList ?? '').trim().toLowerCase());
+  // The chosen list by name; without a (matching) choice the first list of any kind.
+  const quick = $derived((wanted === '' ? undefined : data?.lists.find((l) => l.name.toLowerCase() === wanted)) ?? data?.lists[0]);
 
   const act = serial(async (path: string, body?: object): Promise<void> => {
     failed = false;
@@ -39,8 +41,8 @@
     <div class="quick" data-edit>
       <Button size="sm" onclick={() => void act('/roll', { notation: 'd6' })}>{t('m.decider.d6', 'd6')}</Button>
       <Button size="sm" onclick={() => void act('/coin')}>{t('m.decider.coin', 'Coin')}</Button>
-      {#if firstPick}
-        <Button size="sm" onclick={() => void act(`/lists/${firstPick.id}/pick`)}><span data-user>{firstPick.name}</span></Button>
+      {#if quick}
+        <Button size="sm" onclick={() => void act(`/lists/${quick.id}/pick`)}><span data-user>{quick.name}</span></Button>
       {/if}
     </div>
     {#if failed}<InlineError message={t('m.decider.failed', 'Could not decide. Try again.')} />{/if}

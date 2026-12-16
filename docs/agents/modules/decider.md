@@ -1,6 +1,6 @@
 # Decider (`decider`)
 
-Shared decision tools: dice, coin, pick lists, fair rotations. Server-side RNG; the last 10 results live in one module-wide snapshot. Scope `shared`, version 0.1.0, no settings, no jobs, no bus/queries.
+Shared decision tools: dice, coin, pick lists, fair rotations. Server-side RNG; the last 10 results live in one module-wide snapshot. Scope `shared`, version 0.1.0, setting `quickList` (list name for the tile button; empty/unknown = first list of any kind), no jobs, no bus/queries.
 
 ## Files
 
@@ -11,7 +11,7 @@ Shared decision tools: dice, coin, pick lists, fair rotations. Server-side RNG; 
 | `server/index.ts` | `createServer(rng = cryptoRng)` (default export = real RNG), migration 1, routes |
 | `client/ResultView.svelte` | big result + meta (who, when); 500 ms CSS animation only under `prefers-reduced-motion: no-preference` |
 | `client/results.ts` | `newest(a, b)`, `breakdown(rolls, modifier)` |
-| `client/Tile.svelte`, `Detail.svelte` | tile quick buttons; detail tools, list editor, history |
+| `client/Tile.svelte`, `Detail.svelte` | tile quick buttons (d6, coin, `quickList` list); detail tools, list editor, history |
 | `fixtures/tile.json` | sample `Snapshot` |
 | `tests/{dice,routes,client,server}.test.ts` | pure logic, routes with injected RNG, components, contract suite |
 
@@ -35,6 +35,7 @@ DB: `m_decider_lists (id, kind, name, items JSON, used JSON, created_at)`, `m_de
 
 ## Invariants / gotchas
 
+- `carryUsed`: on PUT, staying names keep their turn; with an unchanged member count a renamed member inherits the turn at its position (not for reorders or count changes).
 - `nextTurn`: uniform among members not in `used`; an empty pool starts a new cycle (the reset happens on the next turn, so after the last member `remaining` is 0). `used` is filtered to current members on edit.
 - Rolls and picks are `edit` because they change shared state; the client shows controls only at `level === 'edit' && isOwner` (the client suite demands `isOwner`).
 - Randomness only through `Rng`; tests inject a sequence (values are clamped into range, so a value is the roll itself).

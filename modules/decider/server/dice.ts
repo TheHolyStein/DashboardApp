@@ -43,3 +43,15 @@ export function nextTurn(members: string[], used: string[], rng: Rng): { who: st
   had.add(who);
   return { who, used: [...had], remaining: members.length - had.size };
 }
+
+/** Turns after a list edit: names that stay keep theirs; with an unchanged count, a renamed member inherits the turn of its position. */
+export function carryUsed(oldItems: string[], newItems: string[], used: string[]): string[] {
+  const out = new Set(used.filter((u) => newItems.includes(u)));
+  if (oldItems.length === newItems.length) {
+    oldItems.forEach((old, i) => {
+      const next = newItems[i] as string;
+      if (used.includes(old) && !newItems.includes(old) && !oldItems.includes(next)) out.add(next);
+    });
+  }
+  return [...out];
+}
