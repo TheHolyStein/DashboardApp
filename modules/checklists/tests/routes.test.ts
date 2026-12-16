@@ -105,4 +105,35 @@ describe('runs', () => {
     await call('POST', '/templates', { name: 'T' });
     expect(host.pushed.every((p) => p.instanceId === null)).toBe(true);
   });
+
+  it('two concurrent ticks both survive', async () => {
+    const { call } = await setup();
+    const t = snapOf(await call('POST', '/templates', { name: 'T', items })).templates[0]!;
+    const run = snapOf(await call('POST', `/templates/${t.id}/start`)).runs[0]!;
+    await Promise.all([
+      call('POST', `/runs/${run.id}/tick`, { itemId: run.items[1]!.id, done: true }, 'u1'),
+      call('POST', `/runs/${run.id}/tick`, { itemId: run.items[2]!.id, done: true }, 'u2'),
+    ]);
+    const after = snapOf(await call('GET', '/state')).runs[0]!;
+    expect(after.items.filter((i) => i.doneAt)).toHaveLength(2);
+  });
+
+  it('reset unticks everything', async () => {
+    const { call } = await setup();
+    const t = snapOf(await call('POST', '/templates', { name: 'T', items })).templates[0]!;
+    const run = snapOf(await call('POST', `/templates/${t.id}/start`)).runs[0]!;
+    await call('POST', `/runs/${run.id}/tick`, { itemId: run.items[1]!.id, done: true });
+    const s = snapOf(await call('POST', `/runs/${run.id}/reset`));
+    expect(s.runs[0]!.items.every((i) => i.doneAt === null)).toBe(true);
+    expect((await call('POST', '/runs/nope/reset')).status).toBe(404);
+  });
+
+  it('caps active runs and templates with 422', async () => {
+    const { call } = await setup();
+    const t = snapOf(await call('POST', '/templates', { name: 'T', items })).templates[0]!;
+    for (let i = 0; i < 20; i++) await call('POST', `/templates/${t.id}/start`);
+    expect((await call('POST', `/templates/${t.id}/start`)).status).toBe(422);
+    for (let i = 1; i < 100; i++) await call('POST', '/templates', { name: `T${i}` });
+    expect((await call('POST', '/templates', { name: 'one more' })).status).toBe(422);
+  });
 });

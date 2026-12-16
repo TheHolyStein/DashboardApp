@@ -43,3 +43,5 @@ export interface Snapshot {
 }
 
 export const HISTORY_LIMIT = 20;
+export const MAX_RUNS = 20;
+export const MAX_TEMPLATES = 100;

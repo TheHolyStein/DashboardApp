@@ -3,7 +3,7 @@ import { DashError } from '@dash/contract';
 import { createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
 import manifest from '../manifest.js';
 import { durationSec, moveBy, progress, snapshotItems } from './logic.js';
-import { HISTORY_LIMIT, type HistoryDto, type RunDto, type RunItem, type Snapshot, type TemplateDto, type TemplateItem } from './types.js';
+import { HISTORY_LIMIT, MAX_RUNS, MAX_TEMPLATES, type HistoryDto, type RunDto, type RunItem, type Snapshot, type TemplateDto, type TemplateItem } from './types.js';
 
 const ItemIn = z.object({
   id: z.string().min(1).max(64).optional(),
@@ -128,6 +128,8 @@ function createServer() {
       r.get('/state', { level: 'view' }, () => snapshot());
 
       r.post('/templates', { level: 'edit', body: TemplateBody }, (req) => {
+        if ((host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_checklists_templates')?.n ?? 0) >= MAX_TEMPLATES)
+          throw new DashError('invalid', `At most ${MAX_TEMPLATES} templates are allowed`);
         const id = newId(host.now());
         host.store.db.run(
           `INSERT INTO m_checklists_templates (id, name, icon, position, items, created_at)
@@ -166,16 +168,20 @@ function createServer() {
       });
 
       r.post('/templates/:id/start', { level: 'edit' }, async (req) => {
+        const starter = await nameOf(req.user.id, req.user.name); // await first, then read and write synchronously
         const row = templateRow(req.params['id']);
+        if ((host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_checklists_runs WHERE finished_at IS NULL')?.n ?? 0) >= MAX_RUNS)
+          throw new DashError('invalid', `At most ${MAX_RUNS} checklists can run at once`);
         const items = snapshotItems(parseItems<TemplateItem>(row.items));
         const id = newId(host.now());
         host.store.db.run(
           'INSERT INTO m_checklists_runs (id, template_id, name, started_at, started_by, items, finished_at) VALUES (?, ?, ?, ?, ?, ?, NULL)',
-          [id, row.id, row.name, host.now().toISOString(), await nameOf(req.user.id, req.user.name), JSON.stringify(items)],
+          [id, row.id, row.name, host.now().toISOString(), starter, JSON.stringify(items)],
         );
         return publish();
       });
       r.post('/runs/:id/tick', { level: 'edit', body: TickBody }, async (req) => {
+        const who = await nameOf(req.user.id, req.user.name); // await first, then read-modify-write without yielding
         const row = activeRun(req.params['id']);
         const items = parseItems<RunItem>(row.items);
         const item = items.find((i) => i.id === req.body.itemId && !i.section);
@@ -183,12 +189,18 @@ function createServer() {
         if (req.body.done) {
           if (!item.doneAt) {
             item.doneAt = host.now().toISOString();
-            item.doneBy = await nameOf(req.user.id, req.user.name);
+            item.doneBy = who;
           }
         } else {
           item.doneAt = null;
           item.doneBy = null;
         }
+        host.store.db.run('UPDATE m_checklists_runs SET items = ? WHERE id = ?', [JSON.stringify(items), row.id]);
+        return publish();
+      });
+      r.post('/runs/:id/reset', { level: 'edit' }, (req) => {
+        const row = activeRun(req.params['id']);
+        const items = parseItems<RunItem>(row.items).map((i) => ({ ...i, doneBy: null, doneAt: null }));
         host.store.db.run('UPDATE m_checklists_runs SET items = ? WHERE id = ?', [JSON.stringify(items), row.id]);
         return publish();
       });

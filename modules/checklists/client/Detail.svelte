@@ -3,6 +3,7 @@
   import { Button, ChecklistRow, ConfirmButton, Empty, Field, InlineError, formatDateTime } from '@dash/ui';
   import type { Snapshot, TemplateItem } from '../server/types.js';
   import { moveBy, progress } from '../server/logic.js';
+  import { MAX_RUNS, MAX_TEMPLATES } from '../server/types.js';
   import { exampleTemplates } from './examples.js';
 
   let { data, level, isOwner, t, api, locale, timeZone, close }: DetailProps<Snapshot> = $props();
@@ -45,6 +46,7 @@
 
   const startRun = (id: string) => call(() => api.post(`/templates/${id}/start`));
   const tick = (runId: string, itemId: string, done: boolean) => call(() => api.post(`/runs/${runId}/tick`, { itemId, done }));
+  const reset = (runId: string) => call(() => api.post(`/runs/${runId}/reset`));
   const finish = (runId: string) => call(() => api.post(`/runs/${runId}/finish`));
   const abandon = (runId: string) => call(async () => { await api.delete(`/runs/${runId}`); return null; });
   const removeTemplate = (id: string) => call(async () => { await api.delete(`/templates/${id}`); return null; });
@@ -112,6 +114,7 @@
       {#if canEdit}
         <div class="actions" data-edit>
           <Button onclick={() => void finish(run.id)} disabled={busy}>{t('m.checklists.finish', 'Finish')}</Button>
+          <ConfirmButton variant="ghost" label={t('m.checklists.reset', 'Reset')} confirmLabel={t('m.checklists.resetSure', 'Untick all?')} onconfirm={() => void reset(run.id)} />
           <ConfirmButton label={t('m.checklists.abandon', 'Abandon')} confirmLabel={t('m.checklists.abandonSure', 'Really abandon?')} onconfirm={() => void abandon(run.id)} />
         </div>
       {/if}
@@ -134,7 +137,7 @@
         <span class="tname" data-user>{tpl.name}</span>
         {#if canEdit}
           <span class="actions" data-edit>
-            <Button size="sm" onclick={() => void startRun(tpl.id)} disabled={busy}>{t('m.checklists.start', 'Start')}</Button>
+            <Button size="sm" onclick={() => void startRun(tpl.id)} disabled={busy || snap.runs.length >= MAX_RUNS}>{t('m.checklists.start', 'Start')}</Button>
             <Button size="sm" variant="ghost" onclick={() => edit(tpl.id)}>{t('m.checklists.editTemplate', 'Edit')}</Button>
             <Button size="sm" variant="ghost" disabled={i === 0 || busy} aria-label={t('m.checklists.up', 'Move up')} onclick={() => void moveTemplate(tpl.id, 'up')}>↑</Button>
             <Button size="sm" variant="ghost" disabled={i === snap.templates.length - 1 || busy} aria-label={t('m.checklists.down', 'Move down')} onclick={() => void moveTemplate(tpl.id, 'down')}>↓</Button>
@@ -144,8 +147,17 @@
       </li>
     {/each}
   </ul>
+  {#if canEdit && snap.runs.length >= MAX_RUNS}
+    <p class="muted" data-edit>{t('m.checklists.runLimit', 'Too many checklists are running. Finish or abandon one first.')}</p>
+  {/if}
   {#if canEdit && !draft}
-    <div data-edit><Button onclick={() => edit(null)}>{t('m.checklists.newTemplate', 'New template')}</Button></div>
+    <div data-edit>
+      {#if snap.templates.length >= MAX_TEMPLATES}
+        <p class="muted">{t('m.checklists.templateLimit', 'Template limit reached. Delete one to add another.')}</p>
+      {:else}
+        <Button onclick={() => edit(null)}>{t('m.checklists.newTemplate', 'New template')}</Button>
+      {/if}
+    </div>
   {/if}
 
   {#if canEdit && draft}
