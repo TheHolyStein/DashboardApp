@@ -1,12 +1,12 @@
 <script lang="ts">
-  // Timetrack detail: running timer, projects with today/week totals, 14-day stacked chart, entries, CSV export.
+  // Timetrack detail: running timer, projects with today/week totals, 14-day chart of total hours and per-project totals, entries, CSV export.
   // Every control carries data-edit and is rendered only for the owner at level edit.
   import { onMount, untrack } from 'svelte';
   import { Button, Chart, ConfirmButton, Empty, InlineError, formatDateTime, serial } from '@dash/ui';
   import type { DetailProps } from '@dash/contract';
   import { COLORS, type Color, type Entry, type Overview, type Snapshot } from '../manifest.js';
   import EntryForm, { type Values } from './EntryForm.svelte';
-  import { stackSeries } from './chart.js';
+  import { projectTotals, totalPoints } from './chart.js';
   import { useClock } from './clock.svelte.js';
   import { EMPTY_SNAPSHOT, accept, elapsedMs, hm, hms, swatch, todayMs } from './format.js';
 
@@ -82,7 +82,8 @@
   );
   const growing = (id: string): number => (held.running?.projectId === id ? extra : 0);
 
-  const series = $derived(overview ? stackSeries(overview.days, names, t('m.timetrack.other', 'Other')) : []);
+  const points = $derived(overview ? totalPoints(overview.days) : []);
+  const perProject = $derived(overview ? projectTotals(overview.days) : []);
 
   let newName = $state('');
   let newColor = $state<Color>('accent');
@@ -221,7 +222,19 @@
 
     <h3>{t('m.timetrack.last14', 'Hours per day, last 14 days')}</h3>
     {#if overview}
-      <Chart kind="bar" series={series} unit=" h" height={140} {locale} {timeZone} ariaLabel={t('m.timetrack.chart', 'Hours per project and day, last 14 days')} />
+      <Chart kind="bar" series={[{ label: t('m.timetrack.totalHours', 'Total hours'), points }]} unit=" h" height={140} {locale} {timeZone} ariaLabel={t('m.timetrack.chart', 'Total hours per day, last 14 days')} />
+      {#if perProject.length > 0}
+        <h3>{t('m.timetrack.perProject', 'Per project, last 14 days')}</h3>
+        <ul class="per-project">
+          {#each perProject as row (row.id)}
+            <li>
+              <span class="dot" style:background={swatch(colors.get(row.id) ?? 'muted')}></span>
+              <span class="name" data-user>{names.get(row.id) ?? ''}</span>
+              <span data-value>{hm(row.ms)}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
     {/if}
 
     <h3>{t('m.timetrack.entries', 'Entries')}</h3>

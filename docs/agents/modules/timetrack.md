@@ -15,7 +15,7 @@ Per-user time tracker: projects, one running timer per user, manual entries, day
 | `client/Detail.svelte` | projects CRUD, timer controls, chart, entries, CSV link |
 | `client/EntryForm.svelte` | add/edit entry form (wall times) |
 | `client/format.ts` | `accept`, `hms`, `hm`, `elapsedMs`, `todayMs`, `quickProject`, `EMPTY_SNAPSHOT` |
-| `client/chart.ts` | `stackSeries`: overlapping cumulative bars = stacked bars |
+| `client/chart.ts` | `totalPoints` (daily total hours), `projectTotals` (per project over 14 days) |
 | `client/clock.svelte.ts` | 1 s `now` only while a timer runs |
 | `tests/{routes,time,client,server}.test.ts`, `fixtures/tile.json` | tests, snapshot fixture |
 
@@ -38,7 +38,7 @@ Per-user time tracker: projects, one running timer per user, manual entries, day
 
 - Every query filters by `req.user.id`; ids from params are re-checked against the owner (404 otherwise).
 - Totals split by local day via `splitByDay`; week = ISO week (Monday) in the user's zone; unknown zone falls back to UTC.
-- Chart: `Chart` has no stacking; `stackSeries` overlays cumulative series (largest first, max 6, rest in "Other"), so the tooltip shows cumulative hours.
+- Chart: one series of true total hours per day (`Chart` cannot stack, so per-project values are a text list with swatches, not chart series).
 - Shared pages: instance snapshots carry the owner's project names and running state (same model as `focus`); Tile/Detail show no controls and make no caller-scoped calls when `!isOwner`.
 - CSV: BOM + CRLF; cells starting `= + - @ TAB CR` get a leading `'`.
 - i18n keys `m.timetrack.*` (literal keys, colours in an explicit map).

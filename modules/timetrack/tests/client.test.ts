@@ -7,7 +7,7 @@ import { identityT } from '@dash/ui';
 import client from '../client/index.js';
 import Tile from '../client/Tile.svelte';
 import Detail from '../client/Detail.svelte';
-import { stackSeries } from '../client/chart.js';
+import { projectTotals, totalPoints } from '../client/chart.js';
 import { accept, hm, hms, todayMs } from '../client/format.js';
 import type { Overview, Snapshot } from '../manifest.js';
 
@@ -73,11 +73,13 @@ describe('helpers', () => {
     expect(accept(held, snap(4))).toBe(held);
     expect(accept(held, { ...snap(1), epoch: 'f' }).epoch).toBe('f');
   });
-  it('stackSeries overlays cumulative hours, largest first', () => {
-    const s = stackSeries([{ date: '2026-01-01', ms: { a: 3_600_000, b: 7_200_000 } }], new Map([['a', 'A'], ['b', 'B']]), 'Other');
-    expect(s.map((x) => x.label)).toEqual(['B', 'A']);
-    expect(s[0]?.points[0]?.[1]).toBe(3);
-    expect(s[1]?.points[0]?.[1]).toBe(1);
+  it('chart points are true daily totals and project totals are per project', () => {
+    const days = [
+      { date: '2026-01-01', ms: { a: 3_600_000, b: 7_200_000 } },
+      { date: '2026-01-02', ms: { a: 1_800_000 } },
+    ];
+    expect(totalPoints(days).map((p) => p[1])).toEqual([3, 0.5]);
+    expect(projectTotals(days)).toEqual([{ id: 'b', ms: 7_200_000 }, { id: 'a', ms: 5_400_000 }]);
   });
 });
 
@@ -119,6 +121,12 @@ describe('Detail', () => {
     await vi.waitFor(() => expect(stub.get).toHaveBeenCalledWith('/overview'));
     await fireEvent.click(screen.getAllByRole('button', { name: 'Stop' })[0] as HTMLElement);
     expect(stub.post).toHaveBeenCalledWith('/timer/stop');
+  });
+  it('lists per-project totals for the 14 days', async () => {
+    render(Detail, { props: detailProps() });
+    await vi.waitFor(() => expect(document.querySelector('.per-project li')).toBeTruthy());
+    expect(document.querySelector('.per-project')?.textContent).toContain('2:00');
+    expect(document.querySelector('.per-project [data-user]')?.textContent).toBe('Alpha');
   });
   it('deleting an entry needs the confirm step', async () => {
     const stub = stubApi();
