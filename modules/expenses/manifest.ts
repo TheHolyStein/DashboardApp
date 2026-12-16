@@ -1,29 +1,46 @@
 import { z } from 'zod';
 import { defineManifest } from '@dash/module-kit';
 
+/** Admin config: the one currency of the household (ISO 4217 code, two decimals assumed). */
+export const config = z.object({
+  currency: z
+    .string()
+    .trim()
+    .regex(/^[A-Z]{3}$/, 'three capital letters, e.g. EUR')
+    .default('EUR')
+    .meta({ label: 'Currency', help: 'ISO code of the single household currency, e.g. EUR' }),
+});
+export type Config = z.infer<typeof config>;
+
+export interface BalanceRow {
+  userId: string;
+  name: string;
+  /** Integer cents: positive = is owed money, negative = owes money. */
+  cents: number;
+}
+
+/** What the tile needs (household-wide: no private data, every member sees the same balances). */
+export interface Snapshot {
+  currency: string;
+  balances: BalanceRow[];
+  last: { description: string; amount: number; payerName: string; date: string } | null;
+  count: number;
+}
+
 export default defineManifest({
   id: 'expenses',
   name: 'Expenses',
-  description: 'TODO: one sentence about what Expenses shows.',
+  description: 'Shared household expenses: who paid what, who owes whom, and the fewest payments to settle up.',
   version: '0.1.0',
   icon: 'note',
   scope: 'shared',
   multiInstance: false,
   tile: { default: { w: 3, h: 2 }, min: { w: 2, h: 1 }, max: { w: 6, h: 4 } },
-  // Per-instance settings (edited in the tile's settings pane). Secrets: manifest `secrets: [{ name, label }]` + host.secrets, never here.
-  // settings: z.object({ city: z.string().trim().min(1).max(80).default('Berlin') }),
   settings: z.object({}),
-  config: z.object({}),
+  config,
   levels: ['view', 'edit'],
-  // Jobs (`name` must match a key of `jobs:` in server/index.ts):
-  // jobs: [{ name: 'refresh', intervalSec: 900, mode: 'always', per: 'module', timeoutSec: 30 }],
   jobs: [],
   publishes: [],
   subscribes: [],
   outbound: [],
-  // Full page at ?p=<id> (needs `page` in client/index.ts too):
-  // page: { order: 50, title: 'Expenses', icon: 'note' },
-  // Cross-module data (never import another module): `provides`/`queries` name entries of the query catalog
-  // (packages/contract/src/queries.ts); answer them in server `answer`, ask them with host.query.
-  // provides: ['dated.items'], queries: ['shopping.needs'],
 });
