@@ -17,16 +17,27 @@ async function setup() {
 }
 
 describe('state and actions', () => {
-  it('creates a default pet and pushes it on setup', async () => {
-    const { host, router } = await setup();
+  it('does not push in setup; the first job run pushes the snapshot once', async () => {
+    const { host } = await setup();
+    expect(host.pushed).toHaveLength(0);
+    const run = () => server.jobs!['hungry']!({ host, instance: null, signal: new AbortController().signal });
+    await run();
+    expect(host.pushed[0]?.instanceId).toBeNull();
+    const n = host.pushed.length;
+    await run();
+    expect(host.pushed).toHaveLength(n);
+  });
+
+  it('creates a default pet', async () => {
+    const { router } = await setup();
     const res = await router.call('GET', '/state', { level: 'view' });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ name: 'Pip', species: 'blob', xp: 0, stats: { hunger: 80 } });
-    expect(host.pushed[0]?.instanceId).toBeNull();
   });
 
   it('feed raises fullness, gives xp, logs who and starts a cooldown', async () => {
     const { host, router } = await setup();
+    await router.call('GET', '/state', { level: 'view' }); // creates the pet
     host.advance(10 * 60 * MIN); // 10 h: fullness 80 -> 40
     const res = await router.call('POST', '/action', { level: 'edit', body: { type: 'feed' }, user: { name: 'Dani' } });
     expect(res.status).toBe(200);

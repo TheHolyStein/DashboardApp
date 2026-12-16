@@ -58,6 +58,7 @@ function createServer() {
   };
 
   // All read-modify-write of the pet runs one after another, or concurrent events would lose updates.
+  let started = false;
   let chain: Promise<unknown> = Promise.resolve();
   const exclusive = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = chain.then(fn, fn);
@@ -176,11 +177,9 @@ function createServer() {
       CREATE INDEX m_pet_log_at ON m_pet_log (at);`,
       },
     ],
-    async setup(host) {
+    setup(host) {
       pusher = createSnapshotPusher(host);
-      await exclusive(async () => {
-        await pushAll(host, snapshotOf(host, await load(host)));
-      });
+      // No push here: the snapshot stream connects only after every module's setup. The first job run pushes.
     },
     onInstanceChange: (kind, instance, host) =>
       exclusive(async () => {
@@ -192,10 +191,14 @@ function createServer() {
         p.push(instance.id, snapshotOf(host, await load(host)));
       }),
     jobs: {
-      // Stats are computed from timestamps; this job only notifies the household once per UTC day when the pet is very hungry.
+      // Stats are computed from timestamps; the first run pushes the snapshot, later runs only notify the household once per UTC day when the pet is very hungry.
       hungry: ({ host }) =>
         exclusive(async () => {
           const s = await load(host);
+          if (!started) {
+            started = true;
+            await pushAll(host, snapshotOf(host, s));
+          }
           const now = host.now();
           const hunger = decay(s.stats, now.getTime() - Date.parse(s.at)).hunger;
           const day = now.toISOString().slice(0, 10);

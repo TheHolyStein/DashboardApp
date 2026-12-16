@@ -22,7 +22,7 @@ Shared household pet. Module id `pet`, version 0.1.0, scope `shared`, `multiInst
 - Snapshot (pushed to `null` and every instance): `{ name, species, bornAt, stats{hunger,happiness,energy}, at, xp, cooldowns{feed,play,rest: ISO|null}, log[{id,at,kind,who|null}] }`. `stats` are the values at `at`; clients apply `decay` for the elapsed time.
 - Routes: `GET /state` (view, settled snapshot), `POST /action` (edit, `{type: feed|play|rest}`, 409 during cooldown), `PATCH /pet` (edit, `{name?, species?}`, at least one).
 - Subscribes: `timer.finished`, `todo.changed` (only `done`), `focus.phase` (only `work`). Publishes none.
-- Job `hungry` every 900 s: notify (warn, `m.pet.notify.hungry`) once per UTC day when fullness < 20.
+- Job `hungry` every 60 s: first run pushes the snapshot (setup must not push: the stream connects after all setups); then notify (warn, `m.pet.notify.hungry`) once per UTC day when fullness < 20.
 - DB: `m_pet_log (id, at, kind, who)`, trimmed to the last 20. Store key `pet` holds the state (name, species, bornAt, stats, at, xp, cooldowns, notifiedDay).
 
 ## Reward limits

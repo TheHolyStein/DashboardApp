@@ -7,5 +7,5 @@ One shared virtual pet per household (cat, dog or blob; original code-drawn art)
 - Anti-farming: each to-do rewards once per day; timers and focus rounds at most once per 5 minutes.
 - XP and levels (50, 150, 300, ... XP), a mood (happy, content, hungry, tired, sad) that changes the face, and a log of the last 20 happenings.
 - Detail: stats, log, rename and species (edit).
-- A job every 15 minutes notifies the household once per day when fullness is below 20.
+- A job checks every minute and notifies the household once per day when fullness is below 20.
 - No settings.

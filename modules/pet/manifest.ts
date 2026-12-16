@@ -31,7 +31,7 @@ export default defineManifest({
   settings: z.object({}),
   config: z.object({}),
   levels: ['view', 'edit'],
-  jobs: [{ name: 'hungry', intervalSec: 900, mode: 'always', per: 'module', timeoutSec: 30 }],
+  jobs: [{ name: 'hungry', intervalSec: 60, mode: 'always', per: 'module', timeoutSec: 30 }],
   publishes: [],
   subscribes: ['timer.finished', 'todo.changed', 'focus.phase'],
   outbound: [],
