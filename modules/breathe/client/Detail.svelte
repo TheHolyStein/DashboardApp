@@ -4,11 +4,11 @@
   import { onMount, untrack } from 'svelte';
   import { Button, Empty, InlineError, formatDateTime, serial } from '@dash/ui';
   import type { DetailProps } from '@dash/contract';
-  import type { History, PatternId, Settings, Snapshot } from '../manifest.js';
+  import type { History, PatternId, Settings, Snapshot, Stats } from '../manifest.js';
   import { mmss, stepAt, timingOf } from './breathing.js';
   import { useClock } from './clock.svelte.js';
 
-  let { data, settings, isOwner, api, t, locale, timeZone, close }: DetailProps<Snapshot, Settings> = $props();
+  let { settings, isOwner, api, t, locale, timeZone, close }: DetailProps<Snapshot, Settings> = $props();
 
   let pattern = $state<PatternId>(untrack(() => settings.pattern));
   let minutes = $state(untrack(() => settings.minutes));
@@ -16,7 +16,7 @@
   let failed = $state(false);
   let loadFailed = $state(false);
   let history = $state.raw<History | undefined>(undefined);
-  let fresh = $state.raw<Snapshot | undefined>(undefined);
+  let fresh = $state.raw<Stats | undefined>(undefined);
 
   const running = $derived(startedAt !== null);
   const clock = useClock(() => running);
@@ -25,15 +25,7 @@
   const elapsed = $derived(startedAt === null ? 0 : Math.max(0, (clock.now.getTime() - startedAt) / 1000));
   const step = $derived(stepAt(timing, elapsed));
   const left = $derived(Math.max(0, total - elapsed));
-  const stats = $derived(fresh ?? history?.stats ?? data);
-
-  // A pushed snapshot is newer than a held answer.
-  $effect.pre(() => {
-    void data;
-    untrack(() => {
-      fresh = undefined;
-    });
-  });
+  const stats = $derived(fresh ?? history?.stats);
 
   const patternLabels = $derived({
     box: t('m.breathe.pattern.box', 'Box 4-4-4-4'),
@@ -63,7 +55,7 @@
   const record = serial(async (seconds: number, used: PatternId): Promise<void> => {
     failed = false;
     try {
-      fresh = await api.post<Snapshot>('/sessions', { pattern: used, seconds });
+      fresh = await api.post<Stats>('/sessions', { pattern: used, seconds });
       await loadHistory();
     } catch {
       failed = true;

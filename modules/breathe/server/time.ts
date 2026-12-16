@@ -59,9 +59,9 @@ export function streakOf(days: ReadonlySet<string>, today: string): number {
 /** Slot index of `minutes` inside the reminder window, or null outside it / on a weekend. */
 export function reminderSlot(
   local: Local,
-  s: { reminderEveryMin: number; reminderStartHour: number; reminderEndHour: number },
+  s: { reminderEveryMin: number; reminderStartHour: number; reminderEndHour: number; reminderWeekdaysOnly: boolean },
 ): { index: number; offsetMin: number } | null {
-  if (local.weekday > 5) return null;
+  if (s.reminderWeekdaysOnly && local.weekday > 5) return null;
   const start = s.reminderStartHour * 60;
   const end = s.reminderEndHour * 60;
   if (local.minutes < start || local.minutes >= end) return null;

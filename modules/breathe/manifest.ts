@@ -15,21 +15,37 @@ export const settings = z.object({
   reminder: z.boolean().default(false).meta({ label: 'Remind me to take a break' }),
   reminderEveryMin: z.number().int().min(15).max(240).default(60).meta({ label: 'Reminder every (minutes)' }),
   reminderStartHour: z.number().int().min(0).max(23).default(9).meta({ label: 'Reminder from hour' }),
-  reminderEndHour: z.number().int().min(1).max(24).default(17).meta({ label: 'Reminder until hour' }),
+  reminderEndHour: z
+    .number()
+    .int()
+    .min(1)
+    .max(24)
+    .default(17)
+    .meta({ label: 'Reminder until hour', help: 'Must be later than the start hour.' }),
+  reminderWeekdaysOnly: z.boolean().default(true).meta({ label: 'Reminders on weekdays only' }),
+}).refine((s) => s.reminderEndHour > s.reminderStartHour, {
+  path: ['reminderEndHour'],
+  message: 'The end hour must be later than the start hour',
 });
 export type Settings = z.infer<typeof settings>;
 
-/** What the server pushes to each placed instance of the owner. */
+/**
+ * What the server pushes to each placed instance of the owner. Viewers of a shared page receive it, so it holds nothing
+ * private: `suggest` is household-wide, `version` is an opaque counter that changes when the owner logs a session
+ * (clients re-read the caller-scoped `GET /stats`), `day` is the owner's local day.
+ */
 export type Snapshot = {
-  streak: number;
-  minutesWeek: number;
-  sessionsToday: number;
   /** True for a few minutes after a focus break started. */
   suggest: boolean;
+  version: number;
+  day: string;
 };
 
+/** The caller's own numbers (`GET /stats`, `POST /sessions`). */
+export type Stats = { streak: number; minutesWeek: number; sessionsToday: number };
+
 export type HistoryEntry = { id: string; at: string; seconds: number; pattern: PatternId };
-export type History = { stats: Snapshot; sessions: HistoryEntry[] };
+export type History = { stats: Stats; sessions: HistoryEntry[] };
 
 export default defineManifest({
   id: 'breathe',

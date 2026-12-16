@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
-import type { HostServices } from '@dash/contract';
-import manifest, { PATTERNS, settings as settingsSchema, type History, type Settings, type Snapshot } from '../manifest.js';
+import { DashError, type HostServices } from '@dash/contract';
+import manifest, { PATTERNS, settings as settingsSchema, type History, type Settings, type Snapshot, type Stats } from '../manifest.js';
 import { localParts, reminderSlot, streakOf, weekStart } from './time.js';
 
 const SUGGEST_MS = 5 * 60_000;
 /** A reminder is sent only this close to the start of its slot; a later first sight of a slot is recorded silently. */
 const REMINDER_GRACE_MIN = 5;
 const HISTORY_LIMIT = 30;
+const MAX_SESSIONS_PER_DAY = 50;
 
 const NewSession = z.object({
   pattern: z.enum(PATTERNS),
@@ -38,38 +39,42 @@ function createServer() {
     return typeof until === 'string' && Date.parse(until) > host.now().getTime();
   };
 
-  const statsOf = async (host: HostServices, userId: string, zone: string): Promise<Snapshot> => {
-    const rows = host.store.db.all<Row>(
-      'SELECT id, started_at, seconds, pattern FROM m_breathe_sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT 3000',
-      [userId],
-    );
+  /** The caller's own numbers; rows carry the local day of the owner's zone at logging time. */
+  const statsOf = (host: HostServices, userId: string, zone: string): Stats => {
     const now = localParts(host.now(), zone);
     const monday = weekStart(now.day, now.weekday);
-    const days = new Set<string>();
-    let weekSec = 0;
-    let today = 0;
-    for (const row of rows) {
-      const day = localParts(new Date(row.started_at), zone).day;
-      days.add(day);
-      if (day === now.day) today += 1;
-      if (day >= monday && day <= now.day) weekSec += row.seconds;
-    }
+    const days = new Set(
+      host.store.db.all<{ day: string }>('SELECT DISTINCT day FROM m_breathe_sessions WHERE user_id = ?', [userId]).map((r) => r.day),
+    );
+    const week = host.store.db.get<{ sec: number | null }>(
+      'SELECT SUM(seconds) AS sec FROM m_breathe_sessions WHERE user_id = ? AND day >= ? AND day <= ?',
+      [userId, monday, now.day],
+    );
     return {
       streak: streakOf(days, now.day),
-      minutesWeek: Math.round(weekSec / 60),
-      sessionsToday: today,
-      suggest: await suggesting(host),
+      minutesWeek: Math.round((week?.sec ?? 0) / 60),
+      sessionsToday: countOn(host, userId, now.day),
     };
   };
 
-  const pushOwner = async (host: HostServices, userId: string, stats: Snapshot): Promise<void> => {
-    for (const i of await host.instances()) if (i.ownerId === userId) need().push(i.id, stats);
+  const countOn = (host: HostServices, userId: string, day: string): number =>
+    host.store.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM m_breathe_sessions WHERE user_id = ? AND day = ?', [userId, day])?.n ?? 0;
+
+  const snapshotOf = async (host: HostServices, userId: string): Promise<Snapshot> => ({
+    suggest: await suggesting(host),
+    version: (await host.store.get<number>(`ver:${userId}`)) ?? 0,
+    day: localParts(host.now(), await zoneOf(host, userId)).day,
+  });
+
+  const pushOwner = async (host: HostServices, userId: string): Promise<void> => {
+    const snap = await snapshotOf(host, userId);
+    for (const i of await host.instances()) if (i.ownerId === userId) need().push(i.id, snap);
   };
 
   /** Recompute and push every owner's snapshot (deduped by the pusher). */
   const pushAll = async (host: HostServices): Promise<void> => {
     const owners = new Set((await host.instances()).map((i) => i.ownerId));
-    for (const owner of owners) await pushOwner(host, owner, await statsOf(host, owner, await zoneOf(host, owner)));
+    for (const owner of owners) await pushOwner(host, owner);
   };
 
   const remind = async (host: HostServices): Promise<void> => {
@@ -110,6 +115,12 @@ function createServer() {
       );
       CREATE INDEX m_breathe_sessions_user ON m_breathe_sessions (user_id, started_at);`,
       },
+      {
+        id: 2,
+        up: `ALTER TABLE m_breathe_sessions ADD COLUMN day TEXT NOT NULL DEFAULT '';
+      UPDATE m_breathe_sessions SET day = substr(started_at, 1, 10) WHERE day = '';
+      CREATE INDEX m_breathe_sessions_day ON m_breathe_sessions (user_id, day);`,
+      },
     ],
     setup(host) {
       pusher = createSnapshotPusher(host);
@@ -132,23 +143,27 @@ function createServer() {
         need().forget(instance.id);
         return;
       }
-      need().push(instance.id, await statsOf(host, instance.ownerId, await zoneOf(host, instance.ownerId)));
+      need().push(instance.id, await snapshotOf(host, instance.ownerId));
     },
     routes(r, host) {
       // View level on purpose: the session is the caller's own record (rows are keyed by req.user.id), it changes nothing shared.
       r.post('/sessions', { level: 'view', body: NewSession }, async (req) => {
         const now = host.now();
-        host.store.db.run('INSERT INTO m_breathe_sessions (id, user_id, started_at, seconds, pattern) VALUES (?, ?, ?, ?, ?)', [
-          newId(now),
-          req.user.id,
-          new Date(now.getTime() - req.body.seconds * 1000).toISOString(),
-          req.body.seconds,
-          req.body.pattern,
-        ]);
-        const stats = await statsOf(host, req.user.id, await zoneOf(host, req.user.id));
-        await pushOwner(host, req.user.id, stats);
-        return stats;
+        const zone = await zoneOf(host, req.user.id);
+        const day = localParts(now, zone).day;
+        if (countOn(host, req.user.id, day) >= MAX_SESSIONS_PER_DAY) {
+          throw new DashError('rate_limited', `At most ${MAX_SESSIONS_PER_DAY} sessions per day`);
+        }
+        host.store.db.run(
+          'INSERT INTO m_breathe_sessions (id, user_id, started_at, seconds, pattern, day) VALUES (?, ?, ?, ?, ?, ?)',
+          [newId(now), req.user.id, new Date(now.getTime() - req.body.seconds * 1000).toISOString(), req.body.seconds, req.body.pattern, day],
+        );
+        await host.store.set(`ver:${req.user.id}`, ((await host.store.get<number>(`ver:${req.user.id}`)) ?? 0) + 1);
+        await pushOwner(host, req.user.id);
+        return statsOf(host, req.user.id, zone);
       });
+
+      r.get('/stats', { level: 'view' }, async (req): Promise<Stats> => statsOf(host, req.user.id, await zoneOf(host, req.user.id)));
 
       r.get('/history', { level: 'view' }, async (req): Promise<History> => {
         const rows = host.store.db.all<Row>(
@@ -156,7 +171,7 @@ function createServer() {
           [req.user.id, HISTORY_LIMIT],
         );
         return {
-          stats: await statsOf(host, req.user.id, await zoneOf(host, req.user.id)),
+          stats: statsOf(host, req.user.id, await zoneOf(host, req.user.id)),
           sessions: rows.map((x) => ({ id: x.id, at: x.started_at, seconds: x.seconds, pattern: x.pattern })),
         };
       });

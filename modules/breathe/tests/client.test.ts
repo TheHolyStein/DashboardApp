@@ -7,17 +7,18 @@ import { identityT } from '@dash/ui';
 import client from '../client/index.js';
 import Tile from '../client/Tile.svelte';
 import Detail from '../client/Detail.svelte';
-import { settings as schema, type History, type Settings, type Snapshot } from '../manifest.js';
+import { settings as schema, type History, type Settings, type Snapshot, type Stats } from '../manifest.js';
 
 runClientContractSuite(client, { moduleDir: import.meta.dirname + '/..', tileFixture: 'tile' });
 
 const settings: Settings = schema.parse({ minutes: 1 });
-const snap: Snapshot = { streak: 3, minutesWeek: 9, sessionsToday: 0, suggest: false };
-const hist: History = { stats: snap, sessions: [{ id: 's1', at: '2026-03-04T10:00:00.000Z', seconds: 180, pattern: 'box' }] };
+const snap: Snapshot = { suggest: false, version: 1, day: '2026-03-04' };
+const stats: Stats = { streak: 3, minutesWeek: 9, sessionsToday: 0 };
+const hist: History = { stats, sessions: [{ id: 's1', at: '2026-03-04T10:00:00.000Z', seconds: 180, pattern: 'box' }] };
 
 function stubApi() {
-  const get = vi.fn(() => Promise.resolve(hist));
-  const post = vi.fn(() => Promise.resolve({ ...snap, streak: 4 }));
+  const get = vi.fn((path: string) => Promise.resolve(path === '/stats' ? stats : hist));
+  const post = vi.fn(() => Promise.resolve({ ...stats, streak: 4 }));
   return { get, post, api: { get, post, put: vi.fn(), patch: vi.fn(), delete: vi.fn() } as unknown as ModuleApi };
 }
 const tileProps = (over: Partial<TileProps<Snapshot, Settings>> = {}): TileProps<Snapshot, Settings> => ({
@@ -42,6 +43,7 @@ describe('Tile', () => {
   it('shows streak and opens the detail view, also at level view', async () => {
     const openDetail = vi.fn();
     render(Tile, { props: tileProps({ openDetail }) });
+    await vi.advanceTimersByTimeAsync(10);
     expect(screen.getByText('3')).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(openDetail).toHaveBeenCalled();
@@ -50,8 +52,10 @@ describe('Tile', () => {
     render(Tile, { props: tileProps({ data: { ...snap, suggest: true } }) });
     expect(screen.getByText('Break time: breathe?')).toBeTruthy();
   });
-  it('shared page: no start button', () => {
-    render(Tile, { props: tileProps({ isOwner: false }) });
+  it('shared page: no start button and no stats request', () => {
+    const { api, get } = stubApi();
+    render(Tile, { props: tileProps({ isOwner: false, api }) });
+    expect(get).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
   });
 });

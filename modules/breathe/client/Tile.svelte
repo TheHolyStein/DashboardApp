@@ -1,11 +1,35 @@
 <script lang="ts">
   // Breathe tile: streak, minutes this week and one start button that opens the session runner (the detail view).
   // Starting a session records only the caller's own state, so it is not an edit control.
+  // The pushed snapshot holds nothing private (shared-page viewers receive it); the numbers come from the caller-scoped GET /stats.
+  import { onMount, untrack } from 'svelte';
   import { Button } from '@dash/ui';
   import type { TileProps } from '@dash/contract';
-  import type { Settings, Snapshot } from '../manifest.js';
+  import type { Settings, Snapshot, Stats } from '../manifest.js';
 
-  let { data, isOwner, openDetail, t }: TileProps<Snapshot, Settings> = $props();
+  let { data, isOwner, api, openDetail, t }: TileProps<Snapshot, Settings> = $props();
+
+  let stats = $state.raw<Stats | undefined>();
+  async function load(): Promise<void> {
+    if (!isOwner) return;
+    try {
+      stats = await api.get<Stats>('/stats');
+    } catch {
+      /* keep the numbers shown */
+    }
+  }
+  onMount(() => void load());
+  // A logged session or a new local day changes the numbers.
+  let seen = untrack(() => `${data?.version}:${data?.day}`);
+  $effect(() => {
+    const key = `${data?.version}:${data?.day}`;
+    untrack(() => {
+      if (key !== seen) {
+        seen = key;
+        void load();
+      }
+    });
+  });
 </script>
 
 <section class="breathe">
@@ -13,8 +37,8 @@
   {#if data?.suggest}
     <p class="suggest">{t('m.breathe.suggest', 'Break time: breathe?')}</p>
   {/if}
-  <p><span>{t('m.breathe.streak', 'Streak (days)')}</span> <span data-value>{data?.streak ?? 0}</span></p>
-  <p class="muted"><span>{t('m.breathe.minutesWeek', 'Minutes this week')}</span> <span data-value>{data?.minutesWeek ?? 0}</span></p>
+  <p><span>{t('m.breathe.streak', 'Streak (days)')}</span> <span data-value>{stats?.streak ?? 0}</span></p>
+  <p class="muted"><span>{t('m.breathe.minutesWeek', 'Minutes this week')}</span> <span data-value>{stats?.minutesWeek ?? 0}</span></p>
   {#if isOwner}
     <Button variant="primary" onclick={() => openDetail()}>{t('m.breathe.start', 'Start')}</Button>
   {/if}

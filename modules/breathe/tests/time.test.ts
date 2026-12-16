@@ -21,7 +21,7 @@ describe('time helpers', () => {
     expect(streakOf(new Set(['2026-03-04', '2026-03-02']), '2026-03-04')).toBe(1);
   });
   it('reminder slots skip weekends and hours outside the window', () => {
-    const s = { reminderEveryMin: 60, reminderStartHour: 9, reminderEndHour: 17 };
+    const s = { reminderEveryMin: 60, reminderStartHour: 9, reminderEndHour: 17, reminderWeekdaysOnly: true };
     expect(reminderSlot({ day: 'x', minutes: 9 * 60 + 2, weekday: 2 }, s)).toEqual({ index: 0, offsetMin: 2 });
     expect(reminderSlot({ day: 'x', minutes: 11 * 60, weekday: 2 }, s)).toEqual({ index: 2, offsetMin: 0 });
     expect(reminderSlot({ day: 'x', minutes: 17 * 60, weekday: 2 }, s)).toBeNull();
