@@ -28,7 +28,7 @@ Shared household expense splitting with balances, greedy settle-up and recorded 
 | POST `/settlements` | edit | `{from, to, amount, date?}`, from != to; answers `{id}` |
 | DELETE `/settlements/:id` | edit | creator or admin; 204 |
 
-User ids (payer, participants, from, to) are validated against `host.users()` (422). Payer defaults to the caller, date to the caller's local today.
+User ids are validated against `host.users()` (422), except: PUT also accepts the ids already on that expense, and settlements accept anyone with a balance (removed users stay editable/settleable). An identical settlement (from, to, amount) within 10 s answers the existing id (double-tap guard). Payer defaults to the caller, date to the caller's local today.
 
 Snapshot (`push(null)`): `{currency, balances[{userId,name,cents}], last{description,amount,payerName,date}|null, count}`; household-wide, identical for everyone.
 
@@ -44,6 +44,7 @@ Every write calls `pushSnapshot` (reads all rows, builds balances); Detail refet
 - Participant order matters for remainder cents (stored order). Equal split = weights all 1.
 - Balances list users from `host.users()` plus removed ids that still hold a non-zero balance.
 - Category totals count expense amounts, not settlements; null category = "No category".
+- Detail shows removed users as "Former member" and keeps them (stored order) when editing, so an unchanged save leaves balances identical; Record is disabled while in flight.
 - Two-decimal currencies assumed (client forces 2 fraction digits).
 - i18n `settings.expenses.currency` is the config label.
 

@@ -24,6 +24,7 @@ import { balancesOf, settleUp } from './split.js';
 type User = Awaited<ReturnType<HostServices['users']>>[number];
 type Caller = { id: string; role: 'admin' | 'member' };
 
+const DUPLICATE_MS = 10_000;
 const MAX_CENTS = 1_000_000_000;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -124,8 +125,8 @@ function createServer() {
   }
 
   /** Ids must be household users. Payer defaults to the caller; the date to the caller's local today. */
-  function toInput(host: HostServices, users: User[], who: Caller, b: z.infer<typeof ExpenseBody>): ExpenseInput {
-    const ids = new Set(users.map((u) => u.id));
+  function toInput(host: HostServices, users: User[], who: Caller, b: z.infer<typeof ExpenseBody>, keep: readonly string[] = []): ExpenseInput {
+    const ids = new Set([...users.map((u) => u.id), ...keep]); // `keep`: ids already on the expense being edited (removed users)
     const payer = b.payer ?? who.id;
     for (const id of [payer, ...b.participants]) if (!ids.has(id)) throw new DashError('invalid', `unknown user ${id}`);
     return {
@@ -236,7 +237,7 @@ function createServer() {
         const cur = getExpense(db, id);
         if (!cur) throw new DashError('not_found', 'Not found');
         if (!canChange(req.user, cur.createdBy)) throw new DashError('forbidden', 'Only the creator or an admin may change this expense');
-        replaceExpense(db, id, toInput(host, await host.users(), req.user, req.body));
+        replaceExpense(db, id, toInput(host, await host.users(), req.user, req.body, [cur.payer, ...cur.participants]));
         await pushSnapshot(host);
         return undefined;
       });
@@ -253,8 +254,15 @@ function createServer() {
 
       r.post('/settlements', { level: 'edit', body: SettlementBody }, async (req) => {
         const users = await host.users();
-        const ids = new Set(users.map((u) => u.id));
+        // Removed users with an open balance must stay settleable: anyone who appears in the stored data is accepted.
+        const ids = new Set([...users.map((u) => u.id), ...balancesOf(allExpenses(db), allSettlements(db)).keys()]);
         for (const id of [req.body.from, req.body.to]) if (!ids.has(id)) throw new DashError('invalid', `unknown user ${id}`);
+        // A double tap: an identical settlement within the last 10 s is the same one.
+        const cutoff = host.now().getTime() - DUPLICATE_MS;
+        const dup = allSettlements(db).find(
+          (x) => x.from === req.body.from && x.to === req.body.to && x.amount === req.body.amount && Date.parse(x.createdAt) > cutoff,
+        );
+        if (dup) return { id: dup.id };
         const id = newId(host.now());
         insertSettlement(db, id, { from: req.body.from, to: req.body.to, amount: req.body.amount, date: req.body.date ?? dayOf(host.now(), zoneOf(users, req.user.id)) }, req.user.id, host.now().toISOString());
         await pushSnapshot(host);

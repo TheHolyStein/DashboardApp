@@ -27,6 +27,7 @@
   let error = $state('');
   let formError = $state('');
   let busy = $state(false);
+  let recording = $state(false);
 
   let q = $state('');
   let fCategory = $state('');
@@ -42,7 +43,14 @@
   let chosen = $state<Record<string, boolean>>({});
   let weights = $state<Record<string, number>>({});
 
-  const name = (id: string): string => ov?.users.find((u) => u.id === id)?.name ?? ov?.balances.find((b) => b.userId === id)?.name ?? id;
+  const name = (id: string): string => ov?.users.find((u) => u.id === id)?.name ?? t('m.expenses.former', 'Former member');
+  // Who the form lists: the current users, plus (when editing) removed users already on the expense, in stored order,
+  // so saving unchanged keeps every share and balance identical.
+  let kept = $state<string[]>([]);
+  const formUsers = $derived.by(() => {
+    const cur = (ov?.users ?? []).map((u) => u.id);
+    return [...kept, ...cur.filter((id) => !kept.includes(id))];
+  });
   const money = (c: number): string => formatMoney(c, ov?.currency ?? 'EUR', locale);
   const canEdit = $derived(level === 'edit');
 
@@ -70,14 +78,14 @@
   });
 
   function reset(): void {
-    editId = null; desc = ''; amountText = ''; date = ''; category = ''; split = 'equal'; weights = {};
+    editId = null; kept = []; desc = ''; amountText = ''; date = ''; category = ''; split = 'equal'; weights = {};
     payer = ov?.me ?? '';
     chosen = Object.fromEntries((ov?.users ?? []).map((u) => [u.id, true]));
     formError = '';
   }
 
   function startEdit(e: Wire): void {
-    editId = e.id; desc = e.description; amountText = centsText(e.amount); payer = e.payer; date = e.date; category = e.category ?? '';
+    kept = [...new Set([...e.participants, e.payer])]; editId = e.id; desc = e.description; amountText = centsText(e.amount); payer = e.payer; date = e.date; category = e.category ?? '';
     split = e.shares ? 'shares' : 'equal';
     chosen = Object.fromEntries(e.participants.map((id) => [id, true]));
     weights = Object.fromEntries(e.participants.map((id, i) => [id, e.shares?.[i] ?? 1]));
@@ -86,7 +94,7 @@
 
   async function submit(): Promise<void> {
     const amount = parseCents(amountText);
-    const participants = (ov?.users ?? []).map((u) => u.id).filter((id) => chosen[id]);
+    const participants = formUsers.filter((id) => chosen[id]);
     if (!desc.trim() || amount === null || participants.length === 0) {
       formError = t('m.expenses.invalid', 'Enter a description, an amount and at least one participant.');
       return;
@@ -122,7 +130,15 @@
   }
 
   const removeExpense = (id: string) => run(() => api.delete(`/expenses/${id}`));
-  const record = (tr: { from: string; to: string; amount: number }) => run(() => api.post('/settlements', tr));
+  async function record(tr: { from: string; to: string; amount: number }): Promise<void> {
+    if (recording) return;
+    recording = true;
+    try {
+      await run(() => api.post('/settlements', tr));
+    } finally {
+      recording = false;
+    }
+  }
   const removeSettlement = (id: string) => run(() => api.delete(`/settlements/${id}`));
   const day = (d: string): string => formatDateTime(`${d}T12:00:00Z`, { timeZone: 'UTC', locale, style: 'date' });
 </script>
@@ -136,8 +152,8 @@
     <ul class="plain">
       {#each ov.balances as b (b.userId)}
         <li>
-          <UserChip id={b.userId} name={b.name} size="sm" />
-          <span data-user>{b.name}</span>
+          <UserChip id={b.userId} name={name(b.userId)} size="sm" />
+          <span data-user>{name(b.userId)}</span>
           <span data-value class:pos={b.cents > 0} class:neg={b.cents < 0}>{money(b.cents)}</span>
         </li>
       {/each}
@@ -152,7 +168,7 @@
           <li>
             <span data-user>{name(tr.from)}</span> {t('m.expenses.pays', 'pays')} <span data-user>{name(tr.to)}</span>
             <span data-value>{money(tr.amount)}</span>
-            {#if canEdit}<span data-edit><Button size="sm" onclick={() => record(tr)}>{t('m.expenses.record', 'Record')}</Button></span>{/if}
+            {#if canEdit}<span data-edit><Button size="sm" busy={recording} disabled={recording} onclick={() => record(tr)}>{t('m.expenses.record', 'Record')}</Button></span>{/if}
           </li>
         {/each}
       </ul>
@@ -204,7 +220,7 @@
         <label>{t('m.expenses.amount', 'Amount')}<input bind:value={amountText} inputmode="decimal" required /></label>
         <label>
           {t('m.expenses.payer', 'Paid by')}
-          <select bind:value={payer}>{#each ov.users as u (u.id)}<option value={u.id}>{u.name}</option>{/each}</select>
+          <select bind:value={payer}>{#each formUsers as id (id)}<option value={id}>{name(id)}</option>{/each}</select>
         </label>
         <label>{t('m.expenses.date', 'Date')}<input type="date" bind:value={date} /></label>
         <label>
@@ -216,11 +232,11 @@
           <legend>{t('m.expenses.split', 'Split')}</legend>
           <label class="inline"><input type="radio" bind:group={split} value="equal" />{t('m.expenses.equal', 'Equally')}</label>
           <label class="inline"><input type="radio" bind:group={split} value="shares" />{t('m.expenses.byShares', 'By shares')}</label>
-          {#each ov.users as u (u.id)}
+          {#each formUsers as id (id)}
             <div class="row">
-              <label class="inline"><input type="checkbox" bind:checked={chosen[u.id]} /><span data-user>{u.name}</span></label>
-              {#if split === 'shares' && chosen[u.id]}
-                <input type="number" min="1" max="1000" step="1" value={weights[u.id] ?? 1} oninput={(e) => (weights[u.id] = Number(e.currentTarget.value))} aria-label={t('m.expenses.shares', 'Shares')} />
+              <label class="inline"><input type="checkbox" bind:checked={chosen[id]} /><span data-user>{name(id)}</span></label>
+              {#if split === 'shares' && chosen[id]}
+                <input type="number" min="1" max="1000" step="1" value={weights[id] ?? 1} oninput={(e) => (weights[id] = Number(e.currentTarget.value))} aria-label={t('m.expenses.shares', 'Shares')} />
               {/if}
             </div>
           {/each}

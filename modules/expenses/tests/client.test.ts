@@ -115,4 +115,35 @@ describe('Detail', () => {
     expect(root.querySelector('[data-edit]')).toBeNull();
     expect(root.textContent).toContain('Groceries');
   });
+
+  test('Record is disabled while in flight, so a double tap posts once', async () => {
+    const api = mk();
+    let release: () => void = () => undefined;
+    api.post = vi.fn(() => new Promise((res) => (release = () => res({}))));
+    const root = show(client.Detail, { ...common, data: fixture, level: 'edit', api: api as unknown as ModuleApi });
+    await settle();
+    const record = [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Record')!;
+    record.click();
+    record.click();
+    await settle();
+    expect(record.disabled).toBe(true);
+    expect(api.post).toHaveBeenCalledTimes(1);
+    release();
+    await settle();
+    expect(record.disabled).toBe(false);
+  });
+
+  test('editing an expense with a former member keeps them, in stored order', async () => {
+    const api = mk();
+    const former = { ...list.items[0]!, participants: ['ghost', 'u1', 'u2'], payer: 'ghost', shares: null };
+    api.get = vi.fn((path: string) => Promise.resolve(path === '/overview' ? overview : { items: [former] }));
+    const root = show(client.Detail, { ...common, data: fixture, level: 'edit', api: api as unknown as ModuleApi });
+    await settle();
+    [...root.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit')!.click();
+    await settle();
+    expect(root.querySelector('fieldset')?.textContent).toContain('Former member');
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(api.put).toHaveBeenCalledWith('/expenses/e1', expect.objectContaining({ payer: 'ghost', participants: ['ghost', 'u1', 'u2'], amount: 1000 }));
+  });
 });

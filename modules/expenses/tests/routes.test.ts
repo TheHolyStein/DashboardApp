@@ -136,4 +136,37 @@ describe('expenses', () => {
     expect((await router.call('GET', '/me', as('u2', 'view'))).body).toEqual({ userId: 'u2', isAdmin: false });
     expect((await router.call('GET', '/overview', as('u2', 'view'))).status).toBe(200);
   });
+
+  it('a removed user stays settleable and an expense with them stays editable unchanged', async () => {
+    const { host, router } = await setup();
+    const { id } = (await router.call('POST', '/expenses', { ...as('u1'), body: groceries })).body as { id: string };
+    host.setUsers(USERS.filter((u) => u.id !== 'u3')); // Mia leaves
+    const bal = async () => ((await router.call('GET', '/overview', as('u1', 'view'))).body as { balances: Array<{ userId: string; cents: number }> }).balances;
+    const before = await bal();
+    expect(before.find((b) => b.userId === 'u3')?.cents).toBe(-1000);
+    // new expenses still need current users
+    expect((await router.call('POST', '/expenses', { ...as('u1'), body: { ...groceries, participants: ['u1', 'u3'] } })).status).toBe(422);
+    // saving the old expense unchanged keeps her share
+    expect((await router.call('PUT', `/expenses/${id}`, { ...as('u1'), body: groceries })).status).toBe(204);
+    expect(await bal()).toEqual(before);
+    // but a user that was never on it is rejected
+    expect((await router.call('PUT', `/expenses/${id}`, { ...as('u1'), body: { ...groceries, participants: ['u1', 'ghost'] } })).status).toBe(422);
+    // her debt can be recorded
+    expect((await router.call('POST', '/settlements', { ...as('u1'), body: { from: 'u3', to: 'u1', amount: 1000 } })).status).toBe(200);
+    expect((await bal()).find((b) => b.userId === 'u3')?.cents ?? 0).toBe(0);
+    expect((await router.call('POST', '/settlements', { ...as('u1'), body: { from: 'ghost', to: 'u1', amount: 5 } })).status).toBe(422);
+  });
+
+  it('ignores an identical settlement within 10 seconds', async () => {
+    const { host, router } = await setup();
+    const body = { from: 'u2', to: 'u1', amount: 700 };
+    const a = (await router.call('POST', '/settlements', { ...as('u2'), body })).body as { id: string };
+    const b = (await router.call('POST', '/settlements', { ...as('u2'), body })).body as { id: string };
+    expect(b.id).toBe(a.id);
+    const ov = async () => ((await router.call('GET', '/overview', as('u1', 'view'))).body as { settlements: unknown[] }).settlements.length;
+    expect(await ov()).toBe(1);
+    host.advance(11_000);
+    await router.call('POST', '/settlements', { ...as('u2'), body });
+    expect(await ov()).toBe(2);
+  });
 });
