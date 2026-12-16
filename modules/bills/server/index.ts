@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { DashError, type HostServices, type QueryArgs, type QueryCtx, type QueryResult } from '@dash/contract';
 import { abortable, createSnapshotPusher, defineServer, newId, type SnapshotPusher } from '@dash/module-kit';
+import { currencyDigits, isCurrency } from '../currency.js';
 import manifest, { CADENCES } from '../manifest.js';
-import { addDays, advance, daysBetween, isValidDate, localDate, localHour, midnightMs, parseYmd, safeZone } from './dates.js';
+import { advance, daysBetween, isValidDate, localDate, localHour, midnightMs, parseYmd, safeZone } from './dates.js';
 import { allBills, buildSnapshot, homeZone, readConfig, type BillRow } from './store.js';
 
 const REMIND_HOUR = 8;
@@ -15,7 +16,8 @@ const Currency = z
   .string()
   .trim()
   .regex(/^[A-Za-z]{3}$/)
-  .transform((s) => s.toUpperCase());
+  .transform((s) => s.toUpperCase())
+  .refine(isCurrency, 'Unknown currency code');
 const Fields = z.object({
   name: z.string().trim().min(1).max(80),
   amountCents: z.number().int().min(0).max(MAX_CENTS),
@@ -28,11 +30,11 @@ const Fields = z.object({
   active: z.boolean().optional(),
 });
 const Patch = Fields.partial();
-const Pay = z.object({ amountCents: z.number().int().min(0).max(MAX_CENTS).optional() });
+const Pay = z.object({ dueDate: DateStr, amountCents: z.number().int().min(0).max(MAX_CENTS).optional() });
 
 const formatMoney = (cents: number, currency: string): string => {
   try {
-    return new Intl.NumberFormat('en', { style: 'currency', currency }).format(cents / 100);
+    return new Intl.NumberFormat('en', { style: 'currency', currency }).format(cents / 10 ** currencyDigits(currency));
   } catch {
     return `${(cents / 100).toFixed(2)} ${currency}`;
   }
@@ -151,16 +153,16 @@ function createServer() {
           for (const bill of allBills(host)) {
             if (bill.active !== 1 || bill.autopay === 1) continue;
             const left = daysBetween(today, bill.next_due);
-            const kind = left === 0 ? 'due' : left === cfg.remindDays ? 'soon' : null;
+            const kind = left < 0 ? 'overdue' : left === 0 ? 'due' : left <= cfg.remindDays ? 'soon' : null;
             if (kind === null) continue;
             const key = `${bill.id}:${bill.next_due}:${kind}`;
             if (sent.has(key)) continue;
             sent.set(key, bill.next_due);
             changed = true;
             host.notify({
-              level: 'info',
-              title: kind === 'due' ? `Bill due today: ${bill.name}` : `Bill due in ${left} days: ${bill.name}`,
-              titleKey: kind === 'due' ? 'm.bills.notify.today' : 'm.bills.notify.soon',
+              level: kind === 'overdue' ? 'warn' : 'info',
+              title: kind === 'due' ? `Bill due today: ${bill.name}` : kind === 'overdue' ? `Bill overdue: ${bill.name}` : `Bill due in ${left} days: ${bill.name}`,
+              titleKey: kind === 'due' ? 'm.bills.notify.today' : kind === 'overdue' ? 'm.bills.notify.overdue' : 'm.bills.notify.soon',
               body: formatMoney(bill.amount_cents, bill.currency),
               bodyKey: 'm.bills.notify.amount',
               vars: { name: bill.name, days: left, amount: formatMoney(bill.amount_cents, bill.currency) },
@@ -168,9 +170,10 @@ function createServer() {
             });
           }
         }
-        const keepFrom = addDays(today, -3);
-        for (const [key, due] of sent) {
-          if (due < keepFrom) {
+        // Forget a reminder once its bill was paid, moved or deleted (the key no longer names a current bill + due date).
+        const current = new Set(allBills(host).map((b) => `${b.id}:${b.next_due}`));
+        for (const key of [...sent.keys()]) {
+          if (!current.has(key.slice(0, key.lastIndexOf(':')))) {
             sent.delete(key);
             changed = true;
           }
@@ -214,7 +217,7 @@ function createServer() {
              autopay = ?, notes = ?, active = ?, updated_at = ? WHERE id = ?`,
           [
             b.name ?? row.name, b.amountCents ?? row.amount_cents, b.currency ?? row.currency, b.cadence ?? row.cadence,
-            b.nextDue ?? row.next_due, b.nextDue ? (parseYmd(b.nextDue)?.d ?? row.anchor_day) : row.anchor_day,
+            b.nextDue ?? row.next_due, b.nextDue && b.nextDue !== row.next_due ? (parseYmd(b.nextDue)?.d ?? row.anchor_day) : row.anchor_day,
             b.category ?? row.category, b.autopay === undefined ? row.autopay : b.autopay ? 1 : 0, b.notes ?? row.notes,
             b.active === undefined ? row.active : b.active ? 1 : 0, host.now().toISOString(), row.id,
           ],
@@ -236,6 +239,7 @@ function createServer() {
       // Records who paid what and advances the due date by one period (the day-of-month anchor survives short months).
       r.post('/bills/:id/pay', { level: 'edit', body: Pay }, async (req) => {
         const row = find(req.params['id']);
+        if (req.body.dueDate !== row.next_due) throw new DashError('conflict', 'This bill was already paid or changed');
         const next = advance(row.next_due, row.cadence, row.anchor_day);
         host.store.db.transaction(() => {
           host.store.db.run(

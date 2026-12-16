@@ -41,15 +41,15 @@ describe('bills routes', () => {
     const { router } = await setup();
     const bad = [
       { ...bill, name: '' }, { ...bill, amountCents: 12.5 }, { ...bill, amountCents: -1 }, { ...bill, cadence: 'daily' },
-      { ...bill, nextDue: '2026-02-30' }, { ...bill, currency: 'EURO' },
+      { ...bill, nextDue: '2026-02-30' }, { ...bill, currency: 'EURO' }, { ...bill, currency: 'ZZZ' },
     ];
     for (const body of bad) expect((await router.call('POST', '/bills', { level: 'edit', body, user: user('u1') })).status).toBe(422);
     expect((await router.call('POST', '/bills', { level: 'view', body: bill })).status).toBe(403);
     expect((await router.call('PATCH', '/bills/x', { level: 'view', body: { name: 'a' } })).status).toBe(403);
     expect((await router.call('DELETE', '/bills/x', { level: 'view' })).status).toBe(403);
-    expect((await router.call('POST', '/bills/x/pay', { level: 'view', body: {} })).status).toBe(403);
+    expect((await router.call('POST', '/bills/x/pay', { level: 'view', body: { dueDate: '2026-12-15' } })).status).toBe(403);
     expect((await router.call('PATCH', '/bills/nope', { level: 'edit', body: { name: 'a' } })).status).toBe(404);
-    expect((await router.call('POST', '/bills/nope/pay', { level: 'edit', body: {} })).status).toBe(404);
+    expect((await router.call('POST', '/bills/nope/pay', { level: 'edit', body: { dueDate: '2026-12-15' } })).status).toBe(404);
   });
 
   it('patches fields and re-anchors when the due date changes', async () => {
@@ -63,10 +63,10 @@ describe('bills routes', () => {
   it('mark paid records who and advances the due date, keeping the month-end anchor', async () => {
     const { host, router } = await setup();
     const id = ((await router.call('POST', '/bills', { level: 'edit', body: { ...bill, nextDue: '2027-01-31' }, user: user('u1') })).body as { id: string }).id;
-    const r1 = await router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: {}, user: user('u2') });
+    const r1 = await router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: { dueDate: '2027-01-31' }, user: user('u2') });
     expect(r1.body).toEqual({ nextDue: '2027-02-28' });
     host.advance(60_000);
-    const r2 = await router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: { amountCents: 90000 }, user: user('u1') });
+    const r2 = await router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: { dueDate: '2027-02-28', amountCents: 90000 }, user: user('u1') });
     expect(r2.body).toEqual({ nextDue: '2027-03-31' });
     const s = await snap(router);
     expect(s.payments).toHaveLength(2);
@@ -77,13 +77,41 @@ describe('bills routes', () => {
   it('delete answers 204 and removes the history with the bill', async () => {
     const { host, router } = await setup();
     const id = ((await router.call('POST', '/bills', { level: 'edit', body: bill, user: user('u1') })).body as { id: string }).id;
-    await router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: {}, user: user('u1') });
+    await router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: { dueDate: '2026-12-15' }, user: user('u1') });
     expect((await router.call('DELETE', `/bills/${id}`, { level: 'edit' })).status).toBe(204);
     expect((await router.call('DELETE', `/bills/${id}`, { level: 'edit' })).status).toBe(204);
     const s = await snap(router);
     expect(s.bills).toEqual([]);
     expect(s.payments).toEqual([]);
     expect(host.store.db.all('SELECT * FROM m_bills_payments')).toEqual([]);
+  });
+});
+
+describe('review fixes', () => {
+  it('editing without changing the due date keeps the month-end anchor', async () => {
+    const { host, router } = await setup();
+    const id = ((await router.call('POST', '/bills', { level: 'edit', body: { ...bill, nextDue: '2027-01-31' }, user: user('u1') })).body as { id: string }).id;
+    await router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: { dueDate: '2027-01-31' }, user: user('u1') });
+    await router.call('PATCH', `/bills/${id}`, { level: 'edit', body: { name: 'Flat', nextDue: '2027-02-28' } });
+    expect((await router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: { dueDate: '2027-02-28' }, user: user('u1') })).body).toEqual({ nextDue: '2027-03-31' });
+    await router.call('PATCH', `/bills/${id}`, { level: 'edit', body: { nextDue: '2027-04-10' } });
+    expect(host.store.db.get<{ anchor_day: number }>('SELECT anchor_day FROM m_bills_bills WHERE id = ?', [id])?.anchor_day).toBe(10);
+  });
+
+  it('pay answers 409 when the due date the client saw is stale, and does not pay twice', async () => {
+    const { router } = await setup();
+    const id = ((await router.call('POST', '/bills', { level: 'edit', body: bill, user: user('u1') })).body as { id: string }).id;
+    const pay = () => router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: { dueDate: '2026-12-15' }, user: user('u1') });
+    expect((await pay()).status).toBe(200);
+    expect((await pay()).status).toBe(409);
+    expect((await snap(router)).payments).toHaveLength(1);
+    expect((await router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: {}, user: user('u1') })).status).toBe(422);
+  });
+
+  it('accepts a zero-decimal currency', async () => {
+    const { router } = await setup();
+    expect((await router.call('POST', '/bills', { level: 'edit', body: { ...bill, currency: 'jpy', amountCents: 5000 }, user: user('u1') })).status).toBe(200);
+    expect((await snap(router)).bills[0]).toMatchObject({ currency: 'JPY', amountCents: 5000 });
   });
 });
 
@@ -138,6 +166,41 @@ describe('remind job', () => {
     host.setNow(new Date('2026-12-13T10:00:00Z'));
     await run(host);
     expect(host.notified).toHaveLength(1);
+  });
+});
+
+describe('reminder window', () => {
+  const run = (host: Awaited<ReturnType<typeof setup>>['host']) => server.jobs!['remind']!({ host, instance: null, signal: new AbortController().signal });
+
+  it('reminds once inside the window, once on the day and once when overdue, even days later', async () => {
+    const { host, router } = await setup();
+    host.setConfig({ defaultCurrency: 'EUR', remindDays: 5 });
+    await router.call('POST', '/bills', { level: 'edit', body: { ...bill, nextDue: '2026-12-14' }, user: user('u1') }); // 2 days left: inside the window
+    await run(host);
+    await run(host);
+    expect(host.notified.map((n) => n.titleKey)).toEqual(['m.bills.notify.soon']);
+    host.setNow(new Date('2026-12-13T09:00:00Z'));
+    await run(host);
+    expect(host.notified).toHaveLength(1); // still the same "soon", not repeated
+    host.setNow(new Date('2026-12-14T09:00:00Z'));
+    await run(host);
+    host.setNow(new Date('2026-12-16T09:00:00Z'));
+    await run(host);
+    host.setNow(new Date('2026-12-30T09:00:00Z'));
+    await run(host);
+    await run(host);
+    expect(host.notified.map((n) => n.titleKey)).toEqual(['m.bills.notify.soon', 'm.bills.notify.today', 'm.bills.notify.overdue']);
+  });
+
+  it('is silent for autopay and forgets reminders after the bill is paid', async () => {
+    const { host, router } = await setup();
+    await router.call('POST', '/bills', { level: 'edit', body: { ...bill, name: 'Auto', nextDue: '2026-12-10', autopay: true }, user: user('u1') });
+    const id = ((await router.call('POST', '/bills', { level: 'edit', body: { ...bill, nextDue: '2026-12-10' }, user: user('u1') })).body as { id: string }).id;
+    await run(host);
+    expect(host.notified.map((n) => n.titleKey)).toEqual(['m.bills.notify.overdue']);
+    await router.call('POST', `/bills/${id}/pay`, { level: 'edit', body: { dueDate: '2026-12-10' }, user: user('u1') });
+    await run(host);
+    expect(Object.keys((await host.store.get<Record<string, string>>('reminded')) ?? {})).toEqual([]);
   });
 });
 

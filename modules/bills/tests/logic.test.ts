@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, advance, daysBetween, isValidDate, localDate, midnightMs } from '../server/dates.js';
 import { monthlyCents, totalsOf } from '../server/money.js';
-import { formatMoney, toCents } from '../client/format.js';
+import { formatMoney, fromCents, toCents } from '../client/format.js';
 
 describe('dates', () => {
   it('validates real calendar dates only', () => {
@@ -62,6 +62,12 @@ describe('money', () => {
     expect(toCents('1.234')).toBeNull();
     expect(toCents('-3')).toBeNull();
     expect(formatMoney('de-DE', 123456, 'EUR')).toBe('1.234,56 €');
+    expect(toCents('1234', 0)).toBe(1234);
+    expect(toCents('12.5', 0)).toBeNull();
+    expect(toCents('1.234', 3)).toBe(1234);
+    expect(fromCents(1234, 0)).toBe('1234');
+    expect(formatMoney('en', 5000, 'JPY')).toBe('¥5,000');
+    expect(formatMoney('en', 1234, 'KWD').replace(/\s/g, ' ')).toBe('KWD 1.234');
     expect(formatMoney('en', 50, 'bad!')).toBe('0.50 bad!');
   });
 });

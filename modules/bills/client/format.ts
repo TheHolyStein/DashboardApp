@@ -1,10 +1,11 @@
 import type { Translate } from '@dash/contract';
 import type { Cadence } from '../manifest.js';
+import { currencyDigits } from '../currency.js';
 
 /** Money from integer cents with the user's locale and the bill's currency. Never throws on an odd currency code. */
 export function formatMoney(locale: string, cents: number, currency: string): string {
   try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(cents / 100);
+    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(cents / 10 ** currencyDigits(currency));
   } catch {
     return `${(cents / 100).toFixed(2)} ${currency}`;
   }
@@ -17,15 +18,15 @@ export function formatDay(locale: string, date: string, withYear = false): strin
   return new Intl.DateTimeFormat(locale, { timeZone: 'UTC', day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) }).format(at);
 }
 
-/** "12,50" / "12.5" / "1 234.00" to cents; null when it is not a plain amount. */
-export function toCents(input: string): number | null {
+/** "12,50" / "12.5" / "1 234.00" to minor units (cents) of a currency with `digits` decimals; null when it is not a plain amount. */
+export function toCents(input: string, digits = 2): number | null {
   const s = input.trim().replace(/\s/g, '').replace(',', '.');
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  if (!(digits === 0 ? /^\d+$/ : new RegExp(`^\\d+(\\.\\d{1,${digits}})?$`)).test(s)) return null;
   const [whole = '0', frac = ''] = s.split('.');
-  return Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  return Number(whole) * 10 ** digits + Number(frac.padEnd(digits, '0') || '0');
 }
 
-export const fromCents = (cents: number): string => (cents / 100).toFixed(2);
+export const fromCents = (cents: number, digits = 2): string => (cents / 10 ** digits).toFixed(digits);
 
 export function dueWords(t: Translate, days: number): string {
   if (days < 0) return t('m.bills.overdue', 'Overdue by {n} days', { n: -days });

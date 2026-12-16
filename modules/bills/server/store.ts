@@ -1,4 +1,5 @@
 import type { HostServices } from '@dash/contract';
+import { isCurrency } from '../currency.js';
 import { config as configSchema, type Cadence, type Config, type Snapshot, type WireBill, type WirePayment } from '../manifest.js';
 import { daysBetween, localDate, safeZone } from './dates.js';
 import { totalsOf } from './money.js';
@@ -39,7 +40,8 @@ export const allBills = (host: HostServices): BillRow[] =>
 export async function readConfig(host: HostServices): Promise<Config> {
   const parsed = configSchema.safeParse((await host.config<unknown>()) ?? {});
   const c = parsed.success ? parsed.data : configSchema.parse({});
-  return { ...c, defaultCurrency: c.defaultCurrency.toUpperCase() };
+  const code = c.defaultCurrency.toUpperCase();
+  return { ...c, defaultCurrency: isCurrency(code) ? code : 'EUR' };
 }
 
 /** The household's "home" zone: the first admin's, else the first user's, else UTC. */

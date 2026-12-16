@@ -5,6 +5,7 @@
   import type { DetailProps } from '@dash/contract';
   import { Button, ConfirmButton, Empty, InlineError, serial } from '@dash/ui';
   import { CADENCES, type Cadence, type Settings, type Snapshot } from '../manifest.js';
+  import { currencyDigits } from '../currency.js';
   import { cadenceLabels, dueWords, formatDay, formatMoney, fromCents, toCents } from './format.js';
 
   let { data: pushed, level, isOwner, api, t, locale }: DetailProps<Snapshot, Settings> = $props();
@@ -21,6 +22,7 @@
   const data = $derived(fresh ?? pushed);
 
   let failed = $state(false);
+  let conflict = $state(false);
   let busy = $state(false);
   let editing = $state<string | null>(null);
   let name = $state('');
@@ -49,7 +51,7 @@
     if (!b) return;
     editing = id;
     name = b.name;
-    amount = fromCents(b.amountCents);
+    amount = fromCents(b.amountCents, currencyDigits(b.currency));
     currency = b.currency;
     cadence = b.cadence;
     nextDue = b.nextDue;
@@ -64,18 +66,28 @@
   const run = serial(async (fn: () => Promise<unknown>): Promise<void> => {
     busy = true;
     failed = false;
+    conflict = false;
     try {
       await fn();
       fresh = await api.get<Snapshot>('/bills');
-    } catch {
+    } catch (err) {
       failed = true; // a svelte:boundary does not catch async errors: report them here
+      // Someone else changed the bill first: show the current state instead of the stale one.
+      if ((err as { code?: string } | null)?.code === 'conflict') {
+        conflict = true;
+        try {
+          fresh = await api.get<Snapshot>('/bills');
+        } catch {
+          /* the next push reloads it */
+        }
+      }
     } finally {
       busy = false;
     }
   });
 
   async function save(): Promise<void> {
-    const cents = toCents(amount);
+    const cents = toCents(amount, currencyDigits((currency.trim() || data?.defaultCurrency || 'EUR').toUpperCase()));
     if (cents === null || !name.trim() || !nextDue) {
       invalid = true;
       return;
@@ -101,7 +113,7 @@
 <section>
   <h2>{t('m.bills.detail', 'Bills')}</h2>
 
-  {#if failed}<InlineError message={t('m.bills.failed', 'Could not save.')} />{/if}
+  {#if conflict}<InlineError message={t('m.bills.conflict', 'This bill was changed elsewhere. The list was reloaded.')} />{:else if failed}<InlineError message={t('m.bills.failed', 'Could not save.')} />{/if}
 
   {#if !data}
     <p>{t('m.bills.loading', 'Loading')}</p>
@@ -137,7 +149,7 @@
             {#if bill.notes}<span class="meta" data-user>{bill.notes}</span>{/if}
             {#if canEdit}
               <span class="actions" data-edit>
-                <Button size="sm" disabled={busy} onclick={() => void run(() => api.post(`/bills/${bill.id}/pay`, {}))}>{t('m.bills.markPaid', 'Mark paid')}</Button>
+                <Button size="sm" disabled={busy} onclick={() => void run(() => api.post(`/bills/${bill.id}/pay`, { dueDate: bill.nextDue }))}>{t('m.bills.markPaid', 'Mark paid')}</Button>
                 <Button size="sm" variant="ghost" onclick={() => edit(bill.id)}>{t('m.bills.edit', 'Edit')}</Button>
                 <ConfirmButton
                   size="sm"

@@ -8,6 +8,7 @@ Shared household bills/subscriptions. One module-wide snapshot (`push(null, ...)
 |---|---|
 | `manifest.ts` | id, `settings` (`count`), admin `config` (`defaultCurrency`, `remindDays`), `CADENCES`, wire types (`WireBill`, `WirePayment`, `CurrencyTotals`, `Snapshot`), job `remind`, `provides: ['dated.items']`, publishes `query.changed` |
 | `server/index.ts` | migration 1, `setup`, `answer['dated.items']`, job `remind`, routes |
+| `currency.ts` | `isCurrency` (known ISO code), `currencyDigits` (minor-unit digits; JPY 0, KWD 3) |
 | `server/dates.ts` | pure: `parseYmd`, `addDays`, `daysBetween`, `addMonths` (anchor clamp), `advance`, `localDate`, `localHour`, `midnightMs`, `safeZone` |
 | `server/money.ts` | pure: `monthlyCents`, `totalsOf` (exact in twelfths, one rounding per category) |
 | `server/store.ts` | `allBills`, `readConfig`, `homeZone`, `buildSnapshot` |
@@ -19,10 +20,10 @@ Shared household bills/subscriptions. One module-wide snapshot (`push(null, ...)
 ## Interfaces
 
 Tables: `m_bills_bills` (amount_cents, currency, cadence, next_due `YYYY-MM-DD`, anchor_day, category, autopay, notes, active), `m_bills_payments` (bill_id, bill_name, amount_cents, currency, due_date, paid_at UTC ISO, paid_by user id).
-Routes: `GET /bills` (view, the snapshot), `POST /bills`, `PATCH /bills/:id`, `DELETE /bills/:id` (204), `POST /bills/:id/pay` body `{amountCents?}` -> `{nextDue}` (all edit).
+Routes: `GET /bills` (view, the snapshot), `POST /bills`, `PATCH /bills/:id`, `DELETE /bills/:id` (204), `POST /bills/:id/pay` body `{dueDate, amountCents?}` -> `{nextDue}` (409 `conflict` when `dueDate` != current next_due, so two tabs cannot pay twice; the client reloads on 409) (all edit).
 Snapshot: `{today, defaultCurrency, bills[] (active first, by due; `days` from today), payments[] (last 100, `paidBy` = name), totals[] per currency}`.
 Query: `dated.items` kind `bill`, id `<billId>:<date>`, start = local midnight of the asker's zone, `allDay`; weekly bills yield every occurrence in range.
-Job `remind` (hourly): from 08:00 household zone, notifies `left === remindDays` (`m.bills.notify.soon`) and `left === 0` (`.today`), dedupe map in `host.store` key `reminded` (`<id>:<due>:<kind>` -> due), pruned after 3 days.
+Job `remind` (hourly): from 08:00 household zone, once each per bill + due date: `soon` when `0 < left <= remindDays`, `due` at 0, `overdue` when negative (`m.bills.notify.soon|today|overdue`); autopay and paused bills silent. Dedupe map in `host.store` key `reminded` (`<id>:<due>:<kind>` -> due), kept while the bill still has that due date, dropped once paid/moved/deleted.
 
 ## Flow
 
@@ -35,7 +36,8 @@ Mutation -> SQL -> `afterChange`: publish `query.changed`, rebuild and push snap
 - Category totals are rounded once and the currency total is their sum, so parts add up.
 - Mixed currencies are never summed together.
 - Edit controls only at `level === 'edit' && isOwner`; Detail shows the pushed snapshot, `fresh` (answer of `GET /bills` after a change) only bridges until the next push.
-- Money formatting assumes 2 minor digits (cents) for every currency.
+- Amounts are integers in the currency's minor unit (`currencyDigits`: JPY 0, EUR 2, KWD 3); input parsing and display scale by it. Unknown currency codes are rejected (422).
+- PATCH resets `anchor_day` only when `nextDue` really changes.
 
 ## Tests
 
