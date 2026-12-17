@@ -1,0 +1,21 @@
+{
+  "currency": "EUR",
+  "timeZone": "Europe/Berlin",
+  "meters": [
+    {
+      "id": "m1", "name": "Electricity", "kind": "electricity", "unit": "kWh",
+      "latestAt": "2026-12-01T08:00:00.000Z", "latestMilli": 12345600, "monthMilli": 215000,
+      "price": "0.3245", "baseFee": "12.50",
+      "months": [
+        { "month": "2026-10", "milli": 300000, "costCents": 10985, "partial": false },
+        { "month": "2026-11", "milli": 280000, "costCents": 10338, "partial": false },
+        { "month": "2026-12", "milli": null, "costCents": null, "partial": true }
+      ],
+      "avgPerDayMilli": 9800, "projectedYearMilli": 3577000, "projectedYearCostCents": 126000, "basisDays": 200,
+      "readings": [
+        { "id": "r2", "at": "2026-12-01T08:00:00.000Z", "value": "12345.6", "who": "Anna", "replaced": false, "deltaMilli": 280000 },
+        { "id": "r1", "at": "2026-11-01T08:00:00.000Z", "value": "12065.6", "who": "Ben", "replaced": false, "deltaMilli": null }
+      ]
+    }
+  ]
+}

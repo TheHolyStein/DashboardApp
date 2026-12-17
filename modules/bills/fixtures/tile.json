@@ -1,0 +1,15 @@
+{
+  "today": "2026-12-12",
+  "defaultCurrency": "EUR",
+  "bills": [
+    { "id": "b1", "name": "Rent", "amountCents": 85000, "currency": "EUR", "cadence": "monthly", "nextDue": "2026-12-15", "days": 3, "category": "Housing", "autopay": false, "notes": "", "active": true },
+    { "id": "b2", "name": "Streaming", "amountCents": 1299, "currency": "EUR", "cadence": "monthly", "nextDue": "2026-12-20", "days": 8, "category": "Media", "autopay": true, "notes": "Family plan", "active": true },
+    { "id": "b3", "name": "Insurance", "amountCents": 48000, "currency": "EUR", "cadence": "yearly", "nextDue": "2027-02-01", "days": 51, "category": "Housing", "autopay": false, "notes": "", "active": true }
+  ],
+  "payments": [
+    { "id": "p1", "billId": "b1", "billName": "Rent", "amountCents": 85000, "currency": "EUR", "dueDate": "2026-11-15", "paidAt": "2026-11-14T18:30:00.000Z", "paidBy": "Alex" }
+  ],
+  "totals": [
+    { "currency": "EUR", "monthlyCents": 90299, "categories": [{ "category": "Housing", "cents": 89000 }, { "category": "Media", "cents": 1299 }] }
+  ]
+}

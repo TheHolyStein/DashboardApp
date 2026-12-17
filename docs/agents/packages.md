@@ -61,7 +61,7 @@ Fields: `id` (ID_RE `/^[a-z][a-z0-9-]{1,31}$/`), `name`, `description`, `version
 ### ModuleServer (contract/server.ts)
 `{manifest, migrations?, setup?, teardown?, jobs?, routes?, on?, onInstanceChange?}`.
 - `migrations: {id (ascending from 1), up SQL}`; only `m_<id with - -> _>_` tables.
-- `setup(host)`: once per enabled module after migrations, before first job/route/handler; throw/reject/>5 s marks module failed (teardown then not called). Keep per-host state (pusher, caches) in a closure here, never module scope.
+- `setup(host)`: once per enabled module after migrations, before first job/route/handler; throw/reject/>5 s marks module failed (teardown then not called). Keep per-host state (pusher, caches) in a closure here, never module scope. Never `host.push` here: the stream is not connected yet and the module fails to load (the mock host throws too); push in `onInstanceChange('added')` or a job's first run.
 - `teardown(host)`: on shutdown before DB close, only if setup succeeded; errors ignored; abandoned after 3 s.
 - `jobs`: keys must equal `manifest.jobs[].name`; `(ctx: JobContext{host, instance|null, signal}) => Promise<void>`.
 - `on`: keys must be in `manifest.subscribes`; `(payload, host) => Promise<void>`.

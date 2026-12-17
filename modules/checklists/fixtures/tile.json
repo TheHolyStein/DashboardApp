@@ -1,0 +1,18 @@
+{
+  "templates": [
+    { "id": "t1", "name": "Weekend trip", "icon": null, "items": [
+      { "id": "a", "label": "Clothes", "section": true },
+      { "id": "b", "label": "Socks", "section": false },
+      { "id": "c", "label": "Charger", "section": false } ] }
+  ],
+  "runs": [
+    { "id": "r1", "templateId": "t1", "name": "Weekend trip", "startedAt": "2026-12-12T08:00:00.000Z", "startedBy": "Alex",
+      "items": [
+        { "id": "a", "label": "Clothes", "section": true, "doneBy": null, "doneAt": null },
+        { "id": "b", "label": "Socks", "section": false, "doneBy": "Alex", "doneAt": "2026-12-12T08:05:00.000Z" },
+        { "id": "c", "label": "Charger", "section": false, "doneBy": null, "doneAt": null } ] }
+  ],
+  "history": [
+    { "id": "h1", "name": "Leaving the house", "startedAt": "2026-12-11T07:00:00.000Z", "finishedAt": "2026-12-11T07:04:00.000Z", "durationSec": 240, "done": 5, "total": 5 }
+  ]
+}

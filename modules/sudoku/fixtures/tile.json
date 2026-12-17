@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-12",
+  "mine": {
+    "easy": { "state": "solved", "filled": 41, "blanks": 41, "elapsedSec": 312, "solvedSec": 312 },
+    "medium": { "state": "started", "filled": 12, "blanks": 49, "elapsedSec": 190, "solvedSec": null },
+    "hard": { "state": "new", "filled": 0, "blanks": 55, "elapsedSec": 0, "solvedSec": null }
+  },
+  "board": {
+    "easy": [
+      { "name": "Dana", "seconds": 240, "mine": false },
+      { "name": "Eli", "seconds": 312, "mine": true }
+    ],
+    "medium": [],
+    "hard": []
+  }
+}

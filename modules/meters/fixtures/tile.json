@@ -1,0 +1,7 @@
+{
+  "currency": "EUR",
+  "meters": [
+    { "id": "m1", "name": "Electricity", "kind": "electricity", "unit": "kWh", "latestAt": "2026-12-01T08:00:00.000Z", "latestMilli": 12345600, "monthMilli": 215000 },
+    { "id": "m2", "name": "Water", "kind": "water", "unit": "m³", "latestAt": null, "latestMilli": null, "monthMilli": null }
+  ]
+}

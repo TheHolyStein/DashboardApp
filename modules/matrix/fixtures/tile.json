@@ -1,0 +1,12 @@
+{
+  "epoch": "019b0000-0000-7000-8000-000000000001",
+  "rev": 4,
+  "visibility": "shared",
+  "hidden": false,
+  "quadrants": {
+    "do": { "count": 2, "top": "Fix the leaking tap" },
+    "schedule": { "count": 3, "top": "Plan summer holiday" },
+    "delegate": { "count": 1, "top": "Book the car service" },
+    "drop": { "count": 0, "top": null }
+  }
+}

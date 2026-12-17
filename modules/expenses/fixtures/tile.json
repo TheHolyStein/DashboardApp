@@ -1,0 +1,10 @@
+{
+  "currency": "EUR",
+  "balances": [
+    { "userId": "u1", "name": "Dana", "cents": 2500 },
+    { "userId": "u2", "name": "Eli", "cents": -1500 },
+    { "userId": "u3", "name": "Mia", "cents": -1000 }
+  ],
+  "last": { "description": "Groceries", "amount": 4500, "payerName": "Dana", "date": "2026-12-10" },
+  "count": 7
+}
