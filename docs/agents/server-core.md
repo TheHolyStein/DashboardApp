@@ -16,6 +16,7 @@ Single Node process: config -> SQLite -> module loader/host -> bus/snapshots/str
 | core/schema.ts | Drizzle definitions of core tables (types only; SQL is the truth) |
 | core/modules/loader.ts | `loadModules`, `teardownModule(s)`, `withTimeout`, `ROOT_MOUNT_ALLOW` |
 | core/modules/host.ts | `createHost(moduleId, HostDeps)` -> `HostServices` |
+| core/modules/query.ts | `createQueryBroker`: fan-out of `host.query` to provider modules |
 | core/modules/router.ts | `mountModule`: `/api/m/<id>/*` gate pipeline + root mounts |
 | core/modules/module-db.ts | `createModuleDb`, `assertStatementScope` (prefix-scoped SQL) |
 | core/modules/deps.ts | interfaces: `LoadedModule`, `Scheduler`, `Bus`, `Stream`, factories, `LoggerLike`, `VisibilityDep` |
@@ -41,7 +42,7 @@ Single Node process: config -> SQLite -> module loader/host -> bus/snapshots/str
 ## Interfaces
 
 ### Config (`loadConfig`)
-- `DASH_DATA_DIR` (default `./.data`), `DASH_CONFIG_DIR` (default `<dataDir>/config`), `DASH_PORT` (default 8787; 0 = free port), `NODE_ENV` (development|production|test), `DASH_HOST` (must be `127.0.0.1` or empty), `DASH_BASE_URL` (http/https, trailing slashes stripped; default `http://127.0.0.1:<port>`), `DASH_SECRET_KEY_FILE` (default `<configDir>/secret.key`).
+- `DASH_DATA_DIR` (default `./.data`), `DASH_CONFIG_DIR` (default `<dataDir>/config`), `DASH_PORT` (default 8787; 0 = free port, rejected in production), `NODE_ENV` (development|production|test), `DASH_HOST` (must be `127.0.0.1` or empty), `DASH_BASE_URL` (http/https, trailing slashes stripped; default `http://127.0.0.1:<port>`), `DASH_SECRET_KEY_FILE` (default `<configDir>/secret.key`).
 - `AppConfig` = `{dataDir, configDir, host:'127.0.0.1', port, baseUrl, secretKeyFile, env}`. DB file: `<dataDir>/dashboard.sqlite`.
 
 ### Module loading -> `LoadedModule`
@@ -69,11 +70,12 @@ Loader steps per module (`loadModules`, never throws for one module's fault; fai
 | `bus.publish(name, payload)` | `bus.publish(moduleId, ...)` |
 | `push(instanceId\|null, data)` | `snapshots.push(moduleId, ...)`; null = module-wide snapshot; may THROW `invalid` (undefined, non-JSON, > 256 KB) |
 | `notify(n)` | `notifications.notify(moduleId, n)` |
-| `notifications` | only present when `PRIVILEGED[moduleId]` (notifications.ts: `{notifications: ['notifications']}`): list/markRead/unreadCount/getMutes/setMute |
+| `notifications` | only present when `PRIVILEGED.notifications` lists the module id (notifications.ts; to grant it to another module, add the id to that array): list/markRead/unreadCount/getMutes/setMute |
 | `config<C>()` | `module_state.config` parsed with `manifest.config`; throws `invalid` on mismatch |
 | `instances<S>()` | placed instances (`ModuleInstance`: id, ownerId, pageId, settings) read live |
 | `users()` | `auth.listUsers()` + `timeZone` from `users.prefs` (IANA, fallback `UTC`) |
 | `log.debug/info/warn/error(msg, fields?)` | child logger `{module}` of deferred logger |
+| `query(name, args, {as})` | `createQueryBroker` (core/modules/query.ts): name must be in the caller's `manifest.queries`; asks modules that list it in `provides` and implement `answer[name]`, skips those the user has no grant for, 2 s timeout each; returns `{items, failed}` |
 | `now()` | injected clock |
 
 ### Module HTTP gate (`mountModule`, base `/api/m/<id>`; failed modules are not mounted -> global 404)
@@ -95,7 +97,7 @@ Order per request: `requireUser` (401) -> `requireAvailable` (404 if failed/disa
 ### Stream (SSE) `createStream`
 - Routes: `GET /api/stream` (session; no level), `POST /api/stream/view` body `{instanceIds: string[<=200]}` -> 204 (session + CSRF; filters to `viewable(user)`; `noteView`; `scheduler.markViewed`).
 - Wire: `data: <StreamEvent JSON>\n\n`, first `: connected`. `StreamEvent` (contract api.ts): `snapshot{snapshot}`, `notification{notification}`, `layout{pageId}`, `revoked{moduleId}`, `ping{at}` (every `PING_INTERVAL_MS`=25 s).
-- On connect: sends current snapshots of visible+granted instances, then cached core values. `MAX_STREAMS_PER_USER=6` (oldest closed), `MAX_QUEUED_BYTES=1 MB` (slow client destroyed).
+- On connect: sends current snapshots of visible+granted instances, then module-wide snapshots (instance id `m:<moduleId>`) of granted modules with a `manifest.page`, then cached core values. A module-wide push of such a module also goes to every granted, connected user, tile or not. `MAX_STREAMS_PER_USER=6` (oldest closed), `MAX_QUEUED_BYTES=1 MB` (slow client destroyed).
 - API (`StreamService`): `sendSnapshot(moduleId, instanceId|null, stored)` (to `visibility.viewersOf` with grant != none and module not muted for that conn), `sendToUser`, `sendCore(key, data, userIds?)` (snapshot with `instanceId: 'core:<key>'`, cached and replayed on connect; e.g. `core:offline` `{offline, since}`), `disconnectUser(userId, moduleId?)`, `viewable`, `noteView`, `hasVisibleClient` (view post within `VISIBLE_TTL_MS`=45 s AND open conn; used to skip Web Push), `close`.
 - Grants: `auth.onGrantsChanged` -> level none: mute module + `revoked` event; else unmute + resend current snapshots.
 
@@ -109,7 +111,7 @@ Order per request: `requireUser` (401) -> `requireAvailable` (404 if failed/disa
 |---|---|---|
 | `GET /api/health` | none | `{ok, version, contract}` |
 | `/api/pages` GET/POST, `/api/pages/:id` PATCH/DELETE, `PUT /api/pages/:id/layout` | session (+CSRF non-GET), owner for writes | pages.ts; last page undeletable (`conflict`); sends `layout` events to `pageAudience` |
-| `POST /api/instances`, `PATCH|DELETE /api/instances/:id` | session, page owner, module grant != none | instances.ts; single-instance modules -> `conflict`; settings validated with `manifest.settings`; calls `onInstanceChange(kind, instance, host)` then `scheduler.syncInstances`, `layout` event, snapshot send on add |
+| `POST /api/instances`, `PATCH|DELETE /api/instances/:id` | session + CSRF, page owner; POST and PATCH also need the module available and grant != none, DELETE does not, so tiles of revoked or disabled modules can be removed | instances.ts; single-instance modules -> `conflict`; settings validated with `manifest.settings`; calls `onInstanceChange(kind, instance, host)` then `scheduler.syncInstances`, `layout` event, snapshot send on add |
 | `/api/admin/modules*` (config, secrets, enabled) | admin | admin-modules.ts; `PUT .../enabled` runs setup/teardown serialized per module, audit `admin.module.enable|disable` |
 | `/api/notifications*` | session | notifications.ts |
 | auth plugin routes (`/api/auth/*`, `/api/me`, `/api/admin/users|grants`) | - | see auth docs |
@@ -126,7 +128,7 @@ Order per request: `requireUser` (401) -> `requireAvailable` (404 if failed/disa
 1. `loadConfig(env)`; `mkdirSync(dataDir)`; `openDb` (WAL, sync NORMAL, FK on, busy 5 s).
 2. `migrateCore(db)` (drizzle SQL files, filename order, one immediate txn each).
 3. `now = () => new Date()` (only real clock); `createDeferredLogger`.
-4. `compose()`: `createAudit` -> `loadSecretKey` (production: key file mode 0600/0640 or abort; dev/test creates it) -> `createAuth` (hook `onUserCreated` -> `ensureStarterPage`) -> `createBus` -> `createSnapshots` (onStored -> stream) -> `createNotifications` -> `createModuleState`, `createStoreFactory`, `createSecretsFactory`, http factory -> `loadModules` (migrate + setup, see above) -> `migrateConfigSecrets` -> `wireModuleSubscriptions` -> `createVisibility` -> `createStream` -> `createOfflineState` + `sendCore('offline')` initial -> `createScheduler` + `register` each module -> features `[links, launcher, push]` (`createXFeature(featureDeps)`).
+4. `compose()`: `createAudit` -> `loadSecretKey` (production: key file mode 0600/0640 or abort; dev/test creates it) -> `createAuth` (hook `onUserCreated` -> `ensureStarterPage`) -> `createBus` -> `createSnapshots` (onStored -> stream) -> `createNotifications` -> `createModuleState`, `createStoreFactory`, `createSecretsFactory`, http factory -> `createQueryBroker` -> `loadModules` (migrate + setup, see above) -> `migrateConfigSecrets` -> `wireModuleSubscriptions` + `broker.register` -> `createVisibility` -> `createStream` -> `createOfflineState` + `sendCore('offline')` initial -> `createScheduler` + `register` each module -> features `[links, launcher, push]` (`createXFeature(featureDeps)`).
 5. `buildApp`: security headers hook, error handler, auth plugin, `/api/health`, `mountModule` per module, stream routes, pages/instances/notifications/admin routes, `feature.routes`, static + notFound. `logger.attach(app.log)`.
 6. `app.listen(127.0.0.1:port)`; then `scheduler.start()` (initial `next_run_at`: persisted future value kept, else random spread); `startFeatures()` (timers start only here); housekeeping `setTimeout` first 60 s then hourly (unref).
 7. Housekeeping (`compose.housekeeping`): purge http cache, notifications (30 d retention), sessions, login limiter; each isolated try/catch.
@@ -143,7 +145,7 @@ Client reconnect/first load: stream replays `currentFor(user)`; no cursor/revisi
 module A `host.bus.publish` -> manifest/schema checks -> microtask -> subscribers' `server.on[name](payload, hostOfSubscriber)`.
 
 ## Invariants / gotchas
-- Clock: only `main.ts` calls `new Date()`; everything receives `now`. Use `host.now()`; tests inject fake time.
+- Clock: the server process creates its clock in `main.ts` and everything receives `now`; CLI entry points create their own. Use `host.now()`; tests inject fake time.
 - `compose` populates `modules` AFTER `loadModules`; `manifests()` closure reads it lazily (bus/snapshots/auth need it earlier).
 - `stream` is assigned after snapshots/notifications are built (closures); do not call `stream` before compose finishes.
 - Bind loopback only; `DASH_HOST` other than 127.0.0.1 aborts boot.
@@ -158,7 +160,7 @@ module A `host.bus.publish` -> manifest/schema checks -> microtask -> subscriber
 - Blob key never becomes a path (sha256). KV/blob limits throw `invalid`.
 - Stale offline: snapshot of internet-dependent modules gets `offlineSince` instead of plain stale.
 - Scheduler `register` replaces entries; `syncInstances` purges `job_state` rows of removed instances.
-- Ownership: core track A paths = `apps/server/src/core/**`, `main.ts`; `seams.ts` and contract are orchestrator-only.
+- Ownership: server core paths = `apps/server/src/core/**`, `main.ts`; `seams.ts` and contract are orchestrator-only.
 
 ## Tests
 - `apps/server/test/core/*.test.ts` (vitest, no network, fixtures in `test/core/fixtures`): `wiring` (start() end to end), `app`, `modules` (loader/host/router), `bus`, `store`, `snapshots.offline`, `stream`, `scheduler*` (fake timers via injected `setTimeout`, recover/recovery), `pages`, `admin-modules`, `admin-secrets`, `gating`, `hardening`, `lifecycle`, `migrate.scope`, `db*`, `secrets`, `visibility-rule`, `host-paths`, `bundle`; subdirs `launcher/`, `links/`, `push/`.

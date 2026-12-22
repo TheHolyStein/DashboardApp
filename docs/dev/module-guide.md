@@ -16,7 +16,8 @@ folder `modules/<id>/`; there is no runtime install, a new module ships with the
 - Every route declares a level (`view` or `edit`); the server enforces it. Hiding a button is not protection.
 - Time comes from `host.now()` on the server (lint bans `Date.now()` and `new Date()` there). Format on the client with
   `Intl` and the `locale` and `timeZone` props, never the browser default.
-- Every visible word goes through `t('m.<id>.<key>', 'English fallback')`. Formatted numbers, times and dates are
+- Every visible word goes through `t('m.<id>.<key>', 'English fallback')` and has a German entry in
+  `apps/web/src/lib/locales/de.ts` (`pnpm check` fails without it). Formatted numbers, times and dates are
   data: wrap them in `<span data-value>`. User-written text (titles, notes, feed headlines) goes in `<span data-user>`.
 - Controls that change something carry `data-edit` and are not rendered when `level === 'view'` or `!isOwner`.
 - Sanitise any HTML from feeds or APIs on the server before storing it; images are fetched, re-encoded and served by
@@ -43,8 +44,10 @@ Data flow: a job or route calls `host.push(instanceId | null, snapshot)`; the se
 to everyone who may view the tile. The tile receives it as `data`; the detail view fetches bigger things through
 routes at `/api/m/<id>/...` (`api.get/post` in the client). Keep a snapshot under 20 KB (hard cap 256 KB).
 
-Other modules are reached only through typed bus events (`host.bus.publish`, `server.on`); declare them in
-`manifest.publishes` / `subscribes`. A missing event is a contract change (orchestrator only).
+Other modules are reached only through typed queries (`host.query`, `ModuleServer.answer`; declare them in
+`manifest.queries` / `provides`) and typed bus events (`host.bus.publish`, `server.on`; declare them in
+`manifest.publishes` / `subscribes`). A missing query or event is a contract change (see
+`docs/agents/recipes.md`).
 
 ## Hello module: 15 minutes
 
@@ -64,7 +67,7 @@ detail view, with passing tests.
 **2. Run its tests (1 min).**
 
 ```sh
-pnpm --filter @dash/module-hello test        # 22 tests: server and client contract suites + route tests
+pnpm --filter @dash/module-hello test        # server and client contract suites + route tests
 pnpm --filter @dash/module-hello typecheck
 ```
 
@@ -90,7 +93,7 @@ Run the tests, watch it fail with 404, then add to `routes(r, host)` in `server/
 r.get('/greeting', { level: 'view' }, (req) => ({ text: `Hello, ${req.user.name}!`, at: host.now().toISOString() }));
 ```
 
-The tests pass (23). `router.call` takes `{ level, body, query, instance, user }`; `createMockHostWithSetup` gives
+The tests pass. `router.call` takes `{ level, body, query, instance, user }`; `createMockHostWithSetup` gives
 you a real in-memory database with your migrations applied, `host.pushed` (every snapshot pushed) and `host.respond(...)`
 for upstream HTTP.
 
@@ -122,8 +125,8 @@ happyHttp: (host) => host.respond('api.example.com', { data: { n: 7 } }),
 ```
 
 `whenViewed` jobs run only while somebody has the tile open; `always` jobs run in the background. The contract suite
-("job survives bad upstream") makes every fetch fail and requires the job to throw `DashError('upstream', ...)`, not a
-raw error, and to publish nothing; the last good snapshot stays. Without `happyHttp` the suite cannot prove the happy
+("job survives bad upstream") makes every fetch fail and requires that a job which fails throws `DashError('upstream', ...)`,
+not a raw error, and publishes no event; the last good snapshot stays. Without `happyHttp` the suite cannot prove the happy
 path. Test mappers with a recorded fixture in `fixtures/`.
 
 **5. Lint and registry (1 min).**
@@ -146,7 +149,8 @@ localhost:8787/api/auth/login`, then `curl -b jar localhost:8787/api/m/hello/gre
 `{"text":"Hello, Admin!",...}`. Check day and night mode, the minimum tile size, phone width, and a user with only the
 `view` grant.
 
-Before pushing run `pnpm check` (lint, typecheck, all tests). To remove the experiment delete `modules/hello` and run
+For a module you keep, add `docs/agents/modules/<id>.md` and the German strings first (`pnpm check` requires both), then
+run `pnpm check` (lint, typecheck, all tests) before pushing. To remove the experiment delete `modules/hello` and run
 `pnpm install` and `pnpm gen`.
 
 ## Conventions worth knowing

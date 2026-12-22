@@ -47,7 +47,7 @@ Store: `state:<user>` (State + local `day`), `cfg:<user>` (`{activeId, presets, 
 
 1. `setup`: restore `rev:*`, create pusher and epoch. All mutations (action, preset/sound routes, tick, instance change) run in `exclusive()`.
 2. `transition`: load cfg + state, `normalise` (new local day resets `completedToday` virtually), fold `step` with the active preset's params, skip write if `sameStored`. Else write, `bump` rev (after the write), persist rev, remember a started label (recent labels, max 8), announce events, publish `focus.phase`, push to the owner's instances.
-3. `mutateConfig`: read-modify-write of `cfg:`, one rev bump, push new snapshot (preset and sound live in the snapshot).
+3. `mutateConfig`: read-modify-write of `cfg:`, one rev bump, push new snapshot (only idle `totalSec` and `goal` come from the preset; preset name and sound are never in it, read them via `GET /mine`).
 4. `tick` job (5 s): first run pushes every instance, then `[{tick}]` for each `state:*`.
 5. Client: `useLive` accepts snapshots (`accept`), counts down from `endsAt`; when a newer snapshot follows a phase whose `endsAt` had been reached (2 s slack) in a visible tab of the owner, it plays the chime once per `epoch:rev` (`chimeOnce`, so tile + detail do not double). Work ticking: 1 s interval while work runs, at most one tick per wall second.
 6. Detail reloads `/stats` and `/presets` when `round`/`phase` change.

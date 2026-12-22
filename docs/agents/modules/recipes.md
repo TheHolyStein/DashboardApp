@@ -6,7 +6,7 @@ Household recipe database (manual entry or import from a URL), tags, weekly meal
 
 | Path | Role |
 |---|---|
-| `manifest.ts` | manifest; job `today` (900 s, always, per module) so the tile rolls over at midnight |
+| `manifest.ts` | manifest; job `today` (900 s, always, per module) so the tile rolls over at midnight; job `sweep-images` (daily) deletes unused import images |
 | `server/index.ts` | `createServer()`: routes, answers, job, pushes |
 | `server/recipes.ts` | `RecipeInput`/`RecipeUpdate` zod, create/update/delete/list/get, ingredient parsing at save, versions |
 | `server/tags.ts` | Tag CRUD (name unique NOCASE) |
@@ -14,7 +14,7 @@ Household recipe database (manual entry or import from a URL), tags, weekly meal
 | `server/answers.ts` | `dated.items` and `shopping.needs` answers (requester time zone, scaling) |
 | `server/snapshot.ts` | Tile snapshot `{today:[{slot,title,recipeId}]}` (first admin's zone) |
 | `server/import/` | `fetch`, `jsonld`, `microdata`, `duration`, `clean`, `images`, `index`: URL -> draft |
-| `server/migrations.ts` | Migration 1: recipes, ingredients, steps, tags, recipe_tags, plan |
+| `server/migrations.ts` | Migration 1: recipes, ingredients, steps, tags, recipe_tags, plan; migration 2: `plan.leftover_of` + index |
 | `client/Page.svelte` | Tabs Recipes / Meal plan; views list, recipe, edit, plan from `params.view` |
 | `client/{List,RecipeView,Editor,IngredientLines,ImportDialog,Planner,Tile,Detail}.svelte`, `store.svelte.ts` | List with search + tag filter, recipe with servings stepper, editor, per-line "Correct", import dialog, week planner (tray + drag on wide, day list under 640 px) |
 | `fixtures/import/*.html` | Hand-written import pages (JSON-LD simple/graph/array type, microdata, howto sections, entities, broken block, none) |
@@ -45,7 +45,7 @@ Household recipe database (manual entry or import from a URL), tags, weekly meal
 
 **Answers**: `dated.items` = one `kind: 'meal'` per plan entry whose local day (requester zone) overlaps `[from, to)`, start = slot hour in that zone, `createdBy`, `href` to the planner, `toggleUrl: null`. `shopping.needs` = ingredients x `entry.servings / recipe.servings` (null qty stays null, ranges scale both ends), `key = <planId>:<ingredientId>`, `groupId = planId`, `groupTitle`, `groupDate`.
 
-**DB** (`m_recipes_`): `recipes` (+ `version`), `ingredients` (pos, qty, qty_max, unit, name, note, category, raw, section), `steps`, `tags`, `recipe_tags`, `plan` (recipe_id, date, slot, servings, note, created_by, `leftover_of` from migration 2).
+**DB** (`m_recipes_`): `recipes` (+ `version`, `deleted`: delete is soft, so queries must filter `deleted = 0`), `ingredients` (pos, qty, qty_max, unit, name, note, category, raw, section), `steps`, `tags`, `recipe_tags`, `plan` (recipe_id, date, slot, servings, note, created_by, `leftover_of` from migration 2).
 
 **i18n**: `module.recipes.*` (see components; all strings through `t`).
 
@@ -59,7 +59,7 @@ Household recipe database (manual entry or import from a URL), tags, weekly meal
 ## Invariants / gotchas
 
 - Import hits the network only through `host.http`; no local test server can be reached in e2e (private addresses refused), so the e2e import test intercepts `/api/m/recipes/import` in the browser.
-- Imported image blob is orphaned if the draft is discarded (no cleanup).
+- Imported images are tracked under store key `import-image:<blob>`; `sweep-images` deletes those older than 24 h that no recipe uses (`server/import/index.ts`).
 - `imageBlob` is only regex-checked (`^[A-Za-z0-9:_-]{1,100}$`), existence not verified.
 - Tile/plan "today" uses the first admin's zone; answers use the requester's zone.
 - Planner `now` is a prop owned by `Page`; no `Date.now()` in server code.

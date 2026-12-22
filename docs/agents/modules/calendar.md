@@ -75,7 +75,7 @@ Shared calendars (local + read-only ICS subscriptions), recurring events, remind
 
 ### Bus
 - Publishes (manifest `publishes`): `calendar.event.changed` `{uid, calendarId, kind created|updated|deleted}`; `calendar.event.upcoming` `{uid,title,start,minutesUntil,userIds}` (thresholds 60/30/15/5/0 min inside 120 min window); `calendar.event.started` `{uid,title,start,tags,userIds}`; `calendar.day.summary` `{userId,date,events:[{uid,title,start,end,allDay,tags}]}` (only when changed; empty only clears non-empty); `basket.add.request`, `basket.remove.request`, `todo.create.request`, `todo.remove.request`, `wled.apply.request`, `pin.request`, `countdown.request` (derived).
-- Subscribes: `todo.day.summary` -> `recordSummary` (chores list only, 60-day retention). Manifest also lists `todo.changed` but no handler.
+- Subscribes: `todo.day.summary` -> `recordSummary` (chores list only, 60-day retention); `query.changed` (`dated.items`) -> module-wide push `{datedChangedAt}` so open pages refetch. Manifest also lists `todo.changed` but no handler.
 - Outbound: `{kind:'publicUrl'}` via `host.http.fetch` (`FETCH`: as text, ttl 3000 s, 5 MB).
 
 ### Jobs (manifest, `mode: 'always'`, per module)

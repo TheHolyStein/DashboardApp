@@ -29,7 +29,7 @@ Household shopping basket: ingredients needed for a chosen range (from `shopping
 | POST `/items` | edit | manual item `{name, qty?, unit?, note?}` (category guessed server-side); answers `{id}`; unknown unit text becomes null unit |
 | PATCH `/items/:id` | edit | edit manual item |
 | DELETE `/items/:id` | edit | remove manual item (204) |
-| POST `/needs/:key/toggle` | edit | `{done}`; key is a merged row key or a single need key; unknown key 404; ticks every part (manual parts too) |
+| POST `/needs/toggle` | edit | `{key, done, tz?}`; the route the client uses (keys do not fit in a client path). `POST /needs/:key/toggle` `{done, tz?}` does the same; key is a merged row key or a single need key; unknown key 404; ticks every part (manual parts too) |
 | POST `/groups/:id/toggle` | edit | `{on}`: switch a planned meal on/off for this trip |
 | PUT `/trip` | edit | `{preset, from?, to?}`; custom trip capped at 62 days (`invalid`, HTTP 422); clears ticks and switch-offs |
 | POST `/trip/new` | edit | "New trip": clears ticks, switch-offs and "Buy anyway", keeps open manual items |
@@ -38,10 +38,10 @@ Household shopping basket: ingredients needed for a chosen range (from `shopping
 
 Handlers return 204 (undefined) unless noted. Errors: `invalid` (422), `not_found` (404).
 
-**Bus**: subscribes `query.changed` (`name === 'shopping.needs'` -> push snapshot), `basket.add.request {sourceKey, name, qty, unit, note, createdBy}` (idempotent upsert by `sourceKey`; done/deleted request items are tombstoned and never revived), `basket.remove.request {sourceKey}`. Publishes nothing. Producers: calendar `#shopping`, todo shopping hand-over.
+**Bus**: subscribes `query.changed` (`shopping.needs` or `pantry.stock` -> push snapshot), `basket.add.request {sourceKey, name, qty, unit, note, createdBy}` (idempotent upsert by `sourceKey`; done/deleted request items are tombstoned and never revived), `basket.remove.request {sourceKey}`. Publishes nothing. Producers: calendar `#shopping`, todo shopping hand-over.
 
-**Snapshot** (module-wide, `host.push(null, BasketView)`): household view, pushed after every mutation, request and `query.changed`.
-`BasketView = { trip: {preset, fromDate, toDate}, groups: BasketGroup[], rows: BasketRow[], failed: string[] }`; `BasketGroup = {id, title, date, on, createdBy, needs}`; `BasketRow = {key, name, qty, qtyMax, unit, category, done, doneBy, sources[{groupId,title}], createdBy[], manualId, have, atHome, anyway}`.
+**Snapshot** (module-wide, `host.push(null, {rev, openManual})`, type `BasketSnapshot`): only a change marker, pushed after every mutation, request and `query.changed`. It reaches users without a recipes grant, so never put provider data in it; clients read `BasketView` from their own `GET /view` and refetch when the marker changes.
+`BasketView = { trip: {preset, fromDate, toDate}, groups: BasketGroup[], rows: BasketRow[], failed: string[], pantryFailed: boolean }`; `BasketGroup = {id, title, date, on, createdBy, needs}`; `BasketRow = {key, name, qty, qtyMax, unit, category, done, doneBy, sources[{groupId,title}], createdBy[], manualId, have, atHome, anyway}`.
 
 **Pantry**: `viewFor` also asks `pantry.stock` (as the caller). Per merged row: stock of the same normalized name in a compatible unit is subtracted (qty shrinks, `have` says how much is at home); fully covered -> `atHome` (collapsed "At home (n)" section with a "Buy anyway" toggle, per trip in `m_basket_anyway`; `anyway` rows show the full need again with "Already at home" to undo); a pantry entry without quantity, or an unquantified need with any stock, counts as covered; an incompatible unit or zero stock changes nothing. A failing pantry sets `pantryFailed` (no subtraction, small note); a user without a pantry grant just gets an empty answer. `query.changed` for `pantry.stock` refreshes the snapshot.
 
@@ -53,7 +53,7 @@ Handlers return 204 (undefined) unless noted. Errors: `invalid` (422), `not_foun
 
 1. Page mounts / snapshot changes -> `store.refresh()` -> `GET /view` with query `tz` = user zone.
 2. `viewFor`: resolve the trip range in the zone -> `host.query('shopping.needs', range, {as: user})` -> `buildView` merges needs + manual items (`mergeNeeds`: normalised name, compatible unit, g/kg and ml/l only; incompatible units side by side) -> rows carry source recipes and creator ids.
-3. Tick: `POST /needs/:key/toggle` (optimistic in the store, then refetch; failed POST keeps the typed text and shows an error).
+3. Tick: `POST /needs/toggle` (optimistic in the store, then refetch; failed POST keeps the typed text and shows an error).
 4. Recipe strip: `POST /groups/:id/toggle`; "off" groups leave the totals.
 5. Any mutation, `query.changed`, or add/remove request -> `pushSnapshot` (fire-and-forget in routes) so a second shopper sees ticks live.
 

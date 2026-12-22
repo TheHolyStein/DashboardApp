@@ -17,7 +17,8 @@ types live in `packages/contract/src/theme.ts` and `tokens.ts`).
   `:root[data-theme="<id>"][data-mode="day"|"night"] { ... }` with `#rrggbb` literals for colours.
 - Contrast: text 4.5:1 or better in every mode. The suite checks fg/bg, fg/surface (4.5), muted/surface, accent/surface (3);
   `tools/theme-rules.test.ts` is stricter: fg, muted, accent, accent-2, ok, warn, crit on surface, and fg, muted on
-  surface-2, all 4.5. Never put a fixed text colour on `background: var(--db-accent...)`.
+  surface-2, all 4.5. Never put a fixed text colour on `background: var(--db-accent...)`; no test checks this inside
+  `themes/`.
 - Every file with `animation` or `transition` needs a `@media (prefers-reduced-motion: reduce)` block. Scenes stop
   animating under reduced motion (the engine switches intensity to `static`).
 - Stills: each background has a WebP/PNG/JPEG still (`staticImage`, optionally `staticImageNight`), at most 150 KB.
@@ -104,8 +105,8 @@ To remove the experiment delete `themes/hello-theme`, then `pnpm install` and `p
 - **Clock faces:** `ClockFaceProps` (`now`, `mode`, `size`, `showSeconds`, `hour12`, `timeZone`, `label?`). The hour and
   minute must be readable text or in an `aria-label` on a `role="img"` element.
 - **Tile overrides:** `tiles/<module>.svelte` registered under `tiles`. It receives the module tile's props and must render
-  `data === undefined` and stale states, work at the module's min and max size, keep every `data-edit` control and open the
-  detail on body click. The module needs a `fixtures/tile.json` so the suite can render it. Export `minSize` when the
+  `data === undefined` and stale states, work at the module's min and max size, and keep every `data-edit` control. The shell
+  opens the detail on body click. The module needs a `fixtures/tile.json` so the suite can render it. Export `minSize` when the
   override cannot fit smaller.
 - **Voice rules:** never change meaning ("Calendar" may become "Chronicle"; "Delete" stays understandable).
 - Reference themes: `themes/space`, `themes/gloomy`, `themes/medieval` (each has a README); screenshots in `docs/themes/`.

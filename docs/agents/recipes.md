@@ -1,10 +1,10 @@
 # Recipes: task checklists
 
-Each recipe: files to touch, then tests to run. `<id>` = module id. Fast loop for module work: `pnpm check:module <id>`; `pnpm check` once at the end. Contract/kit/root/other-module edits are not yours: see "Request a contract change".
+Each recipe: files to touch, then tests to run. `<id>` = module id. Fast loop for module work: `pnpm check:module <id>`; `pnpm check` once at the end. Steps marked (shared) touch files a subagent does not own: a subagent reports them, the orchestrator makes them (roles: root `CLAUDE.md`).
 
 ## New module
 1. `pnpm new:module <id>` (already runs `gen`), then `pnpm install` to link the package. Edit the commented stubs in `modules/<id>/manifest.ts`, `server/index.ts`, `client/*`.
-2. Add `fixtures/tile.json` (+ `detail.json`, pass `detailFixture`), module doc `docs/agents/modules/<id>.md` and a row in `docs/agents/README.md` (`tools/docs.test.ts` requires the doc).
+2. Add `fixtures/tile.json` (+ `detail.json`, pass `detailFixture`), module doc `docs/agents/modules/<id>.md` (`tools/docs.test.ts` requires it), a row in `docs/agents/README.md` (shared) and German strings (shared, see "Add a visible string").
 3. Test: `pnpm check:module <id>` (server + client contract suites must pass).
 
 ## Add a route (with permission level)
@@ -16,7 +16,13 @@ Each recipe: files to touch, then tests to run. `<id>` = module id. Fast loop fo
 ## Add a setting
 1. `manifest.ts`: add the field to `settings` (per instance) or `config` (admin, module-wide) with a zod default; no `secret` widget in `settings`. `.meta({hidden: true})` hides it from the generated form.
 2. Server reads `manifest.settings.parse(req.instance.settings)` / `host.config()`; client `Settings` is only needed for custom widgets (the shell generates the form from the schema).
-3. Visible labels go through `t('m.<id>.<key>', fallback)`. Tests: client contract suite + a route/job test with the new value.
+3. Visible labels: see "Add a visible string". Tests: client contract suite + a route/job test with the new value.
+
+## Add a visible string
+1. `t('m.<id>.<key>', 'English fallback', vars?)`. The same key must not carry two different English texts.
+2. (shared) Add the key to `apps/web/src/lib/locales/de.ts`: informal "du", same `{placeholders}`. A subagent lists key, English and German text in its report. Remove the entry when the key goes.
+3. A key built at run time must be listed in `tools/i18n-dynamic.ts` (shared).
+4. Test: `pnpm vitest run --project tools tools/i18n-completeness.test.ts` (`pnpm check:module` does not cover this).
 
 ## Add a secret
 1. `manifest.ts`: `secrets: [{name, label}]` (or a config field with `.meta({widget: 'secret'})`, stored under its dotted path).
@@ -26,7 +32,7 @@ Each recipe: files to touch, then tests to run. `<id>` = module id. Fast loop fo
 ## Add a snapshot / push
 1. `setup(host)`: `pusher = createSnapshotPusher(host)` (per host, never module scope). Build the data in one pure function.
 2. `pusher.push(instanceId | null, data)` after job runs and writes (`null` = module-wide `m:<id>` snapshot, used by full pages). Identical data is dropped; no secrets, no private data of one user in a shared snapshot.
-3. Client: read `data` from tile/detail/page props (`data | undefined` must render). Add the shape to `fixtures/tile.json`. Test: assert `host.pushed`; `pnpm check:module <id>`.
+3. Client: read `data` from the props; tile and detail must render `undefined`, a full page must render `null`. Add the shape to `fixtures/tile.json`. Test: assert `host.pushed`; `pnpm check:module <id>`.
 
 ## Add a job
 1. `manifest.ts` `jobs: [{name, intervalSec >= 5, mode: 'always'|'whenViewed', per: 'module'|'instance', timeoutSec?}]`; `server/index.ts` `jobs: {<name>: async ({host, instance, signal}) => ...}` (keys must match).
@@ -34,7 +40,7 @@ Each recipe: files to touch, then tests to run. `<id>` = module id. Fast loop fo
 3. Tests: run it against `host.respond(...)` fixtures (no live network); the server suite checks "job survives bad upstream" and abort.
 
 ## Add a module page
-1. `manifest.ts`: `page: {order, title, icon}`; `client/Page.svelte` (`PageProps`: data from the `m:<id>` snapshot, `params`, `navigate`, `users`, `call`); `client/index.ts`: `page: Page`. Strings `module.<id>.page`.
+1. `manifest.ts`: `page: {order, title, icon}`; `client/Page.svelte` (`PageProps`: data from the `m:<id>` snapshot, `params`, `navigate`, `users`, `call`); `client/index.ts`: `page: Page`. String `module.<id>.page` (see "Add a visible string").
 2. Push a module-wide snapshot (`push(null, ...)`); the page calls its own routes via `api`. Keep it usable at 400 px.
 3. Docs: `docs/agents/modules/<id>.md`. Tests: client test rendering the page; e2e if flow-critical (`e2e/<name>.spec.ts`, see `tooling.md`).
 
@@ -44,21 +50,23 @@ Each recipe: files to touch, then tests to run. `<id>` = module id. Fast loop fo
 3. Tests: `createMockHostWithSetup` applies them; the server suite statically checks table names. `pnpm check:module <id>`.
 
 ## Add a query provider / consumer
-1. Query names live in the catalog `packages/contract/src/queries.ts` (shared: new names need a contract change). Existing: `dated.items`, `shopping.needs`.
+1. Query names live in the catalog `packages/contract/src/queries.ts` (shared: new names need a contract change). Existing: `dated.items`, `shopping.needs`, `pantry.stock`.
 2. Provider: manifest `provides: [name]`, server `answer: {[name]: async (ctx, args, host) => items}`; apply visibility for `ctx.userId`; publish `query.changed {name, source}` when the data changes.
 3. Consumer: manifest `queries: [name]`, `host.query(name, args, {as: userId})` -> `{items, failed}`; show a notice when `failed` is non-empty; subscribe to `query.changed` to refresh.
 4. Tests: provider `queryPrivacy` suite case; consumer with `createMockHost` fake providers.
 
 ## Add an event
-Shared contract: not yours. Existing events: add to manifest `publishes` / `subscribes`, handle in server `on: {<event>: async (payload, host) => ...}`, publish with `host.bus.publish`. A new event name needs a contract change (below); the entry goes in `packages/contract/src/events.ts` with a zod payload, a `docs/contract-changes/` note and a test in `packages/contract/test/events.test.ts`.
+Existing events: add to manifest `publishes` / `subscribes`, handle in server `on: {<event>: async (payload, host) => ...}`, publish with `host.bus.publish`. A new event name is a contract change (below); the entry goes in `packages/contract/src/events.ts` with a zod payload, a `docs/contract-changes/` note and a test in `packages/contract/test/events.test.ts`.
 
 ## Add a theme token or icon
-1. Token: shared (`packages/contract/src/tokens.ts` `REQUIRED_TOKENS`): contract change; then define it day + night in every `themes/*/tokens.css` and `tools/templates/theme`. Icon: add the key to `ICON_KEYS` in `packages/contract/src/theme.ts` (contract change), then themes may supply it in `icons.ts`.
+1. Token: shared (`packages/contract/src/tokens.ts` `REQUIRED_TOKENS`): contract change; then define it day + night in every `themes/*/tokens.css`, `tools/templates/theme` and `packages/module-kit/test/sample-theme/good/tokens.css`. Icon: add the key to `ICON_KEYS` in `packages/contract/src/theme.ts` (contract change), then themes may supply it in `icons.ts`.
 2. Theme-local only: edit `themes/<id>/tokens.css` / `icons.ts` (text colours need 4.5:1; `tools/theme-rules.test.ts`).
 3. Tests: `pnpm --filter @dash/theme-<id> test`, `pnpm vitest run --project tools tools/theme-rules.test.ts`.
 
-## Request a contract change
-Module agents cannot edit `packages/contract/**`, `packages/module-kit/**`, root files or other modules. Stop, do not work around it, and put this in your final message:
+## Contract change
+Orchestrator: make the additive change in `packages/contract/src/`, bump `CONTRACT_VERSION`, add `docs/contract-changes/00N-<name>.md` (problem / change / affected / migration) and a contract test, extend the mock host if `HostServices` grew, then `pnpm gen:contract-docs`. `tools/docs.test.ts` fails if the version and the change log disagree. Tell the user before a breaking change (a new required member), because every module then has to follow.
+
+Subagent: do not edit the contract or build a workaround. Finish the parts that do not depend on it and put this in the report:
 ```
 CONTRACT CHANGE NEEDED
 Why: <what the module cannot do without it>
@@ -67,7 +75,6 @@ Diff: <exact additive code to add; mock-host.ts / kit change if HostServices gro
 Version: <bump CONTRACT_VERSION to N? yes/no> + docs/contract-changes/00N-<name>.md (problem / change / affected / migration)
 Tests: <contract test to add>
 ```
-The orchestrator applies it; `tools/docs.test.ts` fails if the version and the change log disagree.
 
 ## Add a destructive action
 Use `ConfirmButton` from `@dash/ui` (`label`, `confirmLabel?`, `onconfirm`; two-step inline confirm, disarms after 4 s). Render it only at `level === 'edit'` (wrapper marked `data-edit`), and the route is `level: 'edit'`. Use `api.delete(path, {query})`. Never `window.confirm`. Test: client test clicks once (nothing sent), twice (request sent).
