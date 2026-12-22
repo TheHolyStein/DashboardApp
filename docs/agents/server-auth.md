@@ -23,7 +23,7 @@ Users, cookie sessions, roles, per-module view/edit grants, login rate limiting,
 ## Interfaces
 
 ### AuthSeam (seams.ts)
-`plugin`, `requireUser(req): SessionUser` (throws `unauthenticated`), `levelFor(userId, moduleId): 'none'|'view'|'edit'`, `verifyAppPassword(basicHeader): SessionUser|null`, `onGrantsChanged(cb(userId,moduleId,level))`, `listUsers()`. `SessionUser = {id,name,handle,role:'admin'|'member'}`.
+`plugin`, `requireUser(req): SessionUser` (throws `unauthenticated`), `levelFor(userId, moduleId): 'none'|'view'|'edit'`, `verifyAppPassword(basicHeader, clientIp?): SessionUser|null`, `onGrantsChanged(cb(userId,moduleId,level))`, `listUsers()`. `SessionUser = {id,name,handle,role:'admin'|'member'}`.
 `Auth` adds: `loginLimiter`, `grants`, `applyUserChange(userId, mutate)`, `removeUserGrants`.
 `CreateAuthOptions`: `now`, `hooks.onUserCreated`, `modules()` (REQUIRED in practice: without it every level is `none`, admins too), `login` hooks, `verifyPassword`, `secretKey`, `verifyAppPasswordHash`.
 Other exports from index.ts: `purgeExpiredSessions(db, now)`, all of users.ts, `clientIp`, `createLoginLimiter`.
@@ -32,6 +32,7 @@ Other exports from index.ts: `purgeExpiredSessions(db, now)`, all of users.ts, `
 ### Routes (session cookie `dash_sid`; "csrf" = non-GET needs header `X-CSRF`)
 | method path | who | notes |
 |---|---|---|
+| GET /api/users | user | `[{id,name}]` of enabled users, for owner pickers |
 | POST /api/auth/login | public | JSON only (Content-Type check); body `{name,password,totp?}`; returns `Me`, sets cookie. 401 generic "Invalid name or password"; 429 + `Retry-After`; 422 `{totpRequired:true}` details when code needed |
 | POST /api/auth/logout | user+csrf | deletes session, clears cookie, 204 |
 | GET /api/me | user | `Me`: id,name,handle,role,grants{moduleId:level},csrf,totpEnabled,prefs |
@@ -82,7 +83,7 @@ Server secret key via `loadSecretKey(core.config)` (`core/secrets.ts`, `config.s
 4. A session cookie presented with the login request is deleted (fixation), then `createSession` (32-byte random sid, cookie value only; DB stores sha256), audit, `Set-Cookie`, return `Me`.
 
 ### Effective level (`grants.ts resolve`)
-role null (unknown/disabled user) or module unknown -> `none`; admin -> `edit`; member -> stored row clamped to module `manifest.levels` (edit falls back to view if module lacks edit; view on edit-only module -> none).
+role null (unknown/disabled user) or module unknown -> `none`; admin -> `edit`; member -> stored row, else the module's `manifest.defaultLevel`, else `none`, clamped to `manifest.levels` (edit falls back to view if module lacks edit; view on edit-only module -> none). For a module with a `defaultLevel`, `none` is stored as a row, since deleting the row would restore the default.
 
 ### User mutation
 `applyUserChange(id, mutate)`: snapshot levels for all modules -> `mutate()` + refresh role cache -> fire `onGrantsChanged` for every changed module. Use for create/role/disable/enable/delete.
@@ -95,7 +96,7 @@ role null (unknown/disabled user) or module unknown -> `none`; admin -> `edit`; 
 - Last enabled admin cannot be demoted/disabled/deleted (`guardLastAdmin`, 409, inside transaction).
 - `levelFor` fails closed when `opts.modules` missing; `compose.ts` passes only non-failed modules.
 - Login failures never distinguish unknown user / bad pw / bad TOTP / disabled. Name limiter key truncated to 64 chars, lowercase.
-- Limiter: 5 failures in 15 min window locks key 15 min * 2^level (cap 24h); level decays after 24h; keys `ip:`, `user:`, `user:#pw-<id>` (own-password checks), `app:<name>` (app-password failures). Counted-before-verify; always `release`/`recordSuccess` the ticket.
+- Limiter: 5 failures in 15 min window locks key 15 min * 2^level (cap 24h); level decays after 24h; keys `ip:`, `user:`, `user:#pw-<id>` (own-password checks) are counted before verifying: always `release`/`recordSuccess` the ticket. App passwords use `app:<name>@<ip>` with `check` before and `recordFailure` after a failed attempt, no ticket.
 - `clientIp`: socket peer, but if peer is loopback (Caddy) use the LAST `X-Forwarded-For` entry if valid IP (`[v6]:port` and `v4:port` forms are stripped). Server binds 127.0.0.1 only, so effectively always via Caddy; Caddy replaces XFF with `{remote_host}`.
 - TOTP secret stored as `pending:`/`active:` + base32, encrypted; state `unreadable` counts as enabled (fail closed); admin `resetTotp` is the recovery. Replay blocked via `totp_last_step`. Enabling needs a matching code.
 - App passwords: 24 base32 chars (selector = first 8), argon2 hash, sync verify with 10-min in-memory digest cache, global cap of 30 unknown-name attempts/min (over cap: null, no argon2, no limiter row; applies only to unknown names or selectors, a known user with the right app password is never refused by it) (`dropUser` on role/disable/delete), `last_used_at` touched per 60s. Basic username = user name. Only valid on `rootMounts` with `auth:'appPassword'`; never works for `/api` session routes.

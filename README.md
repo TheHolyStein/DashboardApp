@@ -8,7 +8,7 @@ talk only through a typed event bus, and the server binds `127.0.0.1` behind Cad
 
 ## Themes
 
-Four themes ship: `default`, `space`, `gloomy`, `medieval`, each with day and night mode and animated backgrounds that
+Six themes ship: `default`, `space`, `gloomy`, `medieval`, `hundred-acre`, `middle-earth`, each with day and night mode and animated backgrounds that
 degrade to still images.
 
 | Space | Gloomy | Medieval |

@@ -20,7 +20,7 @@ Per-user numeric goals with deadline, progress entries, milestones and linear pa
 | Method path | Level | Body | Returns |
 |---|---|---|---|
 | `GET /goals` | view | - | `GoalList` (own + others' shared) |
-| `POST /goals` | edit | `{title, unit?, target>0, start?, deadline, shared?, milestones? [{label, at}] (<=10)}` | `GoalList`; 422 deadline<start, bad date, milestone>target |
+| `POST /goals` | edit | `{title, unit?, target>0, start?, deadline, shared?, milestones? [{label, at}] (<=20)}` | `GoalList`; 422 deadline<start, bad date, milestone>target |
 | `PATCH /goals/:id` | edit | any subset, at least one | `GoalList`; 404 not owner |
 | `DELETE /goals/:id` | edit | - | 204; cascades entries/milestones |
 | `GET /goals/:id/entries` | view | - | `Entry[]` newest first; owner or shared goal, else 404 |

@@ -46,6 +46,7 @@ HTTP routes (all via `r.get/put/delete`; level enforced by server):
 | GET `/search` | view | `q` 1..40 chars (trimmed) | `SearchData` `{results:[{symbol,name}]}` (max 10) |
 | GET `/thresholds` | edit | none | `ThresholdsData` `{thresholds: ThresholdRow[]}` scoped to `req.user.id` |
 | PUT `/thresholds` | edit | body `{symbol, direction 'above'|'below', price >0 finite}` | `ThresholdsData`; upsert, sets `armed=1` |
+| POST `/thresholds/remove` | edit | body `{symbol, direction}` | 204; the one the client uses |
 | DELETE `/thresholds` | edit | query `symbol`, `direction` | 204 (returns undefined) |
 
 Errors: `DashError('upstream', ...)` for no key / Finnhub failures; `DashError('conflict', 'at most 30 thresholds')` on PUT when user has 30 and key is new. Schema failures 422. Missing level 403.
@@ -64,9 +65,9 @@ Snapshot (`Snapshot`, pushed per instance): `{ needsSetup?: true, quotes: [{symb
 
 Secrets: `apiKey` only (`host.secrets.get('apiKey')`), sent as header `X-Finnhub-Token`, never in URL.
 
-Client exports (`client/index.ts`): default `defineClient({manifest, Tile, Detail})`; components `Tile` (props `TileProps<Snapshot,Settings>`), `Detail` (props `DetailProps<Snapshot,Settings>`; uses `api.get/put/delete`, `level`, `isOwner`, `close`).
+Client exports (`client/index.ts`): default `defineClient({manifest, Tile, Detail})`; components `Tile` (props `TileProps<Snapshot,Settings>`), `Detail` (props `DetailProps<Snapshot,Settings>`; uses `api.get/put/post`, `level`, `isOwner`, `close`).
 
-Detail API calls: `GET /history`, `GET /search`, `GET /thresholds` (only when `level==='edit' && isOwner`), `PUT /thresholds`, `DELETE /thresholds?symbol&direction`.
+Detail API calls: `GET /history`, `GET /search`, `GET /thresholds` (only when `level==='edit' && isOwner`), `PUT /thresholds`, `POST /thresholds/remove`.
 
 i18n keys (prefix `m.stocks.`): `up down flat loading needsSetup empty detail range range.1d range.1m range.1y loadFailed pick chart search find noResults searchFailed alerts symbol direction above below price save alertFailed remove fired close notify.above notify.below`.
 

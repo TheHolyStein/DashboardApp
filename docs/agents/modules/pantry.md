@@ -7,7 +7,7 @@ Household stock: what is at home (name, optional quantity + unit, aisle category
 | Path | Role |
 |---|---|
 | `manifest.ts` | `provides: ['pantry.stock']`, `publishes: query.changed`, no subscriptions, job `today` (hourly) |
-| `server/index.ts` | routes, `answer['pantry.stock']`, bus handler, snapshot push |
+| `server/index.ts` | routes, `answer['pantry.stock']`, `today` job, snapshot push (publishes `query.changed`, subscribes to nothing) |
 | `server/items.ts` | `addItem` (merge), `patchItem`, `adjustItem`, `deleteItem`, `convert` (g/kg, ml/l) |
 | `server/snapshot.ts` | `PantrySnapshot` (`rev`, `count`, `expired`), `PantryView` for `GET /items` |
 | `server/migrations.ts` | Migration 1: `m_pantry_items` |

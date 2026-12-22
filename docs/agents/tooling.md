@@ -24,12 +24,13 @@ Paths relative to repo root.
 | `tools/lint-fixtures/*` | `bad-module-import.ts`, `bad-theme-kit-import.ts`, `ok-theme-test-kit-import.ts`, `svelte-type-signature.svelte` (excluded from `pnpm lint`) |
 | `tools/templates/module/**` | Module scaffold (manifest, server/index, client Tile/Detail/index, fixtures/tile.json, tests/{client,routes,server}.test.ts, vitest.config, tsconfig, env.d.ts, README) |
 | `tools/templates/theme/**` | Theme scaffold (theme.ts, tokens.css, background/Plain.svelte+plain.webp, clock/Digital.svelte, tests/theme.test.ts, ...) |
-| `tools/*.test.ts` | `boundaries`, `gen-registry`, `new-module`, `theme-rules` (see Tests) |
+| `tools/*.test.ts` | `boundaries`, `docs`, `gen-contract-docs`, `gen-registry`, `i18n-completeness`, `new-module`, `seed-demo`, `theme-rules` (see Tests) |
 | `e2e/global-setup.ts` | Builds if dist missing, creates users, boots prod server on free port |
 | `e2e/fixtures.ts` | `test` with `problems`, `ADMIN`, `MEMBER`, `signIn`, `signOut`, `addClock`, `clockTile`, `expectNoProblems` |
-| `e2e/smoke.spec.ts` | 11 tests: auth, theme/mode, catalog, pages, member perms, CSP/headers, SW, PWA manifest, background, grid drag/resize, detail dialog focus trap |
+| `e2e/smoke.spec.ts` | Auth, theme/mode, catalog, pages, member perms, CSP/headers, SW, PWA manifest, background, grid drag/resize, detail dialog focus trap |
 | `e2e/clock.spec.ts` | Clock tile add/seconds/pane/timer |
-| `e2e/themes.spec.ts` | Per theme (space, gloomy, medieval): all tiles day/night desktop+phone |
+| `e2e/themes.spec.ts` | Per theme in `THEMES` (all but default): fixture tiles day/night desktop+phone |
+| `e2e/{a11y,permissions,kitchen,pantry,new-modules}.spec.ts` | Accessibility, member permissions, kitchen flow, pantry, productivity modules |
 | `e2e/tsconfig.json` | e2e typecheck config |
 | `.github/workflows/ci.yml` | Single job `check` on push + pull_request |
 | `tools/svelte-check.ts` | svelte-check over module + theme `.svelte` files using `apps/web`'s binary and `tools/tsconfig.svelte.json` (+ `tools/svelte-assets.d.ts`); `node tools/svelte-check.ts [dir]` |
@@ -111,7 +112,7 @@ checkout@v7 -> pnpm/action-setup@v6 -> setup-node@v7 (node 24, `cache: pnpm`) ->
 
 ## Invariants / gotchas
 
-- Bundle budget: CLAUDE.md lists "bundle budget" under `pnpm check` and gzip limits (shell < 150 KB, module chunk < 60 KB), but the root `check` script is only lint + typecheck + test. No budget-check script exists in `tools/`; `.github/workflows/` has none. Do not assume it is enforced; do not claim it is.
+- Bundle budget: the gzip limits in `CLAUDE.md` (shell < 150 KB, module chunk < 60 KB) are not enforced by `pnpm check` or CI. Measure them with `tools/perf/bundle.mjs` after `pnpm build` before saying they hold.
 - CI vs local: gitignored `src/generated/*` and a warm pnpm cache hide failures; `CI=true` makes pnpm default to frozen lockfile. Before pushing, reproduce in a fresh clone: `CI=true`, empty `npm_config_store_dir` and `npm_config_cache_dir`, then `pnpm install --frozen-lockfile && pnpm check && pnpm build`. Then `gh run watch`.
 - `tools/new-module.test.ts` scaffolds `zz-scaffold-test` / `zz-scaffold-theme`, runs `pnpm install --prefer-offline --no-frozen-lockfile` (needed because linking changes the lockfile and CI=true would freeze), runs their tests, and in `afterAll` restores `pnpm-lock.yaml`, reinstalls offline frozen, regenerates registries. Timeout 240 s. Interrupted run can leave stray `modules/zz-*` / `themes/zz-*` dirs and a modified lockfile: remove and `git checkout pnpm-lock.yaml`.
 - `tools` vitest project runs files serially (`fileParallelism:false`) because they touch the shared tree.
@@ -132,6 +133,7 @@ checkout@v7 -> pnpm/action-setup@v6 -> setup-node@v7 (node 24, `cache: pnpm`) ->
 | `tools/theme-rules.test.ts` | Per theme: text colours reach 4.5:1 on surface (day/night) from `tokens.css` `--db-*`; theme `strings` only rename existing keys with same `{placeholders}`; no fixed text colour on `--db-accent` backgrounds | same |
 | `e2e/*.spec.ts` | Playwright on prod build | `pnpm e2e` (needs `pnpm exec playwright install chromium`) |
 | `tools/docs.test.ts` | docs staleness (see Files) | same |
+| `tools/i18n-completeness.test.ts` | every `t()` key has a German entry with the same placeholders, no unused entries, run-time keys listed in `tools/i18n-dynamic.ts` | same |
 
 - Vitest everywhere is deterministic and offline; e2e is the only suite on a real clock.
 - Single package: `pnpm --filter @dash/module-<id> test`; one root project: `pnpm vitest run --project <name>`.

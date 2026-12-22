@@ -16,7 +16,7 @@ firewall and SSH hardening. Code lives in `/opt/dashboard` (root-owned), data in
 | `systemd/dashboard-netscan.{socket,service}` | Socket-activated raw-socket helper; inert until `deploy/netscan/dashboard-netscan` exists |
 | `systemd/dashboard-backup.{service,timer}` | Nightly backup (sandboxed, as `dashboard`); a mounted-path target gets a generated `dashboard-backup.service.d/mount.conf` |
 | `systemd/caddy-dashboard.conf` | Drop-in: start Caddy after tailscaled |
-| `caddy/Caddyfile.tmpl` | Rendered by `install.sh` (`${TS_HOSTNAME}`, `${TS_BIND_ADDR}`, `${DASH_PORT}` only) to `/etc/caddy/Caddyfile` |
+| `caddy/Caddyfile.tmpl` | Rendered by `install.sh` (`${TS_HOSTNAME}`, `${TS_BIND_ADDR}`, `${DASH_PORT}`, `${APPS_PORT}` only) to `/etc/caddy/Caddyfile` |
 | `ufw.sh` | Firewall rules; `--dry-run`, `--yes`, `--force`, `--lan <cidr>`. Refuses to enable if your SSH session would be cut off, or if you are in an SSH session whose source it cannot determine (unless `--force`). The source comes from `SSH_CONNECTION`, else the sshd process's socket via `ss` (a failing `ss` is tolerated), else `who -m`. `install.sh` with `DASH_DRY_RUN=1` passes `--dry-run` through |
 | `ssh/60-dashboard.conf` | SSH drop-in: no passwords, no root login |
 | `tailscale-acl.example.jsonc` | Example ACL: second person reaches `tag:dashboard:443` only |

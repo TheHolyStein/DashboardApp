@@ -18,7 +18,10 @@ Svelte 5 SPA (runes) that renders the signed-in dashboard: pages of tiles, detai
 | src/lib/session.svelte.ts | `session` store (me, status, login/logout/refresh/clear) |
 | src/lib/stream.svelte.ts | `stream` SSE client store, `createStream(deps)` |
 | src/lib/pages.svelte.ts | `pages` store: list/current/editing, layout save, instance/page mutators |
-| src/lib/offline.svelte.ts | `offline` store: sessionStorage last-known state + restore |
+| src/lib/offline.svelte.ts | `offline` store: last-known state per user in localStorage + restore |
+| src/lib/page.svelte.ts | `page` store: open full module page and its params in the URL (`parsePage`) |
+| src/lib/{users,narrow,locale-tick}.svelte.ts, revocation.ts | household names (`GET /users`), narrow-screen state, locale re-render tick, access revocation |
+| src/shell/{PageHost,PageButtons,TabBar,Shortcuts}.svelte | full module page host, top-bar page buttons, phone tab bar, keyboard shortcuts |
 | src/lib/notifications.svelte.ts | `notifications` store (bell items, toasts), `isSafeAppUrl` |
 | src/lib/detail.svelte.ts | `detail` store: `?d=` pane URL state |
 | src/lib/ui-state.svelte.ts | `settingsUi`, `catalogUi`, `settingsArea` (`?s=`), `SETTINGS_SECTIONS` |
@@ -70,13 +73,14 @@ Stores are singletons built by `createX(deps)` factories (DI of timers/history/a
 
 **host.ts**: `baseProps(instance, mode, isOwner)` -> `{data, updatedAt, stale, settings, level, mode, isOwner, instanceId, api: moduleApi(...), t, locale, timeZone}` (level = `edit` only if grant is `edit`, else `view`). Tile gets also `size`, `openDetail(params?)`; Detail gets `params`, `close`. TileHost/DetailHost `setContext` for `T_CONTEXT_KEY`, `ICONS_CONTEXT_KEY` (also `@dash/ui` `T_KEY`/`ICONS_KEY`), read `THEME_CONTEXT_KEY` (`ThemeSeam`: `mode`, `id`, `tileFor(moduleId,size)`, `icon(name)`).
 
-**localStorage / sessionStorage keys**: `dash:offline:v1` (session), `dash:last-theme`, `dash:intensity`, `dash.push.device`.
+**localStorage / sessionStorage keys**: `dash:offline:v1:<userId>` and `dash:offline:last-user` (local), `dash:last-theme`, `dash:intensity`, `dash.push.device`.
 
 ## Routing (URL is state; no router)
 | URL | owner | notes |
 |---|---|---|
 | `/p/<pageId>` | `pages` (`PAGE_PATH`) | `select` pushState; unknown/missing id -> first page via replaceState; popstate resyncs |
 | `?d=<instanceId>&dp.<k>=<v>` | `detail` | `open` pushes (replaces if already open); `close` = `history.back()` only if this session pushed, else replace; `drop()` removes unseen id |
+| `?p=<moduleId>&pp.<k>=<v>` | `page` | full module page: `Shell` renders `PageHost` instead of `Pages`, data from the `m:<id>` snapshot; needs `manifest.page` and a grant |
 | `?s=<section>` | `settingsArea` | sections: account, appearance, pages, push, users, grants, modules, links, about; admin-only: users, grants, modules, links |
 | `?app=<id>` | `launcherStore` | full-screen iframe layer; closes with replaceState |
 Server SPA fallback (`apps/server/src/core/static.ts` not-found handler) serves `index.html` for any GET/HEAD outside `/api`, `/dav`, `/.well-known`, `/apps` (so `/p/*` works when `dist` exists). Query/hash preserved across page switches.
@@ -90,7 +94,7 @@ Server SPA fallback (`apps/server/src/core/static.ts` not-found handler) serves 
 6. Stream: SSE `open()` -> watchdog 60 s without message -> reconnect; `onerror` -> backoff `min(30 s, 1 s*2^n)` jittered 0.5-1.0; first valid event => `live`, snapshot ids listed as `pending`; a `ping` after the initial burst deletes snapshots (non `core:`) the server did not resend; `revoked{moduleId}` deletes snapshots of that module's instances (via `setInstanceModules`); `online`/visibility regain reconnect. Invalid messages dropped (logged once).
 7. Layout edit (owner only, `pages.editing`): gridstack change -> `clampLayout` against manifest `tile.min/max` -> `pages.saveLayout` (optimistic, merged per page, 500 ms debounce, one PUT in flight per page). Remote `layout{pageId}` event -> `reload(pageId)`, deferred while editing/saving; failed save -> refetch when idle.
 8. Add/remove tile: Catalog POST `/instances` -> `pages.addInstance`; TileSlot DELETE -> `pages.removeInstance` (drops unsent layout for it). Catalog lists only modules with a `view|edit` grant; `multiInstance:false` modules already on an owned page are `taken`.
-9. Offline: `offline.start()` marks dirty on stream `snapshot`/`layout`, writes `{v:1,pages,snapshots}` to sessionStorage at most every 10 s + on `pagehide` (cap 2 MB, largest snapshots dropped first; `core:*` snapshots never stored). `restore()` fabricates a view-only placeholder user (grants derived from stored tiles, csrf `''`), marks snapshots stale, retries `session.refresh()` every 15 s and on `online`; success sets `restored=false` and App re-loads everything. `Banners` shows "Offline - showing last data" when `stream.status==='offline'`.
+9. Offline: `offline.start()` marks dirty on stream `snapshot`/`layout`, writes `{v:1,pages,snapshots}` to localStorage (per user) at most every 10 s + on `pagehide` (cap 2 MB, largest snapshots dropped first; `core:*` snapshots never stored). `restore()` fabricates a view-only placeholder user (grants derived from stored tiles, csrf `''`), marks snapshots stale, retries `session.refresh()` every 15 s and on `online`; success sets `restored=false` and App re-loads everything. `Banners` shows "Offline - showing last data" when `stream.status==='offline'`.
 10. SW update: `updater` tracks waiting worker (only when a controller exists); Banners button -> `apply()` posts `{type:'SKIP_WAITING'}`; `controllerchange` reloads once.
 11. Push: SW `push` -> `readPayload` (malformed -> generic notification, browsers revoke silent push) -> `showNotification`; click focuses an existing same-origin window and navigates to `safeAppPath(url)` unless `/`.
 12. Settings area: `settingsArea.show(section)` pushes one entry (later calls replace); `SettingsArea` filters sections by `session.me.role==='admin'`, non-admin on admin URL falls back to `account`; each section `import()`ed lazily.
@@ -128,6 +132,6 @@ Server SPA fallback (`apps/server/src/core/static.ts` not-found handler) serves 
 - New stream event type: add to contract `StreamEvent` (orchestrator), handle in `stream.svelte.ts onMessage` switch if state changes, else just `stream.on(type, fn)` from the consuming store.
 - New URL-state param: copy `createDetail`/`createSettingsArea` pattern (factory with injected history/location/window, popstate sync, `pushed` flag).
 - New tile prop for modules: contract types first, then `baseProps` (host.ts) and `TileHost.tileProps`/`DetailHost`.
-- New string: `t('prefix.key', 'English fallback', vars?)`; no locale file needed. A German locale would call `setLocaleStrings`.
+- New string: `t('prefix.key', 'English fallback', vars?)` plus a German entry in `apps/web/src/lib/locales/de.ts` (loaded on demand by `apps/web/src/lib/i18n.ts`; `tools/i18n-completeness.test.ts` checks both directions).
 - SW behaviour: pure logic in `sw-routing.ts`/`sw-push.ts`, wiring in `sw.ts`; test in `test/shell/sw.test.ts`/`push.test.ts`. Remember SW is a built artifact (vite-plugin-pwa), absent in dev (`devOptions.enabled:false`).
 - New shell chrome component: render in `Shell.svelte`; use `@dash/ui` primitives and `--db-*` tokens with fallbacks; keep it lazy if it is not needed on first paint.
